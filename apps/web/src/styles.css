@@ -452,3 +452,47 @@
   white-space: nowrap;
   user-select: none;
 }
+
+/* ── Home: hide redundant Alkitab/Kidung/Iman portal cards already in primary nav ── */
+.home-page .home-portals {
+  display: none;
+}
+
+.home-page .home-welcome {
+  gap: 0;
+}
+
+/* ── Mobile & high-scale topbar: prevent Gereja Yesus Sejati wordmark from clipping ── */
+@media (max-width: 599px) {
+  .topbar {
+    gap: 4px;
+    padding-inline: 10px;
+  }
+
+  .topbar .brand.brand-mark {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 100%;
+    padding: 2px 4px;
+    overflow: visible;
+  }
+
+  .topbar .brand-mark img {
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 22px;
+    object-fit: contain;
+    object-position: left center;
+  }
+
+  .topbar .topbar-actions {
+    flex: 0 0 auto;
+    gap: 2px;
+  }
+
+  .topbar .topbar-select .control-select-trigger {
+    min-width: 52px;
+    padding-inline: 8px;
+  }
+}

@@ -1,12 +1,49 @@
+const BIBLE_TEXT_SCALE_KEY = "gys-bible-text-scale-v1";
+const MIN_SCALE = 0.75;
+const MAX_SCALE = 3;
+
+function readSavedScale(key: string | undefined): number {
+  if (!key || typeof window === "undefined") return 1;
+  try {
+    const raw = Number(window.localStorage.getItem(key));
+    if (Number.isFinite(raw) && raw >= MIN_SCALE && raw <= MAX_SCALE) {
+      return Math.round(raw * 1000) / 1000;
+    }
+  } catch {
+    // Ignore private-mode or storage-access failures.
+  }
+  return 1;
+}
+
+function writeSavedScale(key: string | undefined, value: number) {
+  if (!key || typeof window === "undefined") return;
+  try {
+    const rounded = Math.round(value * 1000) / 1000;
+    if (Math.abs(rounded - 1) < 0.001) {
+      window.localStorage.removeItem(key);
+    } else {
+      window.localStorage.setItem(key, String(rounded));
+    }
+  } catch {
+    // Ignore private-mode or quota failures.
+  }
+}
+
 /** Text zoom leaves navigation and controls usable; ordinary scrolling stays native. */
 export function installReadingZoom(element: HTMLElement): () => void {
-  let scale = 1;
-  let targetScale = 1;
+  const storageKey = element.classList.contains("bible-page")
+    ? BIBLE_TEXT_SCALE_KEY
+    : undefined;
+  let scale = readSavedScale(storageKey);
+  let targetScale = scale;
   let frame = 0;
   let previousTime = 0;
   let pinch: { distance: number; scale: number } | undefined;
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const rowMotion = new Map<HTMLElement, Animation>();
+  if (scale !== 1) {
+    element.style.setProperty("--reading-text-scale", String(scale));
+  }
   const apply = (next: number) => {
     const visibleRows = reducedMotion.matches
       ? []
@@ -55,7 +92,8 @@ export function installReadingZoom(element: HTMLElement): () => void {
     }
   };
   const update = (next: number) => {
-    targetScale = Math.max(0.75, Math.min(3, next));
+    targetScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, next));
+    writeSavedScale(storageKey, targetScale);
     if (reducedMotion.matches) {
       cancelAnimationFrame(frame);
       frame = 0;
