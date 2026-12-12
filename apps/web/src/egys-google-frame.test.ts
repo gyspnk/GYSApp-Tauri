@@ -12,11 +12,15 @@ const CSS = readFileSync(
   new URL("./styles/02-bible-and-settings.css", import.meta.url),
   "utf8",
 );
+const OVERRIDE_CSS = readFileSync(
+  new URL("./styles.css", import.meta.url),
+  "utf8",
+);
 
-function rule(selector: string): string {
-  const start = CSS.indexOf(`${selector} {`);
+function rule(selector: string, source = CSS): string {
+  const start = source.indexOf(`${selector} {`);
   expect(start, `missing rule for ${selector}`).toBeGreaterThan(-1);
-  return CSS.slice(start, CSS.indexOf("}", start));
+  return source.slice(start, source.indexOf("}", start));
 }
 
 describe("Google control frame", () => {
@@ -42,5 +46,19 @@ describe("Google control frame", () => {
     expect(provider).not.toMatch(/(?:^|[\s;{])border:[^;]*\d+px/);
     expect(provider).toMatch(/box-shadow:\s*inset 0 0 0 1px var\(--line\)/);
     expect(provider).toMatch(/min-height:\s*44px/);
+  });
+
+  it("keeps the Google GSI iframe visible and aligned at hit height", () => {
+    // Google Identity Services uses IntersectionObserver v2 visibility checks
+    // and silently drops clicks on near-transparent iframes, while height: 100%
+    // inside an auto-height wrapper falls back to 150 px and shifts the button
+    // above the clipped 44 px frame.
+    const iframe = rule(
+      ".egys-google-control .egys-google-button iframe",
+      OVERRIDE_CSS,
+    );
+    expect(iframe).toMatch(/opacity:\s*1\s*!important/);
+    expect(iframe).toMatch(/height:\s*44px\s*!important/);
+    expect(iframe).not.toMatch(/opacity:\s*0\./);
   });
 });
