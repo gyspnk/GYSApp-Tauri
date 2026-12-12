@@ -593,11 +593,12 @@ export function PdfReader({
     const onFullscreenChange = () => {
       const target = pdfReaderRef.current;
       const doc = target?.ownerDocument as
-        (Document & { webkitFullscreenElement?: Element | null }) | undefined;
+        | (Document & { webkitFullscreenElement?: Element | null })
+        | undefined;
       setFullscreenActive(
         Boolean(
           target &&
-          (doc?.fullscreenElement ?? doc?.webkitFullscreenElement) === target,
+            (doc?.fullscreenElement ?? doc?.webkitFullscreenElement) === target,
         ),
       );
     };
@@ -1294,8 +1295,7 @@ export function PdfReader({
     return () => document.removeEventListener("pointerdown", dismiss);
   }, [advancedOpen]);
   const readerTitle = title ?? translate(locale, "pdf.readerTitle");
-  const navigateItems = Boolean(itemNavigation && total === 1);
-  const showItemNavigation = Boolean(itemNavigation && total > 1);
+  const showItemNavigation = Boolean(itemNavigation);
 
   return (
     <section
@@ -1341,31 +1341,18 @@ export function PdfReader({
         <div className="pdf-page-navigation">
           <button
             type="button"
-            aria-label={
-              navigateItems
-                ? itemNavigation?.previousLabel
-                : translate(locale, "pdf.previous")
-            }
-            title={
-              navigateItems
-                ? itemNavigation?.previousLabel
-                : translate(locale, "pdf.previous")
-            }
+            aria-label={translate(locale, "pdf.previous")}
+            title={translate(locale, "pdf.previous")}
             onClick={() =>
-              navigateItems
-                ? itemNavigation?.previous?.()
-                : goToPage(page + (effectiveLayout === "two" ? -2 : -1))
+              goToPage(page + (effectiveLayout === "two" ? -2 : -1))
             }
-            disabled={
-              navigateItems ? !itemNavigation?.previous : page <= pageStart
-            }
+            disabled={page <= pageStart}
           >
-            <Icon
-              name={navigateItems ? "skipPrevious" : "chevronLeft"}
-              size={18}
-            />
+            <Icon name="chevronLeft" size={18} />
           </button>
-          <span className={total > 1 ? "sr-only" : undefined}>
+          <span
+            className={total > 1 || showItemNavigation ? "sr-only" : undefined}
+          >
             {total
               ? translate(locale, "pdf.pageCounter", {
                   page: pageStart > 1 ? page - pageStart + 1 : page,
@@ -1375,6 +1362,11 @@ export function PdfReader({
                   page: pageStart > 1 ? page - pageStart + 1 : page,
                 })}
           </span>
+          {showItemNavigation && total <= 1 && (
+            <div className="pdf-page-static" aria-hidden="true">
+              {pageStart > 1 ? page - pageStart + 1 : page} / {total || 1}
+            </div>
+          )}
           {total > 1 && (
             <label className="pdf-page-jump">
               <span className="sr-only">
@@ -1408,33 +1400,15 @@ export function PdfReader({
           )}
           <button
             type="button"
-            aria-label={
-              navigateItems
-                ? itemNavigation?.nextLabel
-                : translate(locale, "pdf.next")
-            }
-            title={
-              navigateItems
-                ? itemNavigation?.nextLabel
-                : translate(locale, "pdf.next")
-            }
-            onClick={() =>
-              navigateItems
-                ? itemNavigation?.next?.()
-                : goToPage(page + (effectiveLayout === "two" ? 2 : 1))
-            }
+            aria-label={translate(locale, "pdf.next")}
+            title={translate(locale, "pdf.next")}
+            onClick={() => goToPage(page + (effectiveLayout === "two" ? 2 : 1))}
             disabled={
-              navigateItems
-                ? !itemNavigation?.next
-                : total === 0 ||
-                  page + (effectiveLayout === "two" ? 2 : 1) >=
-                    pageStart + total
+              total === 0 ||
+              page + (effectiveLayout === "two" ? 2 : 1) >= pageStart + total
             }
           >
-            <Icon
-              name={navigateItems ? "skipNext" : "chevronRight"}
-              size={18}
-            />
+            <Icon name="chevronRight" size={18} />
           </button>
           {canResume && (
             <button

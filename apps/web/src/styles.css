@@ -90,8 +90,10 @@
   }
 }
 
-/* Keep Kidung search bar, category, and collection controls persistent while scrolling the hymn list */
-.hymn-page > .kidung-index-toolbar {
+/* Keep Kidung, Suara Sejati, and Literatur search/filter toolbars persistent while scrolling */
+.hymn-page > .kidung-index-toolbar,
+.suara-page > .suara-toolbar,
+.literature-toolbar {
   position: sticky;
   top: var(--topbar-height);
   z-index: var(--z-nav);
@@ -106,7 +108,9 @@
 }
 
 @media (max-width: 599px) {
-  .hymn-page > .kidung-index-toolbar {
+  .hymn-page > .kidung-index-toolbar,
+  .suara-page > .suara-toolbar,
+  .literature-toolbar {
     padding: 8px 12px;
     margin-inline: -12px;
     border-radius: 0;
@@ -172,20 +176,20 @@
   box-shadow: var(--shadow-xs);
 }
 
-/* ── Full-Screen Immersive Blurred Quick Navigation Kitab (no outer box) ── */
+/* ── Full-Screen Immersive Blurred Quick Navigation Kitab (no outer box, pure blur veil) ── */
 .quick-nav-drag-overlay {
   z-index: calc(var(--z-modal) + 10);
-  background: color-mix(in srgb, var(--surface) 74%, transparent);
-  -webkit-backdrop-filter: blur(28px) saturate(1.6);
-  backdrop-filter: blur(28px) saturate(1.6);
+  background: transparent;
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
 }
 
 .quick-nav-columns-container {
-  max-width: 1200px;
   width: 100%;
-  margin-inline: auto;
-  padding: max(20px, var(--safe-area-top)) clamp(16px, 4vw, 40px)
-    max(24px, env(safe-area-inset-bottom));
+  background: transparent;
+  border-radius: 0;
+  padding: max(16px, var(--safe-area-top)) clamp(12px, 3vw, 32px)
+    max(20px, env(safe-area-inset-bottom));
 }
 
 .quick-nav-column,
@@ -402,4 +406,49 @@
 
 .drawer-speech-link a:hover {
   background: var(--blue-soft);
+}
+
+/* ── 4-Theme Contrast Audit (Dark, AMOLED, Sepia) for Frosted-Glass Surfaces ── */
+:root[data-theme="dark"] .quick-nav-item,
+:root[data-theme="amoled"] .quick-nav-item {
+  border-color: color-mix(in srgb, var(--line) 72%, transparent);
+  background: color-mix(in srgb, var(--surface-elevated) 72%, transparent);
+  color: var(--ink);
+}
+
+:root[data-theme="dark"] .quick-nav-item.is-selected,
+:root[data-theme="amoled"] .quick-nav-item.is-selected {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: var(--on-accent);
+}
+
+:root[data-theme="dark"] .reader-hamburger-backdrop,
+:root[data-theme="amoled"] .reader-hamburger-backdrop {
+  background: rgba(2, 6, 14, 0.56);
+}
+
+:root[data-theme="sepia"] .quick-nav-item {
+  border-color: color-mix(in srgb, var(--line) 74%, transparent);
+  background: color-mix(in srgb, var(--surface-elevated) 78%, transparent);
+  color: var(--ink);
+}
+
+:root[data-theme="sepia"] .reader-hamburger-backdrop {
+  background: rgba(43, 29, 18, 0.34);
+}
+
+.pdf-page-static {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 40px;
+  padding: 0 6px;
+  font-size: var(--type-body-sm);
+  font-weight: 600;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  user-select: none;
 }

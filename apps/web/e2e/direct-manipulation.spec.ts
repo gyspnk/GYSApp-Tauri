@@ -40,22 +40,28 @@ test("Kidung PDF keeps zoom direct-manipulation first", async ({ page }) => {
   await expect(
     page.locator(".pdf-reader-hymn .pdf-layout-toggle"),
   ).toBeVisible();
-  const pagerButtons = page.locator(
-    ".pdf-reader-hymn .pdf-page-navigation > button",
-  );
-  await expect(pagerButtons).toHaveCount(2);
+  const songButtons = page.locator(".pdf-reader-hymn .pdf-song-navigation");
+  await expect(songButtons).toHaveCount(2);
   for (const [index, label] of [
     "Pujian sebelumnya",
     "Pujian berikutnya",
   ].entries()) {
-    const button = pagerButtons.nth(index);
-    // The hymn navigation context can resolve after the reader frame under a
-    // loaded two-worker run; wait for the hymn-specific label instead of the
-    // generic PDF chrome fallback.
+    const button = songButtons.nth(index);
     await expect(button).toHaveAttribute("aria-label", label, {
       timeout: 20_000,
     });
     await expect(button).toHaveAttribute("title", label);
+    await expect(button.locator("svg")).toHaveCount(1);
+  }
+  const pagerButtons = page.locator(
+    ".pdf-reader-hymn .pdf-page-navigation > button",
+  );
+  await expect(pagerButtons).toHaveCount(2);
+  for (const [index, label] of ["Sebelumnya", "Berikutnya"].entries()) {
+    const button = pagerButtons.nth(index);
+    await expect(button).toHaveAttribute("aria-label", label);
+    await expect(button).toHaveAttribute("title", label);
+    await expect(button).toBeDisabled();
     await expect(button.locator("svg")).toHaveCount(1);
   }
   const layoutButtons = page.locator(
@@ -181,17 +187,20 @@ test("Kidung PDF localizes its internal reader chrome", async ({ page }) => {
     }
     await expect(reader).toBeVisible({ timeout: 30_000 });
     await expect(reader).toHaveAttribute("data-pdf-locale", locale);
-    const pagerButtons = reader.locator(".pdf-page-navigation > button");
-    await expect(pagerButtons).toHaveCount(2);
-    await expect(pagerButtons.nth(0)).toHaveAttribute(
+    const songButtons = reader.locator(".pdf-song-navigation");
+    await expect(songButtons).toHaveCount(2);
+    await expect(songButtons.nth(0)).toHaveAttribute(
       "aria-label",
       copy[locale].previous,
       { timeout: 20_000 },
     );
-    await expect(pagerButtons.nth(1)).toHaveAttribute(
+    await expect(songButtons.nth(1)).toHaveAttribute(
       "aria-label",
       copy[locale].next,
       { timeout: 20_000 },
+    );
+    await expect(reader.locator(".pdf-page-navigation > button")).toHaveCount(
+      2,
     );
     await expect(
       reader.getByRole("button", { name: copy[locale].settings, exact: true }),
