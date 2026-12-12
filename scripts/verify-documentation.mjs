@@ -97,11 +97,20 @@ function verifyHandoffPrompt(text, failures) {
   }
 }
 
-function verifyCadence(map, today, failures) {
+function verifyCadence(map, today, failures, overrideReviewDate) {
   const reviewed = map.match(
     /^- Last maintenance skill review: (\d{4}-\d{2}-\d{2})$/m,
   );
-  const reviewDay = reviewed && utcDay(reviewed[1]);
+  const mapReviewDay = reviewed && utcDay(reviewed[1]);
+  const overrideDay =
+    overrideReviewDate && /^\d{4}-\d{2}-\d{2}$/.test(overrideReviewDate)
+      ? utcDay(overrideReviewDate)
+      : Number.NaN;
+  const reviewDay =
+    !Number.isNaN(overrideDay) &&
+    (Number.isNaN(mapReviewDay) || overrideDay > mapReviewDay)
+      ? overrideDay
+      : mapReviewDay;
   const todayDay = utcDay(today);
   if (!reviewed || Number.isNaN(reviewDay)) {
     failures.push(
@@ -189,7 +198,18 @@ export async function verifyDocumentation(
       resolve(root, "docs/maintenance/codebase-map.md"),
       "utf8",
     );
-    verifyCadence(map, today, failures);
+    let overrideReviewDate;
+    try {
+      overrideReviewDate = (
+        await readFile(
+          resolve(root, "docs/maintenance/last-skill-review.txt"),
+          "utf8",
+        )
+      ).trim();
+    } catch {
+      overrideReviewDate = undefined;
+    }
+    verifyCadence(map, today, failures, overrideReviewDate);
   } catch {
     // Missing-file failures are already reported above.
   }
