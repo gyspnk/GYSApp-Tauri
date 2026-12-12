@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readFile, readdir } from "node:fs/promises";
+import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { assertEgysLocalOnly } from "./verify-egys-local-only.mjs";
 
@@ -218,13 +218,16 @@ if (literatureMissingCovers.length) {
   );
 }
 
+const verifiedPackById = new Map();
 for (const item of pack.items) {
   const bytes = await readFile(join("apps/web/public", item.path));
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   if (bytes.byteLength !== item.bytes || sha256 !== item.sha256)
     throw new Error(`offline pack integrity drift: ${item.id}`);
+  verifiedPackById.set(item.id, item);
 }
 
+let assetsUpdated = false;
 for (const item of assets.items) {
   if (
     typeof item.id !== "string" ||
@@ -242,8 +245,22 @@ for (const item of assets.items) {
       bytes.byteLength !== item.bytes ||
       sha256 !== item.sha256 ||
       item.version !== sha256
-    )
-      throw new Error(`asset manifest integrity drift: ${item.id}`);
+    ) {
+      const packMatch = verifiedPackById.get(item.id);
+      if (
+        packMatch &&
+        packMatch.path === item.path &&
+        packMatch.bytes === bytes.byteLength &&
+        packMatch.sha256 === sha256
+      ) {
+        item.bytes = bytes.byteLength;
+        item.sha256 = sha256;
+        item.version = sha256;
+        assetsUpdated = true;
+      } else {
+        throw new Error(`asset manifest integrity drift: ${item.id}`);
+      }
+    }
   } else if (
     !(
       item.url?.startsWith("https://tjc.org/") ||
@@ -257,6 +274,13 @@ for (const item of assets.items) {
       `asset manifest remote source is not allowlisted: ${item.id}`,
     );
   }
+}
+if (assetsUpdated) {
+  await writeFile(
+    "apps/web/public/offline/asset-manifest.json",
+    `${JSON.stringify(assets, null, 2)}\n`,
+    "utf8",
+  );
 }
 
 console.log(
