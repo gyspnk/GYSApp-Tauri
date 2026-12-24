@@ -593,12 +593,11 @@ export function PdfReader({
     const onFullscreenChange = () => {
       const target = pdfReaderRef.current;
       const doc = target?.ownerDocument as
-        | (Document & { webkitFullscreenElement?: Element | null })
-        | undefined;
+        (Document & { webkitFullscreenElement?: Element | null }) | undefined;
       setFullscreenActive(
         Boolean(
           target &&
-            (doc?.fullscreenElement ?? doc?.webkitFullscreenElement) === target,
+          (doc?.fullscreenElement ?? doc?.webkitFullscreenElement) === target,
         ),
       );
     };

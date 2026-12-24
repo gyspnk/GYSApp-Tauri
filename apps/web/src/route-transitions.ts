@@ -17,7 +17,8 @@ function primaryIndex(path: string): number {
   const clean = path.split(/[?#]/)[0] || "/";
   if (clean === "/") return 0;
   return PRIMARY_ORDER.findIndex(
-    (entry, idx) => idx > 0 && (clean === entry || clean.startsWith(`${entry}/`)),
+    (entry, idx) =>
+      idx > 0 && (clean === entry || clean.startsWith(`${entry}/`)),
   );
 }
 
@@ -49,7 +50,9 @@ function animateRouteView(view: HTMLElement) {
     },
   );
   if (lastDirection !== 0) {
-    const lead = view.querySelector<HTMLElement>(":scope > .page > :first-child");
+    const lead = view.querySelector<HTMLElement>(
+      ":scope > .page > :first-child",
+    );
     if (lead) {
       const offset = lastDirection * 12;
       lead.animate(
