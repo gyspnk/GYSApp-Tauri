@@ -23,11 +23,7 @@ type FirebaseBackupRecord = {
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 function defaultDatabaseUrl(): string {
-  const envUrl = (
-    import.meta as ImportMeta & {
-      env?: Record<string, string | undefined>;
-    }
-  ).env?.VITE_FIREBASE_DATABASE_URL?.trim();
+  const envUrl = import.meta.env.VITE_FIREBASE_DATABASE_URL?.trim();
   return envUrl ? normalizeFirebaseDatabaseUrl(envUrl) : "";
 }
 

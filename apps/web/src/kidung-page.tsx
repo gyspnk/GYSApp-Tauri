@@ -46,15 +46,7 @@ export function warmKidungMedia(): Promise<unknown> {
     loadPinnedMusicLock().then((lock) => {
       cachedMusicLock = lock;
     }),
-    import("./midi-player.js").then((m) =>
-      m.midiPlayer.hasPreloaded({
-        midiUrl: "",
-        tempo: 1,
-        transpose: 0,
-        instrument: 0,
-        sampleRate: 44100,
-      }),
-    ),
+    import("./midi-player.js").then((m) => m.midiPlayer.hasPreloaded("", 0, 0)),
   ]);
 }
 export function preloadKidungView(path: string): Promise<unknown> {
