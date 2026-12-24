@@ -520,3 +520,75 @@
 .egys-google-control:has(.egys-google-button > *) .egys-google-face {
   display: none;
 }
+
+/* Settings refinement, Firebase backup subpanels & matured motion */
+.more-setting-section {
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
+}
+.more-setting-row {
+  padding: 12px 8px;
+  border-radius: var(--radius-control);
+  transition:
+    color var(--motion-fast) var(--ease-out),
+    background-color var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-spring);
+}
+.more-setting-row:active {
+  transform: scale(0.99);
+}
+.more-settings-content {
+  padding: 8px 4px 18px;
+}
+.backup-subpanel {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--surface) 82%, var(--surface-soft));
+  box-shadow: var(--shadow-xs);
+}
+.backup-subpanel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.backup-subpanel-head strong {
+  font-size: var(--type-body);
+  color: var(--ink);
+}
+.backup-cloud-status {
+  font-size: var(--type-caption);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.backup-field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+}
+@keyframes setting-reveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.more-setting-section[open] > .more-settings-content,
+.more-setting-section[open] > .appearance-card {
+  animation: setting-reveal var(--motion-normal) var(--ease-out);
+}
+.more-page .primary-button:active:not(:disabled),
+.more-page :is(.quiet-button, .secondary-button):active:not(:disabled) {
+  transform: scale(0.98);
+}
+@media (prefers-reduced-motion: reduce) {
+  .more-setting-section[open] > .more-settings-content,
+  .more-setting-section[open] > .appearance-card {
+    animation: none;
+  }
+}

@@ -16,17 +16,9 @@ import {
   type AccountProfile,
   type AssetManifestV1,
   type DistributedAssetKind,
-  type PlatformFile,
 } from "@gys/contracts";
-import {
-  decryptBackupV2,
-  encryptBackupV2,
-  importLegacyGysbk,
-} from "@gys/domain";
-import {
-  collectPortableBackupSettings,
-  restorePortableBackupSettings,
-} from "./backup-settings.js";
+import { BackupPanel } from "./backup-panel.js";
+import { readFirebaseBackupConfig } from "./firebase-backup.js";
 import { formatDecimal, translate, type Locale } from "./i18n.js";
 import {
   applyAssetManifestUpdate,
@@ -68,7 +60,6 @@ import {
   subscribeDiagnostics,
   type DiagnosticEvent,
 } from "./diagnostics.js";
-import { createPlatformServices } from "./platform.js";
 import { clearAppData } from "./app-data.js";
 
 export { clearAppData } from "./app-data.js";
@@ -344,14 +335,6 @@ function localUpdateCount(diff: AssetManifestDiff): number {
   ).length;
 }
 
-async function saveBackup(envelope: unknown): Promise<boolean> {
-  return createPlatformServices().files.save({
-    name: "gys-backup-" + new Date().toISOString().slice(0, 10) + ".gysbk",
-    mimeType: "application/json",
-    bytes: new TextEncoder().encode(JSON.stringify(envelope, null, 2)),
-  });
-}
-
 const HymnSettingsPanel = lazy(() =>
   import("./kidung-settings-page.js").then((module) => ({
     default: module.HymnSettingsPanel,
@@ -459,8 +442,9 @@ export function MorePage({
   const [whatsAppAttempt, setWhatsAppAttempt] = useState(0);
   const [whatsAppNotice, setWhatsAppNotice] = useState("");
   const [egysGoogleError, setEgysGoogleError] = useState("");
-  const [backupPassword, setBackupPassword] = useState("");
-  const [backupFile, setBackupFile] = useState<PlatformFile>();
+  const [firebaseConfigured, setFirebaseConfigured] = useState(() =>
+    Boolean(readFirebaseBackupConfig().databaseUrl),
+  );
   const [distributedAssets, setDistributedAssets] = useState<
     ManagedDistributedAsset[]
   >([]);
@@ -835,86 +819,6 @@ export function MorePage({
     show(translate(locale, "more.reportMailOpened"));
   };
 
-  const exportBackup = async () => {
-    if (backupPassword.length < 8) {
-      show(translate(locale, "more.backupPasswordTooShort"));
-      return;
-    }
-    try {
-      const envelope = await encryptBackupV2(
-        { settings: collectPortableBackupSettings() },
-        backupPassword,
-        { appVersion: "0.1.0", domains: ["settings"] },
-      );
-      const saved = await saveBackup(envelope);
-      if (!saved) return;
-      setBackupPassword("");
-      show(translate(locale, "more.backupExported"));
-    } catch (error) {
-      recordDiagnostic("warn", "backup.export", error);
-      show(translate(locale, "more.backupExportFailed"));
-    }
-  };
-
-  const chooseBackupFile = async () => {
-    try {
-      const files = await createPlatformServices().files.open({
-        accept: [".gysbk", ".json"],
-      });
-      if (files?.[0]) setBackupFile(files[0]);
-    } catch (error) {
-      recordDiagnostic("warn", "backup.file.open", error);
-      show(translate(locale, "more.backupFileError"));
-    }
-  };
-
-  const importBackup = async () => {
-    if (!backupFile) {
-      show(translate(locale, "more.chooseBackupFile"));
-      return;
-    }
-    const backupText = new TextDecoder().decode(backupFile.bytes);
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(backupText);
-    } catch {
-      parsed = undefined;
-    }
-    const version =
-      parsed &&
-      typeof parsed === "object" &&
-      !Array.isArray(parsed) &&
-      "version" in parsed
-        ? parsed.version
-        : undefined;
-    try {
-      if (version === 2) {
-        if (backupPassword.length < 8) {
-          show(translate(locale, "more.backupPasswordRequired"));
-          return;
-        }
-        const data = await decryptBackupV2(
-          parsed as Parameters<typeof decryptBackupV2>[0],
-          backupPassword,
-        );
-        restorePortableBackupSettings(data.settings);
-        setBackupPassword("");
-        setBackupFile(undefined);
-        show(translate(locale, "more.backupRestored"));
-        return;
-      }
-      const legacy = await importLegacyGysbk(backupFile.bytes);
-      if (legacy.settings !== undefined)
-        restorePortableBackupSettings(legacy.settings);
-      localStorage.setItem("gys-legacy-import-v1", JSON.stringify(legacy));
-      setBackupPassword("");
-      setBackupFile(undefined);
-      show(translate(locale, "more.legacyImported"));
-    } catch (error) {
-      recordDiagnostic("warn", "backup.import", error);
-      show(translate(locale, "more.invalidBackup"));
-    }
-  };
   const saveReminder = async () => {
     if (!reminderTime) {
       localStorage.removeItem("gys-reminder-time-v1");
@@ -1800,59 +1704,17 @@ export function MorePage({
             <span className="more-setting-copy">
               <strong>{translate(locale, "more.categoryBackup")}</strong>
             </span>
+            {firebaseConfigured && (
+              <span className="more-setting-summary">Firebase</span>
+            )}
             <Icon name="chevronDown" size={18} />
           </summary>
           <div className="more-settings-content">
-            {/* Backup lives inside its own group: no separate panel, no extra
-                click, and nothing rendered far away from the section. */}
-            <section
-              className="more-card utility-panel backup-inline"
-              aria-label={translate(locale, "more.backupPanel")}
-            >
-              <div className="more-card-heading">
-                <div>
-                  <h2>{translate(locale, "more.encryptedBackup")}</h2>
-                </div>
-                <span className="sr-only">
-                  {translate(locale, "more.backupImport")}
-                </span>
-              </div>
-              <p>{translate(locale, "more.backupDescription")}</p>
-              <label className="search-field">
-                <span>{translate(locale, "more.backupPassword")}</span>
-                <input
-                  type="password"
-                  value={backupPassword}
-                  onChange={(event) => setBackupPassword(event.target.value)}
-                  minLength={8}
-                  autoComplete="new-password"
-                />
-              </label>
-              <div className="utility-actions">
-                <button
-                  className="primary-button"
-                  type="button"
-                  onClick={() => void exportBackup()}
-                >
-                  {translate(locale, "more.exportBackup")}
-                </button>
-                <button
-                  className="quiet-button"
-                  type="button"
-                  onClick={() => void chooseBackupFile()}
-                >
-                  {backupFile?.name ?? translate(locale, "more.chooseFile")}
-                </button>
-                <button
-                  className="quiet-button"
-                  type="button"
-                  onClick={() => void importBackup()}
-                  disabled={!backupFile}
-                >
-                  {translate(locale, "more.import")}
-                </button>
-              </div>
-            </section>
+            <BackupPanel
+              locale={locale}
+              show={show}
+              onConfigChange={setFirebaseConfigured}
+            />
           </div>
         </details>
 
