@@ -117,6 +117,13 @@
   }
 }
 
+.hymn-page > .kidung-index-toolbar {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
 /* ── Bible Reader Header: single seamless frosted bar with zero extra inner underline ── */
 .topbar.is-reader-context {
   border-bottom: 1px solid color-mix(in srgb, var(--line) 76%, transparent);

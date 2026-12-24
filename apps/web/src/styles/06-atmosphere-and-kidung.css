@@ -240,14 +240,6 @@
 }
 
 /* ── Elevated Halaman Kidung & Complete Antrean MIDI UI ── */
-.hymn-catalog-shell {
-  padding: 16px;
-  border-radius: var(--radius-feature);
-  background: color-mix(in srgb, var(--surface) 84%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(1.25);
-  backdrop-filter: blur(14px) saturate(1.25);
-  box-shadow: var(--shadow-sm);
-}
 .kidung-catalog-summary {
   display: flex;
   flex-wrap: wrap;
@@ -315,7 +307,7 @@
 }
 .pujian-item {
   border: 1px solid transparent;
-  background-color: color-mix(in srgb, var(--surface) 64%, transparent);
+  background-color: transparent;
   transition:
     background-color 180ms var(--ease-out),
     border-color 180ms var(--ease-out),
@@ -326,8 +318,6 @@
 .pujian-item:focus-within {
   border-color: color-mix(in srgb, var(--blue) 28%, var(--line));
   background-color: color-mix(in srgb, var(--blue-soft) 44%, var(--surface));
-  box-shadow: var(--shadow-xs);
-  transform: translateY(-1px);
 }
 .pujian-item.is-queued {
   border-color: color-mix(in srgb, var(--blue) 24%, var(--line));

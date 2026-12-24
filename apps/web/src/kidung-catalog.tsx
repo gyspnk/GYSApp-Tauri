@@ -150,6 +150,27 @@ export function HymnCatalog({
     return () => window.cancelAnimationFrame(frame);
   }, []);
   const listRef = useRef<HTMLOListElement>(null);
+  // Measure text in ems once per font, without forcing layout on offscreen
+  // rows. Container units handle resizing, sidebar changes and rotation.
+  useEffect(() => {
+    const list = listRef.current;
+    const sample = list?.querySelector(".pujian-title-label");
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (!list || !sample || !ctx) return;
+    const fit = () => {
+      const { fontFamily, fontWeight } = getComputedStyle(sample);
+      ctx.font = `${fontWeight} 100px ${fontFamily}`;
+      list
+        .querySelectorAll<HTMLElement>(".pujian-title-label")
+        .forEach((label) => {
+          const em = ctx.measureText(label.textContent ?? "").width / 100;
+          label.style.setProperty("--title-ems", String(Math.max(1, em)));
+        });
+    };
+    fit();
+    document.fonts.addEventListener("loadingdone", fit);
+    return () => document.fonts.removeEventListener("loadingdone", fit);
+  }, [filtered, locale]);
   const queue = useSyncExternalStore(
     subscribeMidiPlaylist,
     getMidiPlaylist,

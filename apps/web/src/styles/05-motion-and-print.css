@@ -1355,8 +1355,7 @@ html.is-tab-hidden .gys-ambient-backdrop * {
     .verse-panel,
     .continue-panel,
     .more-library-link,
-    .more-setting-row,
-    .hymn-catalog-shell
+    .more-setting-row
   ),
 :root[data-theme="system"]
   :is(
@@ -1364,8 +1363,7 @@ html.is-tab-hidden .gys-ambient-backdrop * {
     .verse-panel,
     .continue-panel,
     .more-library-link,
-    .more-setting-row,
-    .hymn-catalog-shell
+    .more-setting-row
   ) {
   border: 1px solid var(--line);
 }
