@@ -39,6 +39,24 @@ const HymnPlaylistPage = preloadable(() =>
   })),
 );
 export const preloadKidungCatalog = HymnCatalog.preload;
+export function warmKidungMedia(): Promise<unknown> {
+  return Promise.allSettled([
+    HymnDetail.preload(),
+    loadCoreHymns(),
+    loadPinnedMusicLock().then((lock) => {
+      cachedMusicLock = lock;
+    }),
+    import("./midi-player.js").then((m) =>
+      m.midiPlayer.hasPreloaded({
+        midiUrl: "",
+        tempo: 1,
+        transpose: 0,
+        instrument: 0,
+        sampleRate: 44100,
+      }),
+    ),
+  ]);
+}
 export function preloadKidungView(path: string): Promise<unknown> {
   if (path.split(/[?#]/)[0]?.startsWith("/kidung/"))
     return Promise.all([HymnDetail.preload(), loadCoreHymns()]);
@@ -51,6 +69,7 @@ export function preloadKidungView(path: string): Promise<unknown> {
 // Retain the last successful catalog across reader/list navigation. Installed
 // collections still refresh in the background and on asset-change events.
 const catalogCache = new Map<() => Promise<HymnMetadata[]>, HymnMetadata[]>();
+let cachedMusicLock: UpstreamMusicLock | undefined;
 
 function hasSavedBookIn(
   items: readonly HymnMetadata[],
@@ -73,7 +92,9 @@ function useHymnData<T extends HymnMetadata>(
       ? { status: "ready", items: cached }
       : { status: "loading" };
   });
-  const [musicLock, setMusicLock] = useState<UpstreamMusicLock>();
+  const [musicLock, setMusicLock] = useState<UpstreamMusicLock | undefined>(
+    () => (loadMusicLock ? cachedMusicLock : undefined),
+  );
   const [reload, setReload] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
@@ -129,7 +150,10 @@ function useHymnData<T extends HymnMetadata>(
     const controller = new AbortController();
     void loadPinnedMusicLock()
       .then((lock) => {
-        if (!controller.signal.aborted) setMusicLock(lock);
+        if (!controller.signal.aborted) {
+          cachedMusicLock = lock;
+          setMusicLock(lock);
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setMusicLock(undefined);
@@ -182,9 +206,9 @@ function KidungReaderDataPage({
       next &&
       Boolean(
         activeEl &&
-        splitRef.current
-          ?.querySelector(".kidung-reader-rail")
-          ?.contains(activeEl),
+          splitRef.current
+            ?.querySelector(".kidung-reader-rail")
+            ?.contains(activeEl),
       );
     const fromExpand =
       !next && Boolean(activeEl?.classList.contains("kidung-rail-expand-btn"));

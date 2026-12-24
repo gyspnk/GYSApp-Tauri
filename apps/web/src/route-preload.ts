@@ -157,14 +157,26 @@ export function warmNavigation(): () => void {
       return false;
     }
   })();
-  const payloads = visitedBible ? ["/kidung", "/bible"] : ["/kidung"];
+  const payloads = visitedBible
+    ? ["/kidung", "/bible", "/iman", "/literatur"]
+    : ["/kidung", "/iman", "/literatur", "/bible"];
+  const warmMediaEngines = () => {
+    if (cancelled) return;
+    void Promise.allSettled([
+      import("./kidung-page.js").then((m) => m.warmKidungMedia()),
+      import("./speech-player.js").then((m) => m.speechPlayer.warm()),
+    ]);
+  };
   const warmPayloads = () => {
     if (cancelled) return;
     const path = payloads.shift();
-    if (!path) return;
+    if (!path) {
+      schedule(warmMediaEngines, 250);
+      return;
+    }
     void preloadRoute(path, { data: true })
       .catch(() => undefined)
-      .finally(() => schedule(warmPayloads, 300));
+      .finally(() => schedule(warmPayloads, 200));
   };
 
   const memory = (navigator as Navigator & { deviceMemory?: number })
