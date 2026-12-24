@@ -8,6 +8,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./publisher-media": {
+      "types": "./dist/publisher-media.d.ts",
+      "import": "./dist/publisher-media.js"
+    },
     "./literature-source": {
       "types": "./dist/literature-source.d.ts",
       "import": "./dist/literature-source.js"

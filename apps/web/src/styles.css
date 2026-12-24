@@ -99,12 +99,12 @@
   z-index: var(--z-nav);
   padding: 10px 14px;
   margin-inline: -14px;
-  border-radius: var(--radius-card);
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 74%, transparent);
-  background: color-mix(in srgb, var(--surface-glass) 92%, var(--surface));
-  -webkit-backdrop-filter: blur(18px) saturate(1.4);
-  backdrop-filter: blur(18px) saturate(1.4);
-  box-shadow: var(--shadow-xs);
+  border: 0;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--canvas) 90%, transparent);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: none;
 }
 
 @media (max-width: 599px) {
@@ -115,13 +115,6 @@
     margin-inline: -12px;
     border-radius: 0;
   }
-}
-
-.hymn-page > .kidung-index-toolbar {
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  background: transparent;
 }
 
 /* ── Bible Reader Header: single seamless frosted bar with zero extra inner underline ── */

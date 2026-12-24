@@ -21,7 +21,7 @@ import {
   playNextMidiPlaylistItem,
   playPreviousMidiPlaylistItem,
 } from "./midi-queue.js";
-import { midiPlayer } from "./midi-player.js";
+import { midiPlayer, readMidiTrack } from "./midi-player.js";
 import {
   addSongToActivePlaylist,
   createSavedPlaylist,
@@ -67,8 +67,8 @@ export function HymnPlaylistPage({
   );
   const player = useSyncExternalStore(
     midiPlayer.subscribe,
-    midiPlayer.snapshot,
-    midiPlayer.snapshot,
+    readMidiTrack,
+    readMidiTrack,
   );
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importError, setImportError] = useState<string>();
@@ -509,13 +509,8 @@ export function HymnPlaylistPage({
 
         {playlist.items.length === 0 ? (
           <div className="kidung-empty-state">
-            <span className="kidung-empty-icon" aria-hidden="true">
-              <Icon name="queueMusic" size={28} />
-            </span>
-            <strong>{translate(locale, "kidung.emptyPlaylistTitle")}</strong>
-            <p>{translate(locale, "kidung.emptyPlaylistBody")}</p>
             <Link
-              className="primary-button"
+              className="text-button"
               to="/kidung"
               onClick={(event) => {
                 event.preventDefault();

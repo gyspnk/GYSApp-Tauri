@@ -1,4 +1,3 @@
-import { useAnimatedIndicator } from "./animated-indicator.js";
 import { useSyncExternalStore } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { navigateSmooth } from "./route-transitions.js";
@@ -17,7 +16,6 @@ export function KidungLocalNav({
   locale: Locale;
 }) {
   const navigate = useNavigate();
-  const motion = useAnimatedIndicator(active, 'a[aria-current="page"]');
   const playlist = useSyncExternalStore(
     subscribeMidiPlaylist,
     getMidiPlaylist,
@@ -47,12 +45,7 @@ export function KidungLocalNav({
       className="kidung-local-nav"
       aria-label={translate(locale, "kidung.navigation")}
     >
-      <div className="kidung-local-nav-links" ref={motion.containerRef}>
-        <span
-          className="kidung-nav-indicator"
-          ref={motion.indicatorRef}
-          aria-hidden="true"
-        />
+      <div className="kidung-local-nav-links">
         {links.map((link) => (
           <Link
             className={active === link.id ? "is-active" : undefined}

@@ -578,9 +578,7 @@
     .primary-button:hover:not(:disabled)::after {
       opacity: 1;
     }
-    .home-portal:hover,
-    .more-library-link:hover,
-    .continue-item:hover {
+    .home-portal:hover {
       transform: translate3d(0, var(--motion-lift), 0);
       box-shadow: var(--shadow-sm);
     }
@@ -599,15 +597,6 @@
     .pujian-item:hover .pujian-title-label {
       color: var(--blue);
     }
-  }
-
-  /* Liquid spring glide for primary navigation active pill */
-  .nav-active-indicator {
-    transition:
-      transform 320ms var(--ease-spring),
-      width 280ms var(--ease-out),
-      height 280ms var(--ease-out),
-      opacity 180ms var(--ease-out);
   }
 
   /* Smooth disclosure chevron rotation */
@@ -932,7 +921,6 @@
   .workspace,
   .navigation-shell,
   .nav-item,
-  .nav-active-indicator,
   .nav-copy,
   .sidebar-collapse-toggle,
   .media-surface,
@@ -1347,24 +1335,7 @@ html.is-tab-hidden .gys-ambient-backdrop * {
   animation-play-state: paused !important;
 }
 
-/* All-ages reverent clarity: crisp card separation on pure white, warm devotional accent,
-   clear active indicators, and unmistakable accessible focus rings. */
-:root[data-theme="light"]
-  :is(
-    .home-portal,
-    .verse-panel,
-    .continue-panel,
-    .more-library-link,
-    .more-setting-row
-  ),
-:root[data-theme="system"]
-  :is(
-    .home-portal,
-    .verse-panel,
-    .continue-panel,
-    .more-library-link,
-    .more-setting-row
-  ) {
+:root:is([data-theme="light"], [data-theme="system"]) .verse-panel {
   border: 1px solid var(--line);
 }
 
@@ -1551,23 +1522,13 @@ body,
   overflow-x: clip;
 }
 
-/* Re-enable liquid spring sliding pill indicator across desktop & tablet */
+/* The active link owns its background, even during sidebar resizing. */
 @media (min-width: 600px) {
   .navigation-shell {
     -webkit-backdrop-filter: blur(16px) saturate(1.3);
     backdrop-filter: blur(16px) saturate(1.3);
     background: color-mix(in srgb, var(--surface-glass) 88%, var(--canvas));
     border-right: 1px solid var(--line);
-  }
-  .navigation-shell .nav-active-indicator {
-    display: block;
-    background: var(--blue);
-    border-color: transparent;
-    box-shadow: var(--shadow-sm);
-  }
-  .navigation-shell .nav-item.is-active {
-    background: transparent;
-    color: var(--on-accent);
   }
   .navigation-shell .nav-item:not(.is-active):hover {
     background: color-mix(in srgb, var(--blue-soft) 52%, transparent);
@@ -1582,11 +1543,6 @@ body,
     backdrop-filter: blur(18px) saturate(1.4);
     background: color-mix(in srgb, var(--surface-glass) 92%, var(--surface));
     border-top: 1px solid var(--line);
-  }
-  .navigation-shell .nav-active-indicator {
-    background: var(--blue-soft);
-    border-color: color-mix(in srgb, var(--blue) 22%, transparent);
-    border-radius: 999px;
   }
   .navigation-shell .nav-item.is-active svg {
     transform: translateY(-1px) scale(1.08);
@@ -1699,15 +1655,6 @@ body,
   font-size: var(--type-caption);
   font-weight: 700;
 }
-.distributed-asset-row {
-  padding: 12px 10px;
-  border-radius: var(--radius-control);
-  transition: background-color 160ms var(--ease-out);
-}
-.distributed-asset-row:hover {
-  background: color-mix(in srgb, var(--blue-soft) 32%, var(--surface));
-}
-
 /* ── Visible Translucent Official GYS Dove & 10 Sanctuary Light Motes ── */
 .gys-ambient-emblem {
   width: min(40vw, 312px);
@@ -1944,8 +1891,6 @@ body,
   overflow: hidden;
 }
 .literature-row {
-  padding: 12px;
-  border-radius: var(--radius-control);
   content-visibility: auto;
   contain-intrinsic-size: auto 92px;
 }
@@ -2029,8 +1974,6 @@ body,
 /* Suara Kebenaran & Sauh Editorial Polish */
 .suara-library-grid .suara-library-item {
   height: auto;
-  min-height: 280px;
-  border: 1px solid var(--line);
   content-visibility: auto;
   contain-intrinsic-size: auto 290px;
 }
@@ -2102,22 +2045,6 @@ body,
   box-shadow: var(--shadow-sm);
 }
 
-/* ── Clean Single-Line Surfaces (Remove Double Borders & White Inset Lines) ── */
-@media (min-width: 600px) {
-  .navigation-shell .nav-active-indicator {
-    border: 0;
-    box-shadow: 0 6px 16px -4px color-mix(in srgb, var(--blue) 36%, transparent);
-  }
-  .navigation-shell .nav-item.is-active {
-    border: 0;
-    box-shadow: none;
-  }
-}
-@media (min-width: 960px) {
-  .navigation-shell .nav-active-indicator {
-    border-radius: 999px;
-  }
-}
 .primary-button {
   box-shadow: 0 4px 12px -2px color-mix(in srgb, var(--blue) 28%, transparent);
 }
@@ -2173,21 +2100,9 @@ body,
   box-shadow: 0 0 0 2px var(--interactive-glow);
 }
 
-/* Airy single-column Manajemen Aset grouped cleanly with inline horizontal actions */
-.more-page
-  .more-setting-section[data-setting="offline"]
-  .distributed-assets-list {
+/* Keep the responsive download columns defined in the settings layout. */
+.distributed-assets-list {
   gap: 18px;
-}
-.more-page
-  .more-setting-section[data-setting="offline"]
-  .distributed-asset-group {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
-  padding: 14px 16px;
-  border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--surface-soft) 62%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
 }
 .distributed-asset-group-label {
   padding: 0 4px 8px;
@@ -2218,7 +2133,7 @@ body,
   gap: 8px;
 }
 .distributed-asset-actions .text-button {
-  min-height: 36px;
+  min-height: var(--control-hit);
   padding: 6px 12px;
   border-radius: 999px;
   color: var(--danger);

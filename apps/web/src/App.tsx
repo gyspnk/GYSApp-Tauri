@@ -238,78 +238,16 @@ function Navigation({ locale }: { locale: Locale }) {
       cancelled = true;
     };
   }, []);
-  const navRef = useRef<HTMLElement>(null);
-  const itemsRef = useRef<Map<string, HTMLAnchorElement>>(new Map());
-  const [indicatorStyle, setIndicatorStyle] = useState<{
-    top: number;
-    left: number;
-    width: number;
-    height: number;
-    opacity: number;
-  }>({ top: 0, left: 0, width: 0, height: 0, opacity: 0 });
-
   const activePath = useMemo(
     () => destinationForPath(location.pathname),
     [location.pathname],
   );
 
-  const updateIndicator = useCallback(() => {
-    if (!navRef.current || !activePath) {
-      setIndicatorStyle((prev) => ({ ...prev, opacity: 0 }));
-      return;
-    }
-    const activeEl = itemsRef.current.get(activePath);
-    if (!activeEl) {
-      setIndicatorStyle((prev) => ({ ...prev, opacity: 0 }));
-      return;
-    }
-    const navRect = navRef.current.getBoundingClientRect();
-    const itemRect = activeEl.getBoundingClientRect();
-    setIndicatorStyle({
-      top: itemRect.top - navRect.top,
-      left: itemRect.left - navRect.left,
-      width: itemRect.width,
-      height: itemRect.height,
-      opacity: 1,
-    });
-  }, [activePath]);
-
-  useLayoutEffect(() => {
-    updateIndicator();
-  }, [updateIndicator]);
-
-  useEffect(() => {
-    const handleResize = () => updateIndicator();
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, [updateIndicator]);
-
-  useEffect(() => {
-    const nav = navRef.current;
-    const activeEl = activePath ? itemsRef.current.get(activePath) : undefined;
-    if (!nav || !activeEl || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(updateIndicator);
-    observer.observe(nav);
-    observer.observe(activeEl);
-    return () => observer.disconnect();
-  }, [activePath, updateIndicator]);
-
   return (
     <nav
-      ref={navRef}
       className="primary-nav"
       aria-label={translate(locale, "shell.navigation")}
     >
-      <div
-        className="nav-active-indicator"
-        aria-hidden="true"
-        style={{
-          transform: `translate3d(${indicatorStyle.left}px, ${indicatorStyle.top}px, 0)`,
-          width: `${indicatorStyle.width}px`,
-          height: `${indicatorStyle.height}px`,
-          opacity: indicatorStyle.opacity,
-        }}
-      />
       {DESTINATIONS.map((destination) => {
         const label = translate(locale, destination.labelKey);
         // Hover warms the route code only. Warming payloads here made the
@@ -322,10 +260,6 @@ function Navigation({ locale }: { locale: Locale }) {
         return (
           <Link
             key={destination.path}
-            ref={(el) => {
-              if (el) itemsRef.current.set(destination.path, el);
-              else itemsRef.current.delete(destination.path);
-            }}
             onPointerEnter={preload}
             onFocus={preload}
             to={destination.path}
@@ -583,7 +517,11 @@ function Shell({
         lastNonZeroRef.current || lastScrollRef.current,
       );
     }
-    scrollKeyRef.current = scrollKey;
+    if (previous !== scrollKey) {
+      lastScrollRef.current = 0;
+      lastNonZeroRef.current = 0;
+      scrollKeyRef.current = scrollKey;
+    }
   }, [scrollKey]);
   useEffect(() => {
     const base = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -640,6 +578,8 @@ function Shell({
       observer.disconnect();
       window.clearTimeout(timer);
       window.clearInterval(poll);
+      window.removeEventListener("wheel", finish);
+      window.removeEventListener("touchmove", finish);
       restoringRef.current = false;
     };
     const clamp = () =>
@@ -668,6 +608,10 @@ function Shell({
       return;
     }
     observer.observe(document.documentElement);
+    // Stop chasing a saved offset as soon as the reader scrolls or leaves.
+    window.addEventListener("wheel", finish, { passive: true });
+    window.addEventListener("touchmove", finish, { passive: true });
+    return finish;
   }, [scrollKey, navigationType]);
   // Declared after the restore effect so a pop checks the set before this
   // commit admits its own key.

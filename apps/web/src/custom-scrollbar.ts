@@ -53,12 +53,18 @@ function setScrollTop(target: ScrollTarget, value: number) {
 function isVerticallyScrollable(el: HTMLElement): boolean {
   if (el.scrollHeight <= el.clientHeight + 2) return false;
   const overflowY = getComputedStyle(el).overflowY;
-  return overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay";
+  return (
+    overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay"
+  );
 }
 
 function findScrollableAncestor(node: EventTarget | null): ScrollTarget {
   let current = node instanceof Element ? node : null;
-  while (current && current !== document.body && current !== document.documentElement) {
+  while (
+    current &&
+    current !== document.body &&
+    current !== document.documentElement
+  ) {
     if (current instanceof HTMLElement && isVerticallyScrollable(current)) {
       return current;
     }
@@ -118,7 +124,8 @@ export function installCustomScrollbar(): () => void {
     }
 
     const trackTop = Math.max(0, rect.top) + TRACK_INSET_PX;
-    const trackBottom = Math.min(window.innerHeight, rect.bottom) - TRACK_INSET_PX;
+    const trackBottom =
+      Math.min(window.innerHeight, rect.bottom) - TRACK_INSET_PX;
     const trackLen = Math.max(0, trackBottom - trackTop);
     if (trackLen < MIN_THUMB_PX) {
       track.classList.remove("is-visible");
@@ -129,7 +136,8 @@ export function installCustomScrollbar(): () => void {
       MIN_THUMB_PX,
       Math.min(trackLen, (clientHeight / scrollHeight) * trackLen),
     );
-    const ratio = maxScroll > 0 ? Math.min(1, Math.max(0, scrollTop / maxScroll)) : 0;
+    const ratio =
+      maxScroll > 0 ? Math.min(1, Math.max(0, scrollTop / maxScroll)) : 0;
     const thumbOffset = ratio * (trackLen - thumbLen);
 
     currentTrackLen = trackLen;
@@ -170,15 +178,29 @@ export function installCustomScrollbar(): () => void {
     sync(true);
   };
 
-  const onPointerMoveDoc = (event: PointerEvent) => {
-    if (dragging || event.pointerType === "touch") return;
-    const candidate = findScrollableAncestor(event.target);
+  // Hit testing can force layout. Only inspect the latest pointer per frame.
+  let edgeFrame = 0;
+  let edgeTarget: Element | null = null;
+  let edgeX = 0;
+  const checkEdge = () => {
+    edgeFrame = 0;
+    const target = edgeTarget;
+    edgeTarget = null;
+    if (dragging || !target?.isConnected) return;
+    const candidate = findScrollableAncestor(target);
     const { scrollHeight, clientHeight, rect } = getScrollMetrics(candidate);
     if (scrollHeight <= clientHeight + 2) return;
-    if (rect.right - event.clientX <= EDGE_PROXIMITY_PX && event.clientX <= rect.right + 4) {
+    if (rect.right - edgeX <= EDGE_PROXIMITY_PX && edgeX <= rect.right + 4) {
       activeTarget = candidate;
       sync(true);
     }
+  };
+
+  const onPointerMoveDoc = (event: PointerEvent) => {
+    if (dragging || event.pointerType === "touch") return;
+    edgeTarget = event.target instanceof Element ? event.target : null;
+    edgeX = event.clientX;
+    if (!edgeFrame) edgeFrame = window.requestAnimationFrame(checkEdge);
   };
 
   const onTrackEnter = () => {
@@ -213,7 +235,8 @@ export function installCustomScrollbar(): () => void {
     const trackRect = track.getBoundingClientRect();
     const clickY = event.clientY - trackRect.top - currentThumbLen / 2;
     const travel = Math.max(1, currentTrackLen - currentThumbLen);
-    const targetTop = Math.max(0, Math.min(1, clickY / travel)) * currentMaxScroll;
+    const targetTop =
+      Math.max(0, Math.min(1, clickY / travel)) * currentMaxScroll;
     if (isDocumentTarget(activeTarget)) {
       window.scrollTo({ top: targetTop, behavior: "smooth" });
     } else {
@@ -225,8 +248,7 @@ export function installCustomScrollbar(): () => void {
     if (!dragging || currentMaxScroll <= 0) return;
     const travel = Math.max(1, currentTrackLen - currentThumbLen);
     const deltaY = event.clientY - dragStartY;
-    const nextTop =
-      dragStartScrollTop + (deltaY / travel) * currentMaxScroll;
+    const nextTop = dragStartScrollTop + (deltaY / travel) * currentMaxScroll;
     setScrollTop(
       activeTarget,
       Math.max(0, Math.min(currentMaxScroll, nextTop)),
@@ -250,7 +272,10 @@ export function installCustomScrollbar(): () => void {
 
   const onResize = () => sync(false);
 
-  document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+  document.addEventListener("scroll", onScroll, {
+    capture: true,
+    passive: true,
+  });
   document.addEventListener("pointermove", onPointerMoveDoc, { passive: true });
   window.addEventListener("resize", onResize, { passive: true });
   track.addEventListener("pointerenter", onTrackEnter);
@@ -261,6 +286,7 @@ export function installCustomScrollbar(): () => void {
   thumb.addEventListener("pointercancel", onThumbPointerUp);
 
   return () => {
+    if (edgeFrame) window.cancelAnimationFrame(edgeFrame);
     if (rafId) window.cancelAnimationFrame(rafId);
     if (hideTimer !== undefined) window.clearTimeout(hideTimer);
     document.removeEventListener("scroll", onScroll, true);

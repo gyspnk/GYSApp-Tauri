@@ -1,3 +1,4 @@
+import { createSnapshotSelector } from "./snapshot-selector.js";
 import {
   BUNDLED_SOUNDFONT,
   loadDefaultSoundfont,
@@ -1648,6 +1649,13 @@ function waveformForProgram(program: number): OscillatorType {
 }
 
 export const midiPlayer = new BrowserMidiPlayer();
+
+// Catalog and queue rows only need track changes and transport state.
+export const readMidiTrack = createSnapshotSelector(
+  midiPlayer.snapshot,
+  ({ songId, status }) => ({ songId, status }),
+);
+
 if (typeof window !== "undefined") {
   window.addEventListener("gys-distributed-assets-change", () => {
     void midiPlayer

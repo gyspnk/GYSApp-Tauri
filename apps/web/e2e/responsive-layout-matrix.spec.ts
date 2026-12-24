@@ -487,3 +487,29 @@ test("focused hymn reader fits every device class", async ({ page }) => {
     expect(geometry.lyricsBottom).toBeLessThanOrEqual(geometry.footerTop + 1);
   }
 });
+
+test("reduced motion keeps selection on the active link and rows unboxed", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route(/^https:\/\//, (route) => route.abort());
+  for (const [route, row] of [
+    ["/iman", ".faith-row"],
+    ["/lainnya", ".more-setting-section"],
+    ["/kidung", ".kidung-local-nav"],
+  ] as const) {
+    await openRoute(page, route, page.viewportSize()!.width);
+    for (const width of [390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 850 });
+      const current = page.locator('.primary-nav a[aria-current="page"]');
+      await expect(current).toHaveAttribute("href", "/GYSApp-Tauri" + route);
+      await expect(current).not.toHaveCSS(
+        "background-color",
+        "rgba(0, 0, 0, 0)",
+      );
+      const surface = page.locator(row).first();
+      await expect(surface).toHaveCSS("box-shadow", "none");
+      await expect(surface).toHaveCSS("border-top-width", "0px");
+    }
+  }
+});

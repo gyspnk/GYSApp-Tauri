@@ -1,4 +1,10 @@
 import {
+  featuredThumbnailUrl,
+  isTjcImageUrl,
+  isTjcUrl,
+  type FeaturedMedia,
+} from "@gys/contracts/publisher-media";
+import {
   SuaraSejatiFeedSchema,
   SuaraSejatiPostSchema,
   type SuaraSejatiPost,
@@ -23,43 +29,6 @@ let revalidateInFlight = false;
 let proxyCooldownUntil = 0;
 
 const SUARA_UPDATE_EVENT = "gys-suara-update";
-const TJC_IMAGE_HOSTS = [
-  "tjc.org",
-  "www.tjc.org",
-  "tjcorguploads.s3.amazonaws.com",
-];
-
-type FeaturedMedia = {
-  source_url?: unknown;
-  media_details?: {
-    sizes?: Record<string, { source_url?: unknown } | undefined>;
-  };
-};
-
-function isTjcImageUrl(value: unknown): value is string {
-  if (typeof value !== "string") return false;
-  try {
-    const url = new URL(value);
-    return (
-      url.protocol === "https:" &&
-      TJC_IMAGE_HOSTS.includes(url.hostname.toLowerCase())
-    );
-  } catch {
-    return false;
-  }
-}
-
-function featuredImageUrl(value: unknown): string | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const media = value as FeaturedMedia;
-  const sizes = media.media_details?.sizes;
-  return [
-    sizes?.medium?.source_url,
-    sizes?.thumbnail?.source_url,
-    sizes?.medium_large?.source_url,
-    media.source_url,
-  ].find(isTjcImageUrl);
-}
 
 function safeSuaraPost(item: SuaraSejatiPost): SuaraSejatiPost {
   if (isTjcImageUrl(item.imageUrl)) return item;
@@ -169,27 +138,14 @@ function suaraNetworkCandidates(): string[] {
     typeof window !== "undefined" &&
     Boolean(
       base &&
-        (base.includes("127.0.0.1") || base.includes("localhost")) &&
-        !base.includes(`:${window.location.port}`),
+      (base.includes("127.0.0.1") || base.includes("localhost")) &&
+      !base.includes(`:${window.location.port}`),
     );
   const proxy =
     isCrossPortLocalhost || Date.now() < proxyCooldownUntil
       ? undefined
       : `${(base ?? "").replace(/\/$/, "")}/api/v1/content/suara-sejati`;
   return [proxy, API_URL].filter((value): value is string => Boolean(value));
-}
-
-function isTjcUrl(value: unknown): value is string {
-  if (typeof value !== "string") return false;
-  try {
-    const url = new URL(value);
-    return (
-      url.protocol === "https:" &&
-      ["tjc.org", "www.tjc.org"].includes(url.hostname.toLowerCase())
-    );
-  } catch {
-    return false;
-  }
 }
 
 export function parseSuaraSejati(value: unknown): SuaraSejatiPost[] {
@@ -235,7 +191,7 @@ export function parseSuaraSejati(value: unknown): SuaraSejatiPost[] {
         : "";
     const url = typeof post.link === "string" ? post.link : "";
     if (!isTjcUrl(url) || !publishedAt) return [];
-    const imageUrl = featuredImageUrl(
+    const imageUrl = featuredThumbnailUrl(
       post._embedded?.["wp:featuredmedia"]?.[0],
     );
     const result = SuaraSejatiPostSchema.safeParse({

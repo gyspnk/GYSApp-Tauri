@@ -1,3 +1,8 @@
+import {
+  featuredThumbnailUrl,
+  isTjcUrl,
+  type FeaturedMedia,
+} from "@gys/contracts/publisher-media";
 import { SuaraSejatiPostSchema, type SuaraSejatiPost } from "@gys/contracts";
 import { htmlToText } from "./article.js";
 
@@ -8,58 +13,6 @@ const MAX_PAGES = 100;
 
 function stripHtml(value: string) {
   return htmlToText(value).replace(/\s+/g, " ").trim();
-}
-
-/** The publisher mirrors featured images on an official S3 bucket. */
-const TJC_IMAGE_HOSTS = [
-  "tjc.org",
-  "www.tjc.org",
-  "tjcorguploads.s3.amazonaws.com",
-];
-
-function isTjcUrl(value: unknown): value is string {
-  if (typeof value !== "string") return false;
-  try {
-    const url = new URL(value);
-    return (
-      url.protocol === "https:" &&
-      ["tjc.org", "www.tjc.org"].includes(url.hostname.toLowerCase())
-    );
-  } catch {
-    return false;
-  }
-}
-
-function isTjcImageUrl(value: unknown): value is string {
-  if (typeof value !== "string") return false;
-  try {
-    const url = new URL(value);
-    return (
-      url.protocol === "https:" &&
-      TJC_IMAGE_HOSTS.includes(url.hostname.toLowerCase())
-    );
-  } catch {
-    return false;
-  }
-}
-
-type FeaturedMedia = {
-  source_url?: unknown;
-  media_details?: {
-    sizes?: Record<string, { source_url?: unknown } | undefined>;
-  };
-};
-
-function featuredImageUrl(value: unknown): string | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const media = value as FeaturedMedia;
-  const sizes = media.media_details?.sizes;
-  return [
-    sizes?.medium?.source_url,
-    sizes?.thumbnail?.source_url,
-    sizes?.medium_large?.source_url,
-    media.source_url,
-  ].find(isTjcImageUrl);
 }
 
 export async function fetchSuaraSejati(
@@ -128,7 +81,7 @@ export async function fetchSuaraSejati(
         ? parsedDate.toISOString()
         : undefined;
     if (!title || !excerpt || !isTjcUrl(url) || !publishedAt) continue;
-    const imageUrl = featuredImageUrl(
+    const imageUrl = featuredThumbnailUrl(
       post._embedded?.["wp:featuredmedia"]?.[0],
     );
     const parsed = SuaraSejatiPostSchema.safeParse({
