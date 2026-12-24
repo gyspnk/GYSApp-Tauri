@@ -1,11 +1,4 @@
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { AccountAvatar } from "./account-avatar.js";
 import {
@@ -26,12 +19,7 @@ import { translate, type Locale } from "./i18n.js";
 import { Icon } from "./icons.js";
 import { ProviderMark } from "./egys-login-methods.js";
 import { useMenuPresence } from "./use-menu-presence.js";
-
-const GoogleButton = lazy(() =>
-  import("./egys-google-button.js").then((m) => ({
-    default: m.EgysGoogleButton,
-  })),
-);
+import { EgysGoogleButton } from "./egys-google-button.js";
 
 export function AccountMenu({ locale }: { locale: Locale }) {
   const [profile, setProfile] = useState(readCachedEgysProfile);
@@ -180,9 +168,7 @@ export function AccountMenu({ locale }: { locale: Locale }) {
                   {translate(locale, "more.googleLogin")}
                 </button>
               ) : (
-                <Suspense fallback={<span role="status">Google…</span>}>
-                  <GoogleButton locale={locale} onCredential={googleLogin} />
-                </Suspense>
+                <EgysGoogleButton locale={locale} onCredential={googleLogin} />
               )}
               {/* Same shape as Google's own button: one bordered row per
                   provider, so WhatsApp and Apple are not a second-class link. */}

@@ -400,23 +400,6 @@ img {
   gap: 4px;
 }
 
-.nav-active-indicator {
-  position: absolute;
-  left: 0;
-  top: 0;
-  z-index: 0;
-  pointer-events: none;
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  box-shadow: var(--shadow-xs);
-  transition:
-    transform var(--motion-normal) var(--ease-out),
-    width var(--motion-normal) var(--ease-out),
-    height var(--motion-normal) var(--ease-out),
-    opacity var(--motion-fast) var(--ease-out);
-}
-
 .nav-item {
   position: relative;
   overflow: hidden;
@@ -485,9 +468,6 @@ img {
   }
 }
 @media (min-width: 600px) {
-  .navigation-shell .nav-active-indicator {
-    display: none;
-  }
   .navigation-shell .nav-item.is-active {
     background: var(--blue);
     color: var(--on-accent-strong, var(--on-accent));
@@ -1940,10 +1920,9 @@ img {
     min-width: 0;
     max-width: 100%;
   }
-  .nav-active-indicator {
+  .navigation-shell .nav-item.is-active {
     background: var(--blue-soft);
-    border-color: transparent;
-    box-shadow: none;
+    border-radius: 999px;
   }
   .nav-item {
     flex: 1 1 0;

@@ -90,34 +90,21 @@ const CRITICAL_FONT_FACES = [
 function releaseBootSplash() {
   const root = document.documentElement;
   if (root.dataset.boot === "ready") return;
-  const reducedMotion =
-    typeof window !== "undefined" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const trigger = () => {
-    if (root.dataset.boot === "ready") return;
-    root.dataset.boot = "ready";
-    const splash = document.getElementById("boot-splash");
-    if (!splash) {
-      mountDeferredUiEnhancements();
-      return;
-    }
-    splash.setAttribute("aria-hidden", "true");
-    window.setTimeout(
-      () => {
-        splash.remove();
-        mountDeferredUiEnhancements();
-      },
-      reducedMotion ? 40 : 1850,
-    );
-  };
-  if (reducedMotion) {
-    trigger();
+  root.dataset.boot = "ready";
+  const splash = document.getElementById("boot-splash");
+  if (!splash) {
+    mountDeferredUiEnhancements();
     return;
   }
-  // Let initial layout & hydration settle so the entrance flight starts cleanly at 60fps.
-  window.setTimeout(() => {
-    requestAnimationFrame(() => trigger());
-  }, 280);
+  splash.setAttribute("aria-hidden", "true");
+  // Await only the wrapper fade. The wings and progress bar loop indefinitely.
+  const finish = () => {
+    splash.remove();
+    mountDeferredUiEnhancements();
+  };
+  const [fade] = splash.getAnimations();
+  if (fade) void fade.finished.then(finish, finish);
+  else finish();
 }
 
 async function waitForBootFonts(): Promise<void> {

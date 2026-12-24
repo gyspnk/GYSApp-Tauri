@@ -110,11 +110,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  padding: 4px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: var(--surface-soft);
-  box-shadow: var(--shadow-xs);
+  padding-block: 4px;
 }
 .kidung-tool-page > .kidung-local-nav {
   width: fit-content;
@@ -125,17 +121,6 @@
   align-items: center;
   gap: 4px;
   width: 100%;
-}
-.kidung-nav-indicator {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  box-shadow: var(--shadow-xs);
-  pointer-events: none;
-  transition: transform var(--motion-normal) var(--ease-out);
 }
 .kidung-local-nav a {
   position: relative;
@@ -156,9 +141,8 @@
 }
 .kidung-local-nav a[aria-current="page"],
 .kidung-local-nav a.is-active {
-  background: var(--surface);
-  color: var(--navy);
-  box-shadow: var(--shadow-xs);
+  background: var(--blue-soft);
+  color: var(--blue);
 }
 .kidung-local-nav small {
   padding: 0 6px;
@@ -448,6 +432,7 @@
   border-radius: var(--radius-control);
 }
 .pujian-title {
+  container-type: inline-size;
   grid-column: 1;
   grid-row: 1;
   width: 100%;
@@ -510,13 +495,6 @@
     white-space: normal;
     line-height: 1.35;
   }
-  .pujian-title-label {
-    white-space: normal;
-    overflow: visible;
-    text-overflow: clip;
-    font-size: var(--type-body);
-    line-height: 1.35;
-  }
 }
 .pujian-nomor {
   grid-column: 1;
@@ -539,11 +517,17 @@
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
   font-family: var(--font-reading);
   font-size: var(--type-body-lg);
+  /* Keep a readable floor and let exceptionally long titles use more lines. */
+  font-size: clamp(
+    var(--type-body-sm),
+    calc((100cqi - 2px) / var(--title-ems, 1)),
+    var(--type-body-lg)
+  );
 }
 .add-to-playlist-btn {
   position: relative;
@@ -566,7 +550,12 @@
   background: var(--blue-soft);
   color: var(--blue);
 }
-.kidung-empty-state,
+.kidung-empty-state {
+  width: min(100%, 640px);
+  display: grid;
+  justify-items: start;
+  padding-block: 8px;
+}
 .kidung-search-empty {
   display: grid;
   gap: 8px;
@@ -579,13 +568,6 @@
 @media (max-width: 599px) {
   .app-frame .workspace .main-content:has(.hymn-page) {
     padding-inline: 12px;
-  }
-}
-@media (min-width: 600px) {
-  .kidung-tool-page .kidung-empty-state {
-    width: min(100%, 640px);
-    max-width: 640px;
-    margin-inline: 0;
   }
 }
 .kidung-tool-page .kidung-empty-state .text-button {

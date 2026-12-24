@@ -11,7 +11,7 @@ import {
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
 } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { type HymnMetadata, type UpstreamMusicLock } from "@gys/contracts";
 import { translate, type Locale } from "./i18n.js";
 import { recordDiagnostic } from "./diagnostics.js";
@@ -24,7 +24,7 @@ import {
   removeMidiPlaylistItem,
   subscribeMidiPlaylist,
 } from "./midi-playlist.js";
-import { midiPlayer } from "./midi-player.js";
+import { midiPlayer, readMidiTrack } from "./midi-player.js";
 import {
   type CatalogState,
   numberLabel,
@@ -121,8 +121,8 @@ export function HymnCatalog({
     return allItems.map((item) => byId.get(item.id) ?? item);
   }, [allItems, corpus]);
   const searchIndex = useMemo(
-    () => (deferredQuery.trim() ? buildHymnSearchIndex(searchableItems) : null),
-    [deferredQuery, searchableItems],
+    () => (needsCorpus ? buildHymnSearchIndex(searchableItems) : null),
+    [needsCorpus, searchableItems],
   );
   const books = useMemo(
     () => [...new Set(allItems.map((item) => item.book))].sort(),
@@ -150,6 +150,40 @@ export function HymnCatalog({
     return () => window.cancelAnimationFrame(frame);
   }, []);
   const listRef = useRef<HTMLOListElement>(null);
+  const titleWidths = useRef(new Map<string, number>());
+  // Measure text in ems once per font, without forcing layout on offscreen
+  // rows. Container units handle resizing, sidebar changes and rotation.
+  useEffect(() => {
+    const widths = titleWidths.current;
+    const fit = () => {
+      const list = listRef.current;
+      const sample = list?.querySelector(".pujian-title-label");
+      if (!list || !sample) return;
+      const ctx = document.createElement("canvas").getContext("2d");
+      if (!ctx) return;
+      const { fontFamily, fontWeight } = getComputedStyle(sample);
+      ctx.font = `${fontWeight} 100px ${fontFamily}`;
+      list
+        .querySelectorAll<HTMLElement>(".pujian-title-label")
+        .forEach((label) => {
+          const text = label.textContent ?? "";
+          const key = ctx.font + ":" + text;
+          let em = widths.get(key);
+          if (em === undefined) {
+            em = Math.max(1, ctx.measureText(text).width / 100);
+            widths.set(key, em);
+          }
+          label.style.setProperty("--title-ems", String(em));
+        });
+    };
+    const invalidate = () => {
+      widths.clear();
+      fit();
+    };
+    fit();
+    document.fonts.addEventListener("loadingdone", invalidate);
+    return () => document.fonts.removeEventListener("loadingdone", invalidate);
+  }, [filtered, locale]);
   const queue = useSyncExternalStore(
     subscribeMidiPlaylist,
     getMidiPlaylist,
@@ -157,8 +191,8 @@ export function HymnCatalog({
   );
   const playerState = useSyncExternalStore(
     midiPlayer.subscribe,
-    midiPlayer.snapshot,
-    midiPlayer.snapshot,
+    readMidiTrack,
+    readMidiTrack,
   );
   const queueIds = useMemo(
     () => new Set(queue.items.map((entry) => entry.songId)),
@@ -332,40 +366,6 @@ export function HymnCatalog({
       )}
       {state.status === "ready" && (
         <section className="hymn-catalog-shell">
-          <div className="kidung-catalog-summary">
-            <div className="kidung-catalog-summary-info">
-              <span className="kidung-catalog-book-pill">
-                <Icon name="musicNote" size={14} />
-                <span>{activeBook ? hymnCollectionLabel(activeBook) : ""}</span>
-              </span>
-              <span className="kidung-catalog-count">
-                {translate(locale, "kidung.settingsSongCount", {
-                  count: filtered.length,
-                })}
-              </span>
-              <span className="kidung-catalog-mode-pill">
-                {translate(
-                  locale,
-                  pdfMode ? "kidung.showScore" : "kidung.showText",
-                )}
-              </span>
-            </div>
-            {queue.items.length > 0 && (
-              <Link
-                className="kidung-catalog-queue-pill"
-                to="/kidung?section=playlist"
-                onClick={(event) => {
-                  event.preventDefault();
-                  void navigateSmooth(navigate, "/kidung?section=playlist");
-                }}
-              >
-                <Icon name="queueMusic" size={15} />
-                <span>
-                  {translate(locale, "kidung.playlist")} ({queue.items.length})
-                </span>
-              </Link>
-            )}
-          </div>
           {needsCorpus && !corpus && !corpusError && (
             <p role="status">{translate(locale, "kidung.catalogLoading")}</p>
           )}

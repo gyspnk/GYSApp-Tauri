@@ -240,82 +240,12 @@
 }
 
 /* ── Elevated Halaman Kidung & Complete Antrean MIDI UI ── */
-.hymn-catalog-shell {
-  padding: 16px;
-  border-radius: var(--radius-feature);
-  background: color-mix(in srgb, var(--surface) 84%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(1.25);
-  backdrop-filter: blur(14px) saturate(1.25);
-  box-shadow: var(--shadow-sm);
-}
-.kidung-catalog-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
-}
-.kidung-catalog-summary-info {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.kidung-catalog-book-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--blue-soft);
-  color: var(--blue);
-  font-size: var(--type-body-sm);
-  font-weight: 700;
-}
-.kidung-catalog-count {
-  font-size: var(--type-body-sm);
-  font-weight: 600;
-  color: var(--ink-soft);
-  font-variant-numeric: tabular-nums;
-}
-.kidung-catalog-mode-pill {
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--surface-soft);
-  color: var(--muted);
-  font-size: var(--type-meta);
-  font-weight: 600;
-}
-.kidung-catalog-queue-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--blue) 32%, var(--line));
-  background: color-mix(in srgb, var(--blue-soft) 72%, var(--surface));
-  color: var(--blue);
-  font-size: var(--type-body-sm);
-  font-weight: 600;
-  text-decoration: none;
-  transition:
-    background-color 180ms var(--ease-out),
-    transform 160ms var(--ease-spring);
-}
-.kidung-catalog-queue-pill:hover {
-  background: var(--blue);
-  color: var(--on-accent);
-  transform: translateY(-1px);
-}
 .pujian-list {
   gap: 6px 14px;
 }
 .pujian-item {
   border: 1px solid transparent;
-  background-color: color-mix(in srgb, var(--surface) 64%, transparent);
+  background-color: transparent;
   transition:
     background-color 180ms var(--ease-out),
     border-color 180ms var(--ease-out),
@@ -326,8 +256,6 @@
 .pujian-item:focus-within {
   border-color: color-mix(in srgb, var(--blue) 28%, var(--line));
   background-color: color-mix(in srgb, var(--blue-soft) 44%, var(--surface));
-  box-shadow: var(--shadow-xs);
-  transform: translateY(-1px);
 }
 .pujian-item.is-queued {
   border-color: color-mix(in srgb, var(--blue) 24%, var(--line));
@@ -353,17 +281,8 @@
 .kidung-queue-hero {
   display: grid;
   gap: 14px;
-  padding: 18px;
-  border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line));
-  border-radius: var(--radius-feature);
-  background: linear-gradient(
-    145deg,
-    color-mix(in srgb, var(--blue-soft) 48%, var(--surface)) 0%,
-    color-mix(in srgb, var(--surface) 88%, transparent) 100%
-  );
-  -webkit-backdrop-filter: blur(16px) saturate(1.3);
-  backdrop-filter: blur(16px) saturate(1.3);
-  box-shadow: var(--shadow-sm);
+  padding-block: 8px 16px;
+  border-bottom: 1px solid var(--line);
 }
 .kidung-queue-hero-top {
   display: flex;
@@ -608,27 +527,6 @@
   background: var(--blue-soft);
   color: var(--blue);
   flex-shrink: 0;
-}
-.kidung-empty-state {
-  justify-items: center;
-  text-align: center;
-  margin-inline: auto;
-  padding: 32px 24px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-feature);
-  background: color-mix(in srgb, var(--surface) 84%, transparent);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-}
-.kidung-empty-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  border-radius: 999px;
-  background: var(--blue-soft);
-  color: var(--blue);
-  margin-bottom: 4px;
 }
 
 /* Animated Equalizer Bars for Active MIDI Song */
@@ -1147,11 +1045,9 @@
 }
 
 /* ── Unified Frosted-Glass Polish & 60fps Rendering Across Iman, Global Search, Media & Bible ── */
-.faith-row-item,
-.literature-row,
-.suara-library-item {
+.faith-row-item {
   content-visibility: auto;
-  contain-intrinsic-size: auto 84px;
+  contain-intrinsic-size: auto 224px;
 }
 .verse-panel,
 .continue-panel,
@@ -1159,37 +1055,6 @@
   contain: layout style;
 }
 
-/* Iman (10 Basic Beliefs) Glass Cards & Frosted Reading Modal */
-.faith-row {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: color-mix(in srgb, var(--surface) 86%, transparent);
-  -webkit-backdrop-filter: blur(12px) saturate(1.25);
-  backdrop-filter: blur(12px) saturate(1.25);
-  box-shadow: var(--shadow-xs);
-  transition:
-    transform 180ms var(--ease-spring),
-    border-color 180ms var(--ease-out),
-    background-color 180ms var(--ease-out),
-    box-shadow 180ms var(--ease-out);
-}
-.faith-row:hover,
-.faith-row.is-selected {
-  border-color: color-mix(in srgb, var(--blue) 36%, var(--line));
-  background: color-mix(in srgb, var(--blue-soft) 36%, var(--surface));
-  box-shadow: var(--shadow-sm);
-  transform: translateY(-2px);
-}
-.faith-number {
-  border-radius: var(--radius-control);
-  background: var(--blue-soft);
-  color: var(--blue);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  transition:
-    background-color 180ms var(--ease-out),
-    color 180ms var(--ease-out);
-}
 .faith-row:hover .faith-number,
 .faith-row.is-selected .faith-number {
   background: var(--blue);
@@ -1310,17 +1175,6 @@
 
   .sidebar-toggle-glyph {
     transition: transform 260ms var(--ease-spring);
-  }
-
-  .navigation-shell .nav-active-indicator {
-    background: linear-gradient(
-      135deg,
-      var(--blue) 0%,
-      color-mix(in srgb, var(--blue) 82%, var(--navy)) 100%
-    );
-    box-shadow:
-      0 8px 20px -6px color-mix(in srgb, var(--blue) 44%, transparent),
-      inset 0 1px 0 rgba(255, 255, 255, 0.22);
   }
 
   .navigation-shell .nav-item {
@@ -1638,28 +1492,9 @@
   box-shadow: var(--shadow-float);
 }
 
-/* ── Optimized Sanctuary Frosted-Glass Pengaturan Page ── */
-.more-page .more-library-link {
-  border: 1px solid color-mix(in srgb, var(--line) 86%, transparent);
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(1.25);
-  backdrop-filter: blur(14px) saturate(1.25);
-  box-shadow: var(--shadow-xs);
-}
-
-.more-page .more-library-link:hover {
-  border-color: color-mix(in srgb, var(--blue) 36%, var(--line));
-  background: color-mix(in srgb, var(--blue-soft) 40%, var(--surface));
-  box-shadow: var(--shadow-sm);
-}
-
 .more-page .more-library-link:hover .more-library-icon {
   background: var(--blue);
   color: var(--on-accent);
-}
-
-.more-page .more-settings-list {
-  gap: 8px;
 }
 
 .more-page .more-settings-group {
@@ -1670,40 +1505,6 @@
 
 .more-page .more-settings-group:first-child {
   margin-top: 4px;
-}
-
-.more-page .more-setting-section {
-  border: 1px solid color-mix(in srgb, var(--line) 84%, transparent);
-  border-radius: var(--radius-card);
-  background: color-mix(in srgb, var(--surface) 86%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(1.25);
-  backdrop-filter: blur(14px) saturate(1.25);
-  box-shadow: var(--shadow-xs);
-  transition:
-    border-color 180ms var(--ease-out),
-    box-shadow 180ms var(--ease-out),
-    background-color 180ms var(--ease-out);
-}
-
-.more-page .more-setting-section:hover {
-  border-color: color-mix(in srgb, var(--blue) 32%, var(--line));
-}
-
-.more-page .more-setting-section[open] {
-  border-color: color-mix(in srgb, var(--blue) 36%, var(--line));
-  background: color-mix(in srgb, var(--surface-glass) 92%, var(--surface));
-  box-shadow: var(--shadow-sm);
-}
-
-.more-page .more-setting-row {
-  padding: 12px 16px;
-  border-radius: var(--radius-card);
-}
-
-.more-page .more-setting-section[open] > .more-setting-row {
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 76%, transparent);
-  border-radius: var(--radius-card) var(--radius-card) 0 0;
-  background: color-mix(in srgb, var(--blue-soft) 32%, transparent);
 }
 
 .more-page .more-setting-section[open] > .more-setting-row .more-setting-icon {
@@ -1725,21 +1526,22 @@
   flex-shrink: 0;
 }
 
-.more-page .more-settings-content {
-  padding: 16px;
+.more-page .more-settings-content,
+.more-page .more-setting-section[open] > .more-card {
+  padding: 12px 4px 20px;
 }
 
-.more-page .more-setting-section[open] > .more-card {
+.more-page .more-setting-section[open] > .more-card,
+.more-page .more-settings-content .more-card {
   margin: 0;
   border: 0;
-  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  border-radius: 0;
   background: transparent;
   box-shadow: none;
 }
 
 .more-page .more-settings-content .more-card {
-  border: 1px solid color-mix(in srgb, var(--line) 76%, transparent);
-  background: color-mix(in srgb, var(--surface-soft) 56%, var(--surface));
+  padding-inline: 0;
 }
 
 .more-page .pack-stats {
@@ -1747,10 +1549,9 @@
 }
 
 .more-page .pack-stats > span {
-  padding: 10px 12px;
-  border-radius: var(--radius-control);
-  border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  padding: 8px 4px;
+  border: 0;
+  background: transparent;
 }
 
 /* ── Unified Internal Alignment Across Pengaturan Sections ── */
@@ -1883,7 +1684,7 @@
 }
 
 .more-page :is(.quiet-button, .secondary-button, .primary-button) {
-  min-height: 40px;
+  min-height: var(--control-hit);
   padding: 0 16px;
   border-radius: 999px;
 }
@@ -1932,90 +1733,15 @@
     box-shadow 180ms var(--ease-out);
 }
 
-.faith-page .faith-rows {
-  gap: 14px;
-}
-
-@media (min-width: 900px) {
-  .faith-page .faith-rows {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 18px;
+@media (max-width: 599px) {
+  .faith-row {
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: 12px;
   }
-}
-
-.faith-page .faith-row {
-  grid-template-columns: 44px minmax(0, 1fr);
-  align-items: start;
-  gap: 16px;
-  padding: 20px 22px;
-  border: 1px solid color-mix(in srgb, var(--line) 84%, transparent);
-  border-radius: var(--radius-card);
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--surface-glass) 92%, var(--surface)) 0%,
-    color-mix(in srgb, var(--surface) 90%, var(--surface-soft)) 100%
-  );
-  -webkit-backdrop-filter: blur(14px) saturate(1.3);
-  backdrop-filter: blur(14px) saturate(1.3);
-  box-shadow:
-    var(--shadow-xs),
-    inset 0 1px 0 color-mix(in srgb, #ffffff 32%, transparent);
-}
-
-@media (max-width: 600px) {
-  .faith-page .faith-row {
-    grid-template-columns: 40px minmax(0, 1fr);
-    gap: 14px;
-    padding: 16px 18px;
+  .faith-number {
+    width: 32px;
+    height: 32px;
   }
-}
-
-.faith-page .faith-row:hover,
-.faith-page .faith-row.is-selected {
-  border-color: color-mix(in srgb, var(--blue) 42%, var(--line));
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--blue-soft) 44%, var(--surface)) 0%,
-    color-mix(in srgb, var(--surface) 92%, var(--blue-soft)) 100%
-  );
-  box-shadow:
-    var(--shadow-sm),
-    0 0 0 2px color-mix(in srgb, var(--blue) 12%, transparent);
-  transform: translateY(-2px);
-}
-
-.faith-page .faith-number {
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-control);
-  background: linear-gradient(
-    135deg,
-    var(--blue-soft) 0%,
-    color-mix(in srgb, var(--blue) 14%, var(--surface)) 100%
-  );
-  color: var(--blue);
-  font-size: var(--type-body-lg);
-  font-weight: 700;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 18%, transparent);
-}
-
-@media (max-width: 600px) {
-  .faith-page .faith-number {
-    width: 40px;
-    height: 40px;
-    font-size: var(--type-body);
-  }
-}
-
-.faith-page .faith-row:hover .faith-number,
-.faith-page .faith-row.is-selected .faith-number {
-  background: linear-gradient(
-    135deg,
-    var(--blue) 0%,
-    color-mix(in srgb, var(--blue) 80%, var(--navy)) 100%
-  );
-  color: var(--on-accent);
-  box-shadow: 0 6px 14px -4px color-mix(in srgb, var(--blue) 42%, transparent);
 }
 
 .faith-page .faith-row-copy {
@@ -2115,24 +1841,4 @@
   min-height: 40px;
   padding: 0 16px;
   border-radius: 999px;
-}
-
-/* ── Cohesive Frosted-Glass Cards for Literatur, Suara Sejati & Sauh Bagi Jiwa ── */
-.suara-library-item,
-.literature-row {
-  border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  -webkit-backdrop-filter: blur(12px) saturate(1.25);
-  backdrop-filter: blur(12px) saturate(1.25);
-  transition:
-    transform 200ms var(--ease-spring),
-    border-color 180ms var(--ease-out),
-    box-shadow 180ms var(--ease-out),
-    background-color 180ms var(--ease-out);
-}
-
-.suara-library-item:hover,
-.literature-row:hover {
-  border-color: color-mix(in srgb, var(--blue) 38%, var(--line));
-  box-shadow: var(--shadow-sm);
 }

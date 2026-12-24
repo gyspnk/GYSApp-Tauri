@@ -1090,7 +1090,7 @@
 .more-library-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
-  gap: 12px;
+  gap: 0 16px;
 }
 .more-library-link {
   position: relative;
@@ -1099,27 +1099,13 @@
   align-items: center;
   gap: 12px;
   min-height: 64px;
-  padding: 12px 16px;
-  border: 0;
-  border-radius: var(--radius-card);
-  background:
-    radial-gradient(
-      120% 120% at 0% 0%,
-      color-mix(in srgb, var(--blue-soft) 45%, transparent),
-      transparent 65%
-    ),
-    var(--surface);
-  box-shadow: var(--shadow-sm);
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--line);
   text-decoration: none;
-  transition:
-    background-color var(--motion-fast) var(--ease-out),
-    box-shadow var(--motion-normal) var(--ease-out),
-    transform var(--motion-normal) var(--ease-spring);
+  transition: background-color var(--motion-fast) var(--ease-out);
 }
 .more-library-link:hover {
   background: var(--blue-soft);
-  box-shadow: var(--shadow-float);
-  transform: translate3d(0, -2px, 0);
 }
 .more-library-icon {
   display: grid;
@@ -1159,7 +1145,7 @@
 .more-settings-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
+  gap: 0;
   width: 100%;
   min-width: 0;
   max-width: 760px;
@@ -1176,11 +1162,7 @@
 .more-setting-section {
   min-width: 0;
   max-width: 100%;
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 28%, transparent);
-}
-.more-setting-section:last-child,
-.more-setting-section[open] {
-  border-bottom-color: transparent;
+  border-bottom: 1px solid var(--line);
 }
 .more-setting-row {
   position: relative;
@@ -1191,8 +1173,7 @@
   justify-content: space-between;
   gap: 16px;
   min-height: 56px;
-  padding: 12px 12px;
-  border-radius: var(--radius-control);
+  padding: 12px 4px;
   cursor: pointer;
   color: var(--ink);
   transition:

@@ -177,3 +177,46 @@ test("a PDF-only distributed song has no empty music disclosure", async ({
   await expect(chrome).toContainText("PDF-only fixture");
   await expect(chrome.locator(".pdf-music-menu")).toHaveCount(0);
 });
+
+test("catalog titles resize without clipping and sit directly on the page", async ({
+  page,
+}) => {
+  await page.goto("/GYSApp-Tauri/kidung");
+  const labels = page.locator(".pujian-title-label");
+  await expect(labels.first()).toBeVisible();
+  const shell = page.locator(".hymn-catalog-shell");
+  await expect(shell.locator(".kidung-catalog-summary")).toHaveCount(0);
+  await expect(page.locator(".kidung-mode-cycle")).toBeVisible();
+  await expect(shell).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(shell).toHaveCSS("box-shadow", "none");
+  await expect(shell).toHaveCSS("border-top-width", "0px");
+  // Include the rows normally skipped below the viewport.
+  await page.addStyleTag({
+    content:
+      ".hymn-page .pujian-list > .pujian-item { content-visibility: visible }",
+  });
+  await page.evaluate(() => document.fonts.ready.then(() => true));
+  for (const width of [320, 390, 768, 1180, 1360]) {
+    await page.setViewportSize({ width, height: 810 });
+    const metrics = await labels.evaluateAll((nodes) => {
+      const sizes = nodes.map((node) =>
+        parseFloat(getComputedStyle(node).fontSize),
+      );
+      const clipped = nodes.filter((node) => {
+        const button = node.parentElement!;
+        return [node, button].some(
+          (el) =>
+            el.scrollWidth > el.clientWidth + 1 ||
+            el.scrollHeight > el.clientHeight + 1,
+        );
+      });
+      return {
+        clipped: clipped.length,
+        min: Math.min(...sizes),
+        max: Math.max(...sizes),
+      };
+    });
+    expect(metrics.clipped, String(width)).toBe(0);
+    expect(metrics.min).toBeLessThan(metrics.max);
+  }
+});
