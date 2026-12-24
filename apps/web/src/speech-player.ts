@@ -88,12 +88,38 @@ class BrowserSpeechSession {
   private playbackGeneration = 0;
   private state: SpeechSnapshot = { ...initial };
   private readonly listeners = new Set<() => void>();
+  private warmed = false;
 
   public snapshot = (): SpeechSnapshot => this.state;
   public subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   };
+
+  public warm(): void {
+    if (this.warmed || typeof window === "undefined") return;
+    this.warmed = true;
+    void this.loadVoices();
+  }
+
+  private prefetchQueueItem(item: SpeechQueueItem | undefined): void {
+    if (!item || this.state.engine === "local") return;
+    const resolved = item.voiceId
+      ? { languageTag: item.languageTag, voiceId: item.voiceId }
+      : resolveSpeechVoiceForText(
+          this.voicesForEngine(this.state.engine),
+          this.state.voiceId,
+          item.text,
+          item.languageTag,
+        );
+    this.edgeProvider.prefetch(item.text, {
+      rate: this.state.rate,
+      pitch: this.state.pitch,
+      volume: this.state.volume,
+      ...(resolved.languageTag ? { languageTag: resolved.languageTag } : {}),
+      ...(resolved.voiceId ? { voiceId: resolved.voiceId } : {}),
+    });
+  }
 
   public async loadVoices(): Promise<void> {
     if (typeof window === "undefined") return;
@@ -242,6 +268,9 @@ class BrowserSpeechSession {
       playerOpen: true,
       error: undefined,
     });
+    // Pre-synthesize the opening items so pressing Play starts instantly.
+    this.prefetchQueueItem(this.queue[0]);
+    this.prefetchQueueItem(this.queue[1]);
   }
 
   public togglePlayer(open?: boolean): void {
@@ -335,6 +364,9 @@ class BrowserSpeechSession {
             : {}),
           ...(resolved.voiceId ? { voiceId: resolved.voiceId } : {}),
         };
+        // Lookahead prefetch keeps verse-to-verse transitions gapless (0 ms wait).
+        this.prefetchQueueItem(this.queue[index + 1]);
+        this.prefetchQueueItem(this.queue[index + 2]);
         const result = await this.orchestrator.speak(
           item.text,
           speechOptions,

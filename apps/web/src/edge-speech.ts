@@ -105,6 +105,7 @@ const DEFAULT_EDGE_VOICE =
     ? import.meta.env.VITE_EDGE_TTS_DEFAULT_VOICE.trim()
     : "id-ID-GadisNeural";
 const VOICE_CACHE_TTL_MS = 5 * 60_000;
+const MAX_AUDIO_CACHE_ENTRIES = 24;
 
 function abortError(): Error {
   return new DOMException("Speech cancelled", "AbortError");
@@ -134,6 +135,7 @@ export class EdgeSpeechProvider implements SpeechProvider {
   /** Set when the gateway says no Edge relay is configured, so the reader
    *  stops paying a failed request before every sentence. */
   private capabilityReason: string | undefined;
+  private readonly audioCache = new Map<string, Promise<Blob>>();
 
   public async status(): Promise<{
     available: boolean;
@@ -209,34 +211,96 @@ export class EdgeSpeechProvider implements SpeechProvider {
     });
     recordDiagnostic("info", "tts.edge.voice", parsed.voice);
 
-    let blob: Blob;
-    const endpoint = getEdgeEndpoint();
-    if (endpoint) {
-      blob = await this.fetchGatewayAudio(endpoint, parsed, signal);
-    } else if (canUseNativeEdgeTransport()) {
-      try {
-        blob = await synthesizeEdgeDirect(parsed, {}, signal);
-      } catch (error) {
-        if (signal?.aborted) throw abortError();
-        const failure =
-          error instanceof Error
-            ? error
-            : new Error("Edge speech transport failed");
-        recordDiagnostic("error", "tts.edge.direct", failure);
-        throw failure;
-      }
-    } else {
-      throw new Error(
-        "Edge-compatible speech requires the native app or a configured gateway",
-      );
+    const blob = await this.synthesizeCachedBlob(parsed, signal);
+    await this.playAudioBlob(blob, parsed.rate, parsed.volume, signal);
+  }
+
+  public prefetch(
+    text: string,
+    options: {
+      voiceId?: string;
+      languageTag?: string;
+      rate?: number;
+      pitch?: number;
+      volume?: number;
+    } = {},
+  ): void {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    if (this.capabilityReason) return;
+    if (!getEdgeEndpoint() && !canUseNativeEdgeTransport()) return;
+    void loadContracts()
+      .then(({ EdgeTtsRequestSchema }) => {
+        const parsed = EdgeTtsRequestSchema.parse({
+          text: trimmed.slice(0, 8_000),
+          voice: this.selectVoice(options.voiceId, options.languageTag),
+          rate: clamp(options.rate ?? 0.9, 0.5, 2),
+          pitch: clamp(options.pitch ?? 1, 0.5, 2),
+          volume: clamp(options.volume ?? 1, 0, 1),
+        });
+        return this.synthesizeCachedBlob(parsed);
+      })
+      .catch(() => undefined);
+  }
+
+  private audioCacheKey(parsed: EdgeTtsRequest): string {
+    return `${parsed.voice}|${parsed.rate}|${parsed.pitch}|${parsed.text}`;
+  }
+
+  private async synthesizeCachedBlob(
+    parsed: EdgeTtsRequest,
+    signal?: AbortSignal,
+  ): Promise<Blob> {
+    const key = this.audioCacheKey(parsed);
+    const existing = this.audioCache.get(key);
+    if (existing) {
+      // Refresh LRU recency
+      this.audioCache.delete(key);
+      this.audioCache.set(key, existing);
+      const blob = await existing;
+      if (signal?.aborted) throw abortError();
+      return blob;
     }
 
-    if (blob.size === 0) {
-      const error = new Error("Edge speech returned empty audio");
-      recordDiagnostic("error", "tts.edge.audio", error);
-      throw error;
+    const task = (async () => {
+      let blob: Blob;
+      const endpoint = getEdgeEndpoint();
+      if (endpoint) {
+        blob = await this.fetchGatewayAudio(endpoint, parsed, signal);
+      } else if (canUseNativeEdgeTransport()) {
+        try {
+          blob = await synthesizeEdgeDirect(parsed, {}, signal);
+        } catch (error) {
+          if (signal?.aborted) throw abortError();
+          const failure =
+            error instanceof Error
+              ? error
+              : new Error("Edge speech transport failed");
+          recordDiagnostic("error", "tts.edge.direct", failure);
+          throw failure;
+        }
+      } else {
+        throw new Error(
+          "Edge-compatible speech requires the native app or a configured gateway",
+        );
+      }
+      if (blob.size === 0) {
+        const error = new Error("Edge speech returned empty audio");
+        recordDiagnostic("error", "tts.edge.audio", error);
+        throw error;
+      }
+      return blob;
+    })();
+
+    this.audioCache.set(key, task);
+    if (this.audioCache.size > MAX_AUDIO_CACHE_ENTRIES) {
+      const oldest = this.audioCache.keys().next().value;
+      if (oldest !== undefined) this.audioCache.delete(oldest);
     }
-    await this.playAudioBlob(blob, parsed.rate, parsed.volume, signal);
+    task.catch(() => {
+      if (this.audioCache.get(key) === task) this.audioCache.delete(key);
+    });
+    return task;
   }
 
   public async pause(): Promise<void> {
@@ -290,7 +354,8 @@ export class EdgeSpeechProvider implements SpeechProvider {
           .clone()
           .json()
           .catch(() => undefined)) as
-          { error?: { message?: string } } | undefined;
+          | { error?: { message?: string } }
+          | undefined;
         const message = body?.error?.message ?? "";
         if (/not configured/i.test(message)) {
           this.capabilityReason =
