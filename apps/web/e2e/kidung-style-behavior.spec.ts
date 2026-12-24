@@ -185,6 +185,8 @@ test("catalog titles resize without clipping and sit directly on the page", asyn
   const labels = page.locator(".pujian-title-label");
   await expect(labels.first()).toBeVisible();
   const shell = page.locator(".hymn-catalog-shell");
+  await expect(shell.locator(".kidung-catalog-summary")).toHaveCount(0);
+  await expect(page.locator(".kidung-mode-cycle")).toBeVisible();
   await expect(shell).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(shell).toHaveCSS("box-shadow", "none");
   await expect(shell).toHaveCSS("border-top-width", "0px");

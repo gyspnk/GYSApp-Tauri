@@ -240,68 +240,6 @@
 }
 
 /* ── Elevated Halaman Kidung & Complete Antrean MIDI UI ── */
-.kidung-catalog-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
-}
-.kidung-catalog-summary-info {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.kidung-catalog-book-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--blue-soft);
-  color: var(--blue);
-  font-size: var(--type-body-sm);
-  font-weight: 700;
-}
-.kidung-catalog-count {
-  font-size: var(--type-body-sm);
-  font-weight: 600;
-  color: var(--ink-soft);
-  font-variant-numeric: tabular-nums;
-}
-.kidung-catalog-mode-pill {
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--surface-soft);
-  color: var(--muted);
-  font-size: var(--type-meta);
-  font-weight: 600;
-}
-.kidung-catalog-queue-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--blue) 32%, var(--line));
-  background: color-mix(in srgb, var(--blue-soft) 72%, var(--surface));
-  color: var(--blue);
-  font-size: var(--type-body-sm);
-  font-weight: 600;
-  text-decoration: none;
-  transition:
-    background-color 180ms var(--ease-out),
-    transform 160ms var(--ease-spring);
-}
-.kidung-catalog-queue-pill:hover {
-  background: var(--blue);
-  color: var(--on-accent);
-  transform: translateY(-1px);
-}
 .pujian-list {
   gap: 6px 14px;
 }

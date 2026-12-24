@@ -20,11 +20,9 @@ html[data-theme="sepia"] {
   position: fixed;
   inset: 0;
   z-index: 2000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  gap: 18px;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+  place-items: center;
   pointer-events: none;
   opacity: 1;
   color: #00668f;
@@ -39,7 +37,7 @@ html[data-theme="sepia"] {
     #ffffff;
   contain: layout style paint;
   will-change: opacity;
-  transition: opacity 720ms cubic-bezier(0.22, 1, 0.36, 1) 1040ms;
+  transition: opacity 360ms ease-out;
 }
 html[data-theme="dark"] .shell-startup {
   color: #78bfe0;
@@ -92,15 +90,21 @@ html[data-theme="sepia"] .shell-startup {
   }
 }
 
-/* Serene loading state: lightweight GPU-only glide without heavy motion during JS/font boot */
 .shell-startup-dove-wrap {
   position: relative;
   display: grid;
   place-items: center;
   width: 184px;
   height: 118px;
-  will-change: transform, opacity;
-  animation: gys-dove-settle 460ms ease-out both;
+  grid-row: 2;
+}
+.shell-startup-caption {
+  grid-row: 3;
+  align-self: start;
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+  padding-top: 18px;
 }
 .shell-startup-halo {
   position: absolute;
@@ -108,22 +112,9 @@ html[data-theme="sepia"] .shell-startup {
   border-radius: 999px;
   background: radial-gradient(circle, currentColor 0%, transparent 68%);
   opacity: 0.16;
-  will-change: transform, opacity;
-  animation: shell-halo-pulse 3.4s ease-in-out infinite;
 }
-.shell-startup-ring {
-  position: absolute;
-  inset: -14px;
-  border-radius: 999px;
-  border: 1.5px solid currentColor;
-  opacity: 0;
-  will-change: transform, opacity;
-}
-.shell-startup-ring-1 {
-  animation: gys-ring-ripple 3.6s cubic-bezier(0.22, 1, 0.36, 1) 320ms infinite;
-}
-.shell-startup-ring-2 {
-  animation: gys-ring-ripple 3.6s cubic-bezier(0.22, 1, 0.36, 1) 2.1s infinite;
+.shell-startup-dove .gys-arc {
+  animation: none;
 }
 .shell-startup-dove {
   position: relative;
@@ -131,8 +122,6 @@ html[data-theme="sepia"] .shell-startup {
   width: 168px;
   height: auto;
   overflow: visible;
-  will-change: transform;
-  animation: gys-dove-glide 1.9s ease-in-out infinite;
 }
 /* Rounded shoulder-socket pivot so upper & lower wing edges stay seamless through every stroke */
 .gys-wing-near {
@@ -176,56 +165,10 @@ html[data-theme="sepia"] .shell-startup {
   text-transform: uppercase;
   color: var(--gys-navy);
   opacity: 0.88;
-  will-change: transform, opacity;
-  transition:
-    transform 460ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 420ms ease;
 }
 
-/* Act 2: Played ONLY after loading finishes & layout settles — unhurried, 60fps curved flight */
 html[data-boot="ready"] .shell-startup {
   opacity: 0;
-  visibility: hidden;
-  transition:
-    opacity 720ms cubic-bezier(0.22, 1, 0.36, 1) 1040ms,
-    visibility 0s linear 1800ms;
-}
-html[data-boot="ready"] .shell-startup-dove-wrap {
-  animation: gys-dove-flight-exit 1720ms cubic-bezier(0.25, 0.08, 0.25, 1)
-    forwards;
-}
-html[data-boot="ready"] .shell-startup-halo {
-  animation: gys-halo-bloom-exit 1520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-html[data-boot="ready"] .shell-startup-ring-1 {
-  animation: gys-ring-burst-exit 1180ms cubic-bezier(0.16, 1, 0.3, 1) 140ms
-    forwards;
-}
-html[data-boot="ready"] .shell-startup-ring-2 {
-  animation: gys-ring-burst-exit 1280ms cubic-bezier(0.16, 1, 0.3, 1) 320ms
-    forwards;
-}
-html[data-boot="ready"] .shell-startup .gys-wing-near {
-  animation: gys-wing-near-takeoff 1720ms cubic-bezier(0.42, 0, 0.58, 1)
-    forwards;
-}
-html[data-boot="ready"] .shell-startup .gys-wing-far {
-  animation: gys-wing-far-takeoff 1720ms cubic-bezier(0.42, 0, 0.58, 1) 70ms
-    forwards;
-}
-html[data-boot="ready"] .shell-startup .gys-arc {
-  animation: gys-arc-trail-exit 1160ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-html[data-boot="ready"] .shell-startup-title {
-  transform: translate3d(0, 10px, 0) scale(0.96);
-  opacity: 0;
-}
-html[data-boot="ready"] .shell-startup-track {
-  transform: translate3d(0, 12px, 0) scaleX(0.68);
-  opacity: 0;
-  transition:
-    transform 440ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 380ms ease;
 }
 
 .shell-startup-track {
@@ -235,7 +178,6 @@ html[data-boot="ready"] .shell-startup-track {
   background: rgba(0, 102, 143, 0.14);
   border-radius: 999px;
   overflow: hidden;
-  will-change: transform, opacity;
 }
 .shell-startup-track > span {
   display: block;
@@ -293,29 +235,6 @@ html[data-theme="sepia"] .shell-startup-track > span {
 }
 
 /* Act 1: Calm, unhurried hover while resources & fonts load */
-@keyframes gys-dove-settle {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 6px, 0) scale(0.97);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-@keyframes gys-ring-ripple {
-  0% {
-    transform: scale(0.72);
-    opacity: 0;
-  }
-  22% {
-    opacity: 0.24;
-  }
-  100% {
-    transform: scale(1.85);
-    opacity: 0;
-  }
-}
 @keyframes gys-wing-near-flap {
   0%,
   100% {
@@ -364,123 +283,6 @@ html[data-theme="sepia"] .shell-startup-track > span {
   }
 }
 
-/* Act 2: Unhurried curved takeoff into the ready app */
-@keyframes gys-dove-flight-exit {
-  0% {
-    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
-    opacity: 1;
-  }
-  20% {
-    transform: translate3d(-14px, 11px, 0) scale(0.96) rotate(-7deg);
-    opacity: 1;
-  }
-  42% {
-    transform: translate3d(18px, 7px, 0) scale(1.04) rotate(5deg);
-    opacity: 1;
-  }
-  64% {
-    transform: translate3d(66px, -22px, 0) scale(1.16) rotate(1deg);
-    opacity: 1;
-  }
-  84% {
-    transform: translate3d(122px, -70px, 0) scale(1.28) rotate(-6deg);
-    opacity: 0.58;
-  }
-  100% {
-    transform: translate3d(170px, -116px, 0) scale(1.38) rotate(-9deg);
-    opacity: 0;
-  }
-}
-@keyframes gys-wing-near-takeoff {
-  0% {
-    transform: rotate(3deg) scaleY(1);
-  }
-  20% {
-    transform: rotate(6deg) scaleY(1.02);
-  }
-  42% {
-    transform: rotate(-8deg) scaleY(0.95);
-  }
-  64% {
-    transform: rotate(5deg) scaleY(1.01);
-  }
-  84% {
-    transform: rotate(-6deg) scaleY(0.96);
-  }
-  100% {
-    transform: rotate(2deg) scaleY(1);
-  }
-}
-@keyframes gys-wing-far-takeoff {
-  0% {
-    transform: rotate(-4deg) scaleY(1);
-  }
-  20% {
-    transform: rotate(-9deg) scaleY(1.03);
-  }
-  42% {
-    transform: rotate(10deg) scaleY(0.92);
-  }
-  64% {
-    transform: rotate(-8deg) scaleY(1.02);
-  }
-  84% {
-    transform: rotate(8deg) scaleY(0.94);
-  }
-  100% {
-    transform: rotate(-3deg) scaleY(1);
-  }
-}
-@keyframes gys-arc-trail-exit {
-  0% {
-    opacity: 0.88;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  48% {
-    opacity: 0.56;
-    transform: translate3d(-20px, 12px, 0) scale(1.08);
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(-48px, 30px, 0) scale(1.18);
-  }
-}
-@keyframes gys-halo-bloom-exit {
-  0% {
-    transform: scale(1);
-    opacity: 0.16;
-  }
-  52% {
-    transform: scale(2.2);
-    opacity: 0.22;
-  }
-  100% {
-    transform: scale(3.5);
-    opacity: 0;
-  }
-}
-@keyframes gys-ring-burst-exit {
-  0% {
-    transform: scale(0.86);
-    opacity: 0.3;
-  }
-  100% {
-    transform: scale(3.1);
-    opacity: 0;
-  }
-}
-
-@keyframes shell-halo-pulse {
-  0%,
-  100% {
-    transform: scale(0.94);
-    opacity: 0.12;
-  }
-  50% {
-    transform: scale(1.12);
-    opacity: 0.22;
-  }
-}
 @keyframes shell-loading {
   0% {
     transform: translateX(-115%) scaleX(0.5);
@@ -493,77 +295,8 @@ html[data-theme="sepia"] .shell-startup-track > span {
   }
 }
 
-/* Subtle sanctuary motes on front splash screen */
-.shell-startup-motes {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  overflow: hidden;
-  transition: opacity 560ms ease 520ms;
-}
-html[data-boot="ready"] .shell-startup-motes {
-  opacity: 0;
-}
-.shell-mote {
-  position: absolute;
-  border-radius: 999px;
-  background: currentColor;
-  opacity: 0;
-  will-change: transform, opacity;
-  animation: shell-mote-float 5.2s ease-in-out infinite;
-}
-.shell-mote-1 {
-  left: 34%;
-  top: 56%;
-  width: 5px;
-  height: 5px;
-  animation-delay: 0s;
-}
-.shell-mote-2 {
-  left: 64%;
-  top: 52%;
-  width: 4px;
-  height: 4px;
-  animation-delay: 1.4s;
-}
-.shell-mote-3 {
-  left: 44%;
-  top: 64%;
-  width: 3px;
-  height: 3px;
-  animation-delay: 2.6s;
-}
-.shell-mote-4 {
-  left: 58%;
-  top: 62%;
-  width: 5px;
-  height: 5px;
-  animation-delay: 0.8s;
-}
-@keyframes shell-mote-float {
-  0% {
-    transform: translate3d(0, 12px, 0) scale(0.78);
-    opacity: 0;
-  }
-  30% {
-    opacity: 0.22;
-  }
-  80% {
-    opacity: 0.1;
-  }
-  100% {
-    transform: translate3d(8px, -44px, 0) scale(1.08);
-    opacity: 0;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .shell-startup,
-  .shell-startup-dove-wrap,
-  .shell-startup-halo,
-  .shell-startup-ring,
-  .shell-startup-dove,
-  .shell-startup-title,
-  .shell-startup-track,
   .gys-wing-near,
   .gys-wing-far,
   .gys-arc {
@@ -571,14 +304,7 @@ html[data-boot="ready"] .shell-startup-motes {
     animation: none;
     transform: none;
   }
-  .shell-startup-title {
-    opacity: 0.88;
-  }
-  .shell-startup-ring,
-  .shell-startup-track::after,
-  .shell-startup-motes,
-  .shell-mote {
-    animation: none;
+  .shell-startup-track::after {
     display: none;
   }
   .shell-startup-track > span {

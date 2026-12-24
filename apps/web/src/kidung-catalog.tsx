@@ -11,7 +11,7 @@ import {
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
 } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { type HymnMetadata, type UpstreamMusicLock } from "@gys/contracts";
 import { translate, type Locale } from "./i18n.js";
 import { recordDiagnostic } from "./diagnostics.js";
@@ -353,40 +353,6 @@ export function HymnCatalog({
       )}
       {state.status === "ready" && (
         <section className="hymn-catalog-shell">
-          <div className="kidung-catalog-summary">
-            <div className="kidung-catalog-summary-info">
-              <span className="kidung-catalog-book-pill">
-                <Icon name="musicNote" size={14} />
-                <span>{activeBook ? hymnCollectionLabel(activeBook) : ""}</span>
-              </span>
-              <span className="kidung-catalog-count">
-                {translate(locale, "kidung.settingsSongCount", {
-                  count: filtered.length,
-                })}
-              </span>
-              <span className="kidung-catalog-mode-pill">
-                {translate(
-                  locale,
-                  pdfMode ? "kidung.showScore" : "kidung.showText",
-                )}
-              </span>
-            </div>
-            {queue.items.length > 0 && (
-              <Link
-                className="kidung-catalog-queue-pill"
-                to="/kidung?section=playlist"
-                onClick={(event) => {
-                  event.preventDefault();
-                  void navigateSmooth(navigate, "/kidung?section=playlist");
-                }}
-              >
-                <Icon name="queueMusic" size={15} />
-                <span>
-                  {translate(locale, "kidung.playlist")} ({queue.items.length})
-                </span>
-              </Link>
-            )}
-          </div>
           {needsCorpus && !corpus && !corpusError && (
             <p role="status">{translate(locale, "kidung.catalogLoading")}</p>
           )}
