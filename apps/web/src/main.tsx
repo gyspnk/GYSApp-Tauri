@@ -37,6 +37,10 @@ function mountDeferredUiEnhancements() {
     const dispose = installCustomScrollbar();
     import.meta.hot?.dispose(dispose);
   });
+  void import("./firebase-backup.js").then(({ startAutoCloudSync }) => {
+    const dispose = startAutoCloudSync();
+    import.meta.hot?.dispose(dispose);
+  });
 }
 
 if (typeof window !== "undefined") {

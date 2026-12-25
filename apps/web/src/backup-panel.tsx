@@ -1,118 +1,85 @@
-import { useState } from "react";
-import { type PlatformFile } from "@gys/contracts";
+import { useState, useSyncExternalStore } from "react";
 import {
-  decryptBackupV2,
-  encryptBackupV2,
-  importLegacyGysbk,
-} from "@gys/domain";
-import {
-  collectPortableBackupSettings,
-  restorePortableBackupSettings,
-} from "./backup-settings.js";
-import {
-  checkFirebaseBackupStatus,
-  readFirebaseBackupConfig,
-  restoreFirebaseBackup,
-  saveFirebaseBackupConfig,
-  uploadFirebaseBackup,
-  type FirebaseBackupConfig,
+  getCloudSyncSnapshot,
+  readCloudSyncConfig,
+  saveCloudSyncConfig,
+  subscribeCloudSync,
+  syncCloudNow,
+  type CloudSyncConfig,
 } from "./firebase-backup.js";
-import { recordDiagnostic } from "./diagnostics.js";
-import { translate, type Locale } from "./i18n.js";
-import { createPlatformServices } from "./platform.js";
+import { type Locale } from "./i18n.js";
 
-async function saveBackupFile(envelope: unknown): Promise<boolean> {
-  return createPlatformServices().files.save({
-    name: "gys-backup-" + new Date().toISOString().slice(0, 10) + ".gysbk",
-    mimeType: "application/json",
-    bytes: new TextEncoder().encode(JSON.stringify(envelope, null, 2)),
-  });
-}
-
-const FIREBASE_COPY: Record<
+const CLOUD_SYNC_COPY: Record<
   Locale,
   {
-    modeFirebase: string;
-    modeLocal: string;
+    title: string;
     description: string;
+    enabledLabel: string;
     databaseUrl: string;
-    backupSlot: string;
+    syncSlot: string;
     authToken: string;
     optional: string;
     neverSynced: string;
-    upload: string;
-    restore: string;
-    check: string;
-    uploaded: string;
-    failed: string;
-    restoreFailed: string;
-    found: string;
-    empty: string;
+    syncing: string;
+    syncNow: string;
+    syncedToast: string;
+    failedToast: string;
+    notConfigured: string;
   }
 > = {
   id: {
-    modeFirebase: "Firebase Cloud",
-    modeLocal: "Berkas Lokal (.gysbk)",
+    title: "Sinkronisasi Cloud Otomatis",
     description:
-      "Simpan dan pulihkan backup terenkripsi AES-GCM langsung ke Firebase Realtime Database Anda.",
+      "Catatan Alkitab, penanda, sorotan, playlist Kidung, dan preferensi disinkronkan otomatis ke Firebase tanpa backup manual.",
+    enabledLabel: "Aktifkan sinkronisasi otomatis",
     databaseUrl: "URL Firebase Realtime Database",
-    backupSlot: "Nama slot backup",
+    syncSlot: "ID Sinkronisasi (otomatis dari akun e-GYS)",
     authToken: "Token autentikasi (opsional)",
     optional: "Opsional",
-    neverSynced: "Belum pernah disinkronkan",
-    upload: "Unggah ke Firebase",
-    restore: "Pulihkan dari Firebase",
-    check: "Cek status",
-    uploaded: "Backup terenkripsi berhasil diunggah ke Firebase.",
-    failed: "Gagal terhubung ke Firebase. Periksa URL atau aturan akses.",
-    restoreFailed:
-      "Gagal memulihkan dari Firebase. Periksa slot atau kata sandi.",
-    found: "Backup Firebase ditemukan dan siap dipulihkan.",
-    empty: "Belum ada backup di slot Firebase ini.",
+    neverSynced: "Belum tersinkron",
+    syncing: "Menyinkronkan…",
+    syncNow: "Sinkronkan Sekarang",
+    syncedToast: "Data berhasil disinkronkan dengan Firebase.",
+    failedToast:
+      "Sinkronisasi Firebase gagal. Periksa URL database atau aturan akses.",
+    notConfigured: "Masukkan URL Firebase Realtime Database untuk mengaktifkan.",
   },
   en: {
-    modeFirebase: "Firebase Cloud",
-    modeLocal: "Local File (.gysbk)",
+    title: "Automatic Cloud Sync",
     description:
-      "Save and restore AES-GCM encrypted backups directly to your Firebase Realtime Database.",
+      "Bible notes, bookmarks, highlights, hymn playlists, and preferences sync automatically to Firebase without manual backups.",
+    enabledLabel: "Enable automatic cloud sync",
     databaseUrl: "Firebase Realtime Database URL",
-    backupSlot: "Backup slot name",
+    syncSlot: "Sync ID (auto-filled from e-GYS account)",
     authToken: "Auth token (optional)",
     optional: "Optional",
     neverSynced: "Not synced yet",
-    upload: "Upload to Firebase",
-    restore: "Restore from Firebase",
-    check: "Check status",
-    uploaded: "Encrypted backup uploaded to Firebase.",
-    failed: "Could not reach Firebase. Check the URL or database rules.",
-    restoreFailed:
-      "Could not restore from Firebase. Check the slot or password.",
-    found: "Firebase backup found and ready to restore.",
-    empty: "No backup exists in this Firebase slot yet.",
+    syncing: "Syncing…",
+    syncNow: "Sync Now",
+    syncedToast: "Data synced with Firebase.",
+    failedToast: "Firebase sync failed. Check the database URL or rules.",
+    notConfigured: "Enter your Firebase Realtime Database URL to enable sync.",
   },
   zh: {
-    modeFirebase: "Firebase 云端备份",
-    modeLocal: "本地文件 (.gysbk)",
+    title: "自动云端同步",
     description:
-      "将 AES-GCM 加密备份直接保存到您的 Firebase Realtime Database 并随时恢复。",
+      "圣经笔记、书签、高亮、诗歌播放列表和偏好设置会自动同步到 Firebase，无需手动备份。",
+    enabledLabel: "启用自动云端同步",
     databaseUrl: "Firebase Realtime Database 地址",
-    backupSlot: "备份槽位名称",
+    syncSlot: "同步 ID（自动使用 e-GYS 账号）",
     authToken: "认证令牌（可选）",
     optional: "可选",
     neverSynced: "尚未同步",
-    upload: "上传到 Firebase",
-    restore: "从 Firebase 恢复",
-    check: "检查状态",
-    uploaded: "加密备份已上传至 Firebase。",
-    failed: "无法连接 Firebase，请检查地址或访问规则。",
-    restoreFailed: "无法从 Firebase 恢复，请检查槽位或密码。",
-    found: "已找到 Firebase 备份，可立即恢复。",
-    empty: "此 Firebase 槽位尚无备份。",
+    syncing: "正在同步…",
+    syncNow: "立即同步",
+    syncedToast: "数据已与 Firebase 同步。",
+    failedToast: "Firebase 同步失败，请检查数据库地址或访问规则。",
+    notConfigured: "请输入 Firebase Realtime Database 地址以启用同步。",
   },
 };
 
 function formatSyncTime(iso: string | undefined, locale: Locale): string {
-  if (!iso) return FIREBASE_COPY[locale].neverSynced;
+  if (!iso) return CLOUD_SYNC_COPY[locale].neverSynced;
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return new Intl.DateTimeFormat(
@@ -130,315 +97,127 @@ export function BackupPanel({
   show: (message: string) => void;
   onConfigChange?: (configured: boolean) => void;
 }) {
-  const [backupPassword, setBackupPassword] = useState("");
-  const [backupFile, setBackupFile] = useState<PlatformFile>();
-  const [busy, setBusy] = useState(false);
-  const [fbConfig, setFbConfig] = useState<FirebaseBackupConfig>(() =>
-    readFirebaseBackupConfig(),
+  const copy = CLOUD_SYNC_COPY[locale];
+  const [config, setConfig] = useState<CloudSyncConfig>(() =>
+    readCloudSyncConfig(),
+  );
+  const live = useSyncExternalStore(
+    subscribeCloudSync,
+    getCloudSyncSnapshot,
+    getCloudSyncSnapshot,
   );
 
-  const persistFirebase = (next: FirebaseBackupConfig) => {
-    setFbConfig(next);
+  const persist = (next: CloudSyncConfig) => {
+    setConfig(next);
     try {
-      const saved = saveFirebaseBackupConfig(next);
-      onConfigChange?.(Boolean(saved.databaseUrl));
+      const saved = saveCloudSyncConfig(next);
+      onConfigChange?.(Boolean(saved.databaseUrl && saved.enabled));
     } catch {
-      // Allow partial URL input while typing; validated on submit.
+      // Allow partial typing before URL validation on sync.
     }
   };
 
-  const handleFirebaseUpload = async () => {
-    if (backupPassword.length < 8) {
-      show(translate(locale, "more.backupPasswordTooShort"));
+  const handleSyncNow = async () => {
+    if (!config.databaseUrl.trim()) {
+      show(copy.notConfigured);
       return;
     }
-    setBusy(true);
     try {
-      const saved = saveFirebaseBackupConfig(fbConfig);
-      const result = await uploadFirebaseBackup(saved, backupPassword);
-      setFbConfig({ ...saved, lastSyncedAt: result.updatedAt });
-      onConfigChange?.(true);
-      setBackupPassword("");
-      show(FIREBASE_COPY[locale].uploaded);
-    } catch (error) {
-      recordDiagnostic("warn", "backup.firebase.upload", error);
-      show(FIREBASE_COPY[locale].failed);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleFirebaseRestore = async () => {
-    if (backupPassword.length < 8) {
-      show(translate(locale, "more.backupPasswordRequired"));
-      return;
-    }
-    setBusy(true);
-    try {
-      const saved = saveFirebaseBackupConfig(fbConfig);
-      const result = await restoreFirebaseBackup(saved, backupPassword);
-      setFbConfig({
-        ...saved,
-        ...(result.updatedAt ? { lastSyncedAt: result.updatedAt } : {}),
-      });
-      setBackupPassword("");
-      show(translate(locale, "more.backupRestored"));
-    } catch (error) {
-      recordDiagnostic("warn", "backup.firebase.restore", error);
-      show(FIREBASE_COPY[locale].restoreFailed);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleFirebaseCheck = async () => {
-    setBusy(true);
-    try {
-      const saved = saveFirebaseBackupConfig(fbConfig);
-      const status = await checkFirebaseBackupStatus(saved);
-      if (status.exists && status.updatedAt) {
-        const updated = saveFirebaseBackupConfig({
-          ...saved,
-          lastSyncedAt: status.updatedAt,
-        });
-        setFbConfig(updated);
+      const saved = saveCloudSyncConfig({ ...config, enabled: true });
+      const result = await syncCloudNow({ config: saved, forcePush: true });
+      if (result.status === "synced") {
+        setConfig(readCloudSyncConfig());
         onConfigChange?.(true);
-        show(FIREBASE_COPY[locale].found);
+        show(copy.syncedToast);
       } else {
-        show(FIREBASE_COPY[locale].empty);
+        show(copy.failedToast);
       }
-    } catch (error) {
-      recordDiagnostic("warn", "backup.firebase.check", error);
-      show(FIREBASE_COPY[locale].failed);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const exportBackup = async () => {
-    if (backupPassword.length < 8) {
-      show(translate(locale, "more.backupPasswordTooShort"));
-      return;
-    }
-    setBusy(true);
-    try {
-      const envelope = await encryptBackupV2(
-        { settings: collectPortableBackupSettings() },
-        backupPassword,
-        { appVersion: "0.1.0", domains: ["settings"] },
-      );
-      const saved = await saveBackupFile(envelope);
-      if (!saved) return;
-      setBackupPassword("");
-      show(translate(locale, "more.backupExported"));
-    } catch (error) {
-      recordDiagnostic("warn", "backup.export", error);
-      show(translate(locale, "more.backupExportFailed"));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const chooseBackupFile = async () => {
-    try {
-      const files = await createPlatformServices().files.open({
-        accept: [".gysbk", ".json"],
-      });
-      if (files?.[0]) setBackupFile(files[0]);
-    } catch (error) {
-      recordDiagnostic("warn", "backup.file.open", error);
-      show(translate(locale, "more.backupFileError"));
-    }
-  };
-
-  const importBackup = async () => {
-    if (!backupFile) {
-      show(translate(locale, "more.chooseBackupFile"));
-      return;
-    }
-    setBusy(true);
-    const backupText = new TextDecoder().decode(backupFile.bytes);
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(backupText);
     } catch {
-      parsed = undefined;
-    }
-    try {
-      if (
-        parsed &&
-        typeof parsed === "object" &&
-        "version" in parsed &&
-        (parsed as { version?: unknown }).version === 2
-      ) {
-        if (backupPassword.length < 8) {
-          show(translate(locale, "more.backupPasswordRequired"));
-          return;
-        }
-        const data = await decryptBackupV2(
-          parsed as Parameters<typeof decryptBackupV2>[0],
-          backupPassword,
-        );
-        restorePortableBackupSettings(data.settings);
-        setBackupPassword("");
-        setBackupFile(undefined);
-        show(translate(locale, "more.backupRestored"));
-        return;
-      }
-      const legacy = await importLegacyGysbk(backupFile.bytes);
-      if (legacy.settings !== undefined) {
-        restorePortableBackupSettings(legacy.settings);
-      }
-      localStorage.setItem("gys-legacy-import-v1", JSON.stringify(legacy));
-      setBackupPassword("");
-      setBackupFile(undefined);
-      show(translate(locale, "more.legacyImported"));
-    } catch (error) {
-      recordDiagnostic("warn", "backup.import", error);
-      show(translate(locale, "more.invalidBackup"));
-    } finally {
-      setBusy(false);
+      show(copy.failedToast);
     }
   };
 
-  const hasFirebaseUrl = Boolean(fbConfig.databaseUrl.trim());
+  const hasUrl = Boolean(config.databaseUrl.trim());
+  const busy = live.status === "syncing";
+  const lastSynced = live.lastSyncedAt ?? config.lastSyncedAt;
 
   return (
     <section
       className="more-card utility-panel backup-inline"
-      aria-label={translate(locale, "more.backupPanel")}
+      aria-label={copy.title}
     >
       <div className="more-card-heading">
         <div>
-          <h2>{translate(locale, "more.encryptedBackup")}</h2>
+          <h2>{copy.title}</h2>
         </div>
-        <span className="sr-only">
-          {translate(locale, "more.backupImport")}
+        <span className="backup-cloud-status" aria-live="polite">
+          {busy ? copy.syncing : formatSyncTime(lastSynced, locale)}
         </span>
       </div>
-      <p>{translate(locale, "more.backupDescription")}</p>
-
-      <label className="search-field">
-        <span>{translate(locale, "more.backupPassword")}</span>
-        <input
-          type="password"
-          value={backupPassword}
-          onChange={(event) => setBackupPassword(event.target.value)}
-          minLength={8}
-          autoComplete="new-password"
-        />
-      </label>
+      <p>{copy.description}</p>
 
       <div className="backup-subpanel">
         <div className="backup-subpanel-head">
-          <strong>{FIREBASE_COPY[locale].modeFirebase}</strong>
-          <span className="backup-cloud-status">
-            {formatSyncTime(fbConfig.lastSyncedAt, locale)}
-          </span>
+          <label className="backup-subpanel-head">
+            <input
+              type="checkbox"
+              checked={config.enabled}
+              onChange={(event) => {
+                const next = { ...config, enabled: event.target.checked };
+                persist(next);
+                if (event.target.checked && hasUrl) void syncCloudNow();
+              }}
+            />
+            <strong>{copy.enabledLabel}</strong>
+          </label>
         </div>
-        <p>{FIREBASE_COPY[locale].description}</p>
+
         <div className="backup-field-grid">
           <label className="search-field">
-            <span>{FIREBASE_COPY[locale].databaseUrl}</span>
+            <span>{copy.databaseUrl}</span>
             <input
               type="url"
-              placeholder="https://your-project-default-rtdb.firebasedatabase.app"
-              value={fbConfig.databaseUrl}
+              placeholder="https://gysapp-tauri-default-rtdb.asia-southeast1.firebasedatabase.app"
+              value={config.databaseUrl}
               onChange={(event) =>
-                persistFirebase({
-                  ...fbConfig,
-                  databaseUrl: event.target.value,
-                })
+                persist({ ...config, databaseUrl: event.target.value })
               }
               autoComplete="url"
             />
           </label>
           <label className="search-field">
-            <span>{FIREBASE_COPY[locale].backupSlot}</span>
+            <span>{copy.syncSlot}</span>
             <input
               type="text"
               placeholder="default"
-              value={fbConfig.backupKey}
+              value={config.syncKey}
               onChange={(event) =>
-                persistFirebase({
-                  ...fbConfig,
-                  backupKey: event.target.value,
-                })
+                persist({ ...config, syncKey: event.target.value })
               }
             />
           </label>
           <label className="search-field">
-            <span>{FIREBASE_COPY[locale].authToken}</span>
+            <span>{copy.authToken}</span>
             <input
               type="password"
-              placeholder={FIREBASE_COPY[locale].optional}
-              value={fbConfig.authToken ?? ""}
+              placeholder={copy.optional}
+              value={config.authToken ?? ""}
               onChange={(event) =>
-                persistFirebase({
-                  ...fbConfig,
-                  authToken: event.target.value,
-                })
+                persist({ ...config, authToken: event.target.value })
               }
               autoComplete="off"
             />
           </label>
         </div>
-        <div className="utility-actions">
-          <button
-            className="primary-button"
-            type="button"
-            disabled={busy || !hasFirebaseUrl}
-            onClick={() => void handleFirebaseUpload()}
-          >
-            {FIREBASE_COPY[locale].upload}
-          </button>
-          <button
-            className="quiet-button"
-            type="button"
-            disabled={busy || !hasFirebaseUrl}
-            onClick={() => void handleFirebaseRestore()}
-          >
-            {FIREBASE_COPY[locale].restore}
-          </button>
-          <button
-            className="quiet-button"
-            type="button"
-            disabled={busy || !hasFirebaseUrl}
-            onClick={() => void handleFirebaseCheck()}
-          >
-            {FIREBASE_COPY[locale].check}
-          </button>
-        </div>
-      </div>
 
-      <div className="backup-subpanel">
-        <div className="backup-subpanel-head">
-          <strong>{FIREBASE_COPY[locale].modeLocal}</strong>
-        </div>
         <div className="utility-actions">
           <button
             className="primary-button"
             type="button"
-            disabled={busy}
-            onClick={() => void exportBackup()}
+            disabled={busy || !hasUrl}
+            onClick={() => void handleSyncNow()}
           >
-            {translate(locale, "more.exportBackup")}
-          </button>
-          <button
-            className="quiet-button"
-            type="button"
-            disabled={busy}
-            onClick={() => void chooseBackupFile()}
-          >
-            {backupFile?.name ?? translate(locale, "more.chooseFile")}
-          </button>
-          <button
-            className="quiet-button"
-            type="button"
-            onClick={() => void importBackup()}
-            disabled={busy || !backupFile}
-          >
-            {translate(locale, "more.import")}
+            {busy ? copy.syncing : copy.syncNow}
           </button>
         </div>
       </div>

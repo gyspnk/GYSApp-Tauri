@@ -1,26 +1,63 @@
-import { decryptBackupV2, encryptBackupV2 } from "@gys/domain";
 import {
   collectPortableBackupSettings,
+  isPortableBackupSetting,
   restorePortableBackupSettings,
 } from "./backup-settings.js";
+import { recordDiagnostic } from "./diagnostics.js";
+import { readCachedEgysProfile, subscribeEgysProfile } from "./egys.js";
 
-const FIREBASE_CONFIG_KEY = "gys-firebase-backup-config-v1";
-const BACKUP_COLLECTION_PATH = "gysapp-backups";
+const CLOUD_SYNC_CONFIG_KEY = "gys-firebase-cloud-sync-v1";
+const SYNC_COLLECTION_PATH = "gysapp-sync";
 
-export type FirebaseBackupConfig = {
+export type CloudSyncConfig = {
+  enabled: boolean;
   databaseUrl: string;
-  backupKey: string;
+  syncKey: string;
   authToken?: string;
   lastSyncedAt?: string;
+  lastSyncedHash?: string;
 };
 
-type FirebaseBackupRecord = {
-  version: 2;
+export type CloudSyncStatus = "idle" | "syncing" | "synced" | "error";
+
+export type CloudSyncSnapshot = {
+  status: CloudSyncStatus;
+  configured: boolean;
+  enabled: boolean;
+  lastSyncedAt?: string;
+  error?: string;
+};
+
+type RemoteSyncRecord = {
+  version: 3;
   updatedAt: string;
-  envelope: Parameters<typeof decryptBackupV2>[0];
+  settings: Record<string, string>;
 };
 
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+const listeners = new Set<() => void>();
+let snapshot: CloudSyncSnapshot = {
+  status: "idle",
+  configured: false,
+  enabled: true,
+};
+let syncInFlight: Promise<CloudSyncSnapshot> | undefined;
+
+function emitSnapshot(next: Partial<CloudSyncSnapshot>): CloudSyncSnapshot {
+  snapshot = { ...snapshot, ...next };
+  for (const listener of listeners) listener();
+  return snapshot;
+}
+
+export function getCloudSyncSnapshot(): CloudSyncSnapshot {
+  return snapshot;
+}
+
+export function subscribeCloudSync(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
 
 function defaultDatabaseUrl(): string {
   const envUrl = import.meta.env.VITE_FIREBASE_DATABASE_URL?.trim();
@@ -48,7 +85,7 @@ export function normalizeFirebaseDatabaseUrl(raw: string): string {
   return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
 }
 
-export function sanitizeBackupKey(raw: string): string {
+export function sanitizeSyncKey(raw: string): string {
   const cleaned = raw
     .trim()
     .toLowerCase()
@@ -58,162 +95,318 @@ export function sanitizeBackupKey(raw: string): string {
   return cleaned || "default";
 }
 
-export function readFirebaseBackupConfig(
-  storage: Pick<Storage, "getItem"> = localStorage,
-): FirebaseBackupConfig {
-  const envDefault = defaultDatabaseUrl();
+function defaultSyncKey(): string {
   try {
-    const raw = storage.getItem(FIREBASE_CONFIG_KEY);
+    const profile = readCachedEgysProfile();
+    if (profile?.id) return sanitizeSyncKey(`egys-${profile.id}`);
+  } catch {
+    // Ignore storage access failures during SSR/private mode.
+  }
+  return "default";
+}
+
+function computeSettingsHash(settings: Record<string, string>): string {
+  const entries = Object.entries(settings).sort(([a], [b]) =>
+    a.localeCompare(b),
+  );
+  const raw = JSON.stringify(entries);
+  let hash = 2166136261;
+  for (let i = 0; i < raw.length; i += 1) {
+    hash ^= raw.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16);
+}
+
+export function readCloudSyncConfig(
+  storage: Pick<Storage, "getItem"> = localStorage,
+): CloudSyncConfig {
+  const envDefault = defaultDatabaseUrl();
+  const fallbackKey = defaultSyncKey();
+  try {
+    const raw = storage.getItem(CLOUD_SYNC_CONFIG_KEY);
     if (!raw) {
-      return { databaseUrl: envDefault, backupKey: "default" };
+      return {
+        enabled: true,
+        databaseUrl: envDefault,
+        syncKey: fallbackKey,
+      };
     }
-    const parsed = JSON.parse(raw) as Partial<FirebaseBackupConfig>;
+    const parsed = JSON.parse(raw) as Partial<CloudSyncConfig>;
     return {
+      enabled: parsed.enabled !== false,
       databaseUrl:
         typeof parsed.databaseUrl === "string" && parsed.databaseUrl.trim()
           ? parsed.databaseUrl.trim()
           : envDefault,
-      backupKey:
-        typeof parsed.backupKey === "string"
-          ? sanitizeBackupKey(parsed.backupKey)
-          : "default",
+      syncKey:
+        typeof parsed.syncKey === "string" && parsed.syncKey.trim()
+          ? sanitizeSyncKey(parsed.syncKey)
+          : fallbackKey,
       ...(typeof parsed.authToken === "string" && parsed.authToken.trim()
         ? { authToken: parsed.authToken.trim() }
         : {}),
       ...(typeof parsed.lastSyncedAt === "string" && parsed.lastSyncedAt.trim()
         ? { lastSyncedAt: parsed.lastSyncedAt.trim() }
         : {}),
+      ...(typeof parsed.lastSyncedHash === "string" &&
+      parsed.lastSyncedHash.trim()
+        ? { lastSyncedHash: parsed.lastSyncedHash.trim() }
+        : {}),
     };
   } catch {
-    return { databaseUrl: envDefault, backupKey: "default" };
+    return {
+      enabled: true,
+      databaseUrl: envDefault,
+      syncKey: fallbackKey,
+    };
   }
 }
 
-export function saveFirebaseBackupConfig(
-  config: FirebaseBackupConfig,
+export function saveCloudSyncConfig(
+  config: CloudSyncConfig,
   storage: StorageLike = localStorage,
-): FirebaseBackupConfig {
-  const normalized: FirebaseBackupConfig = {
+): CloudSyncConfig {
+  const normalized: CloudSyncConfig = {
+    enabled: config.enabled !== false,
     databaseUrl: config.databaseUrl.trim()
       ? normalizeFirebaseDatabaseUrl(config.databaseUrl)
       : "",
-    backupKey: sanitizeBackupKey(config.backupKey),
+    syncKey: sanitizeSyncKey(config.syncKey),
     ...(config.authToken?.trim() ? { authToken: config.authToken.trim() } : {}),
     ...(config.lastSyncedAt?.trim()
       ? { lastSyncedAt: config.lastSyncedAt.trim() }
       : {}),
+    ...(config.lastSyncedHash?.trim()
+      ? { lastSyncedHash: config.lastSyncedHash.trim() }
+      : {}),
   };
-  storage.setItem(FIREBASE_CONFIG_KEY, JSON.stringify(normalized));
+  storage.setItem(CLOUD_SYNC_CONFIG_KEY, JSON.stringify(normalized));
+  emitSnapshot({
+    configured: Boolean(normalized.databaseUrl),
+    enabled: normalized.enabled,
+    ...(normalized.lastSyncedAt
+      ? { lastSyncedAt: normalized.lastSyncedAt }
+      : {}),
+  });
   return normalized;
 }
 
-function endpointUrl(config: FirebaseBackupConfig, subpath = ""): string {
+function syncEndpointUrl(config: CloudSyncConfig): string {
   const base = normalizeFirebaseDatabaseUrl(config.databaseUrl);
   if (!base) throw new Error("Firebase Realtime Database URL is required");
-  const slot = encodeURIComponent(sanitizeBackupKey(config.backupKey));
-  const suffix = subpath ? `/${subpath}.json` : ".json";
+  const slot = encodeURIComponent(sanitizeSyncKey(config.syncKey));
   const auth = config.authToken?.trim()
     ? `?auth=${encodeURIComponent(config.authToken.trim())}`
     : "";
-  return `${base}/${BACKUP_COLLECTION_PATH}/${slot}${suffix}${auth}`;
+  return `${base}/${SYNC_COLLECTION_PATH}/${slot}.json${auth}`;
 }
 
-export async function uploadFirebaseBackup(
-  config: FirebaseBackupConfig,
-  password: string,
+export async function syncCloudNow(
   options: {
+    config?: CloudSyncConfig;
     fetcher?: typeof fetch;
     storage?: Storage;
+    forcePush?: boolean;
   } = {},
-): Promise<{ updatedAt: string; bytes: number }> {
-  if (password.length < 8) {
-    throw new Error("Backup password must be at least 8 characters");
+): Promise<CloudSyncSnapshot> {
+  if (syncInFlight && !options.config && !options.storage) {
+    return syncInFlight;
   }
-  const storage = options.storage ?? localStorage;
-  const fetcher = options.fetcher ?? fetch;
-  const envelope = await encryptBackupV2(
-    { settings: collectPortableBackupSettings(storage) },
-    password,
-    { appVersion: "0.1.0", domains: ["settings"] },
-  );
-  const updatedAt = new Date().toISOString();
-  const payload = JSON.stringify({
-    version: 2,
-    updatedAt,
-    envelope,
-  } satisfies FirebaseBackupRecord);
 
-  const response = await fetcher(endpointUrl(config), {
-    method: "PUT",
-    headers: { "content-type": "application/json" },
-    body: payload,
-  });
-  if (!response.ok) {
-    throw new Error(`Firebase backup upload failed (${response.status})`);
-  }
-  saveFirebaseBackupConfig({ ...config, lastSyncedAt: updatedAt }, storage);
-  return { updatedAt, bytes: new TextEncoder().encode(payload).byteLength };
-}
+  const run = async (): Promise<CloudSyncSnapshot> => {
+    const storage = options.storage ?? localStorage;
+    const fetcher = options.fetcher ?? fetch;
+    const config = options.config ?? readCloudSyncConfig(storage);
+    const configured = Boolean(config.databaseUrl.trim());
+    if (!configured || !config.enabled) {
+      return emitSnapshot({
+        status: "idle",
+        configured,
+        enabled: config.enabled,
+        ...(config.lastSyncedAt ? { lastSyncedAt: config.lastSyncedAt } : {}),
+      });
+    }
 
-export async function restoreFirebaseBackup(
-  config: FirebaseBackupConfig,
-  password: string,
-  options: {
-    fetcher?: typeof fetch;
-    storage?: Storage;
-  } = {},
-): Promise<{ restoredCount: number; updatedAt?: string }> {
-  if (password.length < 8) {
-    throw new Error("Backup password must be at least 8 characters");
-  }
-  const storage = options.storage ?? localStorage;
-  const fetcher = options.fetcher ?? fetch;
-  const response = await fetcher(endpointUrl(config), {
-    method: "GET",
-    headers: { accept: "application/json" },
-    cache: "no-store",
-  });
-  if (!response.ok) {
-    throw new Error(`Firebase backup download failed (${response.status})`);
-  }
-  const record = (await response.json()) as FirebaseBackupRecord | null;
-  if (!record || !record.envelope || typeof record.envelope !== "object") {
-    throw new Error("No Firebase backup found for this slot");
-  }
-  const decrypted = await decryptBackupV2(record.envelope, password);
-  const restoredCount = restorePortableBackupSettings(
-    decrypted.settings,
-    storage,
-  );
-  if (typeof record.updatedAt === "string") {
-    saveFirebaseBackupConfig(
-      { ...config, lastSyncedAt: record.updatedAt },
-      storage,
-    );
-  }
-  return {
-    restoredCount,
-    ...(typeof record.updatedAt === "string"
-      ? { updatedAt: record.updatedAt }
-      : {}),
+    emitSnapshot({
+      status: "syncing",
+      configured: true,
+      enabled: true,
+      error: undefined,
+    });
+
+    try {
+      const url = syncEndpointUrl(config);
+      const localSettings = collectPortableBackupSettings(storage);
+      const localHash = computeSettingsHash(localSettings);
+      const localChanged =
+        options.forcePush === true || localHash !== config.lastSyncedHash;
+
+      let remote: RemoteSyncRecord | null = null;
+      const getResponse = await fetcher(url, {
+        method: "GET",
+        headers: { accept: "application/json" },
+        cache: "no-store",
+      });
+      if (!getResponse.ok) {
+        throw new Error(`Firebase cloud sync read failed (${getResponse.status})`);
+      }
+      const parsed = (await getResponse.json()) as Partial<RemoteSyncRecord> | null;
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        parsed.settings &&
+        typeof parsed.settings === "object" &&
+        typeof parsed.updatedAt === "string"
+      ) {
+        remote = {
+          version: 3,
+          updatedAt: parsed.updatedAt,
+          settings: parsed.settings,
+        };
+      }
+
+      const remoteHash = remote ? computeSettingsHash(remote.settings) : "";
+      const remoteNewer =
+        Boolean(remote) &&
+        (!config.lastSyncedAt ||
+          Date.parse(remote!.updatedAt) > Date.parse(config.lastSyncedAt));
+
+      if (remote && remoteNewer && !localChanged && remoteHash !== localHash) {
+        restorePortableBackupSettings(remote.settings, storage);
+        saveCloudSyncConfig(
+          {
+            ...config,
+            lastSyncedAt: remote.updatedAt,
+            lastSyncedHash: remoteHash,
+          },
+          storage,
+        );
+        return emitSnapshot({
+          status: "synced",
+          configured: true,
+          enabled: true,
+          lastSyncedAt: remote.updatedAt,
+        });
+      }
+
+      if (localChanged || !remote || remoteHash !== localHash) {
+        const updatedAt = new Date().toISOString();
+        const payload: RemoteSyncRecord = {
+          version: 3,
+          updatedAt,
+          settings: localSettings,
+        };
+        const putResponse = await fetcher(url, {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!putResponse.ok) {
+          throw new Error(
+            `Firebase cloud sync write failed (${putResponse.status})`,
+          );
+        }
+        saveCloudSyncConfig(
+          {
+            ...config,
+            lastSyncedAt: updatedAt,
+            lastSyncedHash: localHash,
+          },
+          storage,
+        );
+        return emitSnapshot({
+          status: "synced",
+          configured: true,
+          enabled: true,
+          lastSyncedAt: updatedAt,
+        });
+      }
+
+      return emitSnapshot({
+        status: "synced",
+        configured: true,
+        enabled: true,
+        ...(config.lastSyncedAt ? { lastSyncedAt: config.lastSyncedAt } : {}),
+      });
+    } catch (error) {
+      recordDiagnostic("warn", "cloud-sync.firebase", error);
+      return emitSnapshot({
+        status: "error",
+        configured: true,
+        enabled: true,
+        error: error instanceof Error ? error.message : "Cloud sync failed",
+      });
+    }
   };
+
+  if (options.config || options.storage) return run();
+  syncInFlight = run().finally(() => {
+    syncInFlight = undefined;
+  });
+  return syncInFlight;
 }
 
-export async function checkFirebaseBackupStatus(
-  config: FirebaseBackupConfig,
-  fetcher: typeof fetch = fetch,
-): Promise<{ exists: boolean; updatedAt?: string }> {
-  const response = await fetcher(endpointUrl(config, "updatedAt"), {
-    method: "GET",
-    headers: { accept: "application/json" },
-    cache: "no-store",
+export function startAutoCloudSync(): () => void {
+  if (typeof window === "undefined") return () => {};
+
+  let debounceTimer: number | undefined;
+  const scheduleSync = (delayMs = 2_500) => {
+    window.clearTimeout(debounceTimer);
+    debounceTimer = window.setTimeout(() => {
+      if (navigator.onLine !== false) void syncCloudNow();
+    }, delayMs);
+  };
+
+  // Initial startup sync
+  scheduleSync(600);
+
+  // Sync automatically whenever another tab updates portable settings
+  const onStorage = (event: StorageEvent) => {
+    if (!event.key || isPortableBackupSetting(event.key)) {
+      scheduleSync(1_500);
+    }
+  };
+  const onOnline = () => scheduleSync(400);
+  const onVisibilityChange = () => {
+    if (document.visibilityState === "hidden") {
+      if (navigator.onLine !== false) void syncCloudNow();
+    } else if (document.visibilityState === "visible") {
+      scheduleSync(1_000);
+    }
+  };
+
+  const unsubscribeEgys = subscribeEgysProfile(() => {
+    const profile = readCachedEgysProfile();
+    if (profile?.id) {
+      const current = readCloudSyncConfig();
+      if (current.syncKey === "default") {
+        saveCloudSyncConfig({
+          ...current,
+          syncKey: sanitizeSyncKey(`egys-${profile.id}`),
+        });
+      }
+      scheduleSync(500);
+    }
   });
-  if (!response.ok) {
-    throw new Error(`Firebase backup check failed (${response.status})`);
-  }
-  const value = (await response.json()) as unknown;
-  if (typeof value === "string" && value.trim()) {
-    return { exists: true, updatedAt: value.trim() };
-  }
-  return { exists: false };
+
+  // Periodic background check while tab is active so edits stay synced
+  const intervalId = window.setInterval(() => {
+    if (document.visibilityState === "visible" && navigator.onLine !== false) {
+      void syncCloudNow();
+    }
+  }, 30_000);
+
+  window.addEventListener("storage", onStorage);
+  window.addEventListener("online", onOnline);
+  document.addEventListener("visibilitychange", onVisibilityChange);
+
+  return () => {
+    window.clearTimeout(debounceTimer);
+    window.clearInterval(intervalId);
+    unsubscribeEgys();
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener("online", onOnline);
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+  };
 }

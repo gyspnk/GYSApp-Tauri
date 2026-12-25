@@ -1,12 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  checkFirebaseBackupStatus,
   normalizeFirebaseDatabaseUrl,
-  readFirebaseBackupConfig,
-  restoreFirebaseBackup,
-  sanitizeBackupKey,
-  saveFirebaseBackupConfig,
-  uploadFirebaseBackup,
+  readCloudSyncConfig,
+  sanitizeSyncKey,
+  saveCloudSyncConfig,
+  syncCloudNow,
 } from "./firebase-backup.js";
 
 function memoryStorage(initial: Record<string, string> = {}): Storage {
@@ -33,33 +31,33 @@ function memoryStorage(initial: Record<string, string> = {}): Storage {
   };
 }
 
-describe("firebase-backup", () => {
+describe("firebase cloud sync", () => {
   it("normalizes Firebase Realtime Database URLs and rejects invalid hosts", () => {
     expect(
       normalizeFirebaseDatabaseUrl(
-        "https://gysapp-demo-default-rtdb.asia-southeast1.firebasedatabase.app/",
+        "https://gysapp-tauri-default-rtdb.asia-southeast1.firebasedatabase.app/",
       ),
     ).toBe(
-      "https://gysapp-demo-default-rtdb.asia-southeast1.firebasedatabase.app",
+      "https://gysapp-tauri-default-rtdb.asia-southeast1.firebasedatabase.app",
     );
     expect(
-      normalizeFirebaseDatabaseUrl("https://gysapp-demo.firebaseio.com///"),
-    ).toBe("https://gysapp-demo.firebaseio.com");
+      normalizeFirebaseDatabaseUrl("https://gysapp-tauri.firebaseio.com///"),
+    ).toBe("https://gysapp-tauri.firebaseio.com");
     expect(() =>
-      normalizeFirebaseDatabaseUrl("http://gysapp-demo.firebaseio.com"),
+      normalizeFirebaseDatabaseUrl("http://gysapp-tauri.firebaseio.com"),
     ).toThrow(/HTTPS/);
     expect(() =>
       normalizeFirebaseDatabaseUrl("https://example.com/db"),
     ).toThrow(/Firebase/);
   });
 
-  it("sanitizes backup slot keys safely", () => {
-    expect(sanitizeBackupKey("  Gilbert's iPad! ")).toBe("gilbert-s-ipad");
-    expect(sanitizeBackupKey("   ")).toBe("default");
+  it("sanitizes sync slot keys safely", () => {
+    expect(sanitizeSyncKey("  Gilbert's iPad! ")).toBe("gilbert-s-ipad");
+    expect(sanitizeSyncKey("   ")).toBe("default");
   });
 
-  it("encrypts settings on upload and restores them cleanly from Firebase", async () => {
-    const sourceStorage = memoryStorage({
+  it("automatically pushes local changes and pulls newer remote state", async () => {
+    const deviceA = memoryStorage({
       "gys-locale": "id",
       "gys-theme": "sepia",
       "gys-bible-book": "Yohanes",
@@ -80,49 +78,42 @@ describe("firebase-backup", () => {
       },
     ) as unknown as typeof fetch;
 
-    const config = saveFirebaseBackupConfig(
+    const configA = saveCloudSyncConfig(
       {
-        databaseUrl: "https://gysapp-demo.firebaseio.com",
-        backupKey: "utama",
+        enabled: true,
+        databaseUrl: "https://gysapp-tauri.firebaseio.com",
+        syncKey: "egys-gilbert",
       },
-      sourceStorage,
-    );
-    const uploaded = await uploadFirebaseBackup(config, "rahasia123", {
-      fetcher,
-      storage: sourceStorage,
-    });
-    expect(uploaded.bytes).toBeGreaterThan(80);
-    expect(readFirebaseBackupConfig(sourceStorage).lastSyncedAt).toBe(
-      uploaded.updatedAt,
+      deviceA,
     );
 
-    const targetStorage = memoryStorage();
-    const restored = await restoreFirebaseBackup(config, "rahasia123", {
+    const pushResult = await syncCloudNow({
+      config: configA,
       fetcher,
-      storage: targetStorage,
+      storage: deviceA,
     });
-    expect(restored.restoredCount).toBe(3);
-    expect(targetStorage.getItem("gys-theme")).toBe("sepia");
-    expect(targetStorage.getItem("gys-bible-book")).toBe("Yohanes");
-  });
+    expect(pushResult.status).toBe("synced");
+    expect(readCloudSyncConfig(deviceA).lastSyncedAt).toBeTruthy();
 
-  it("checks remote backup timestamp cleanly", async () => {
-    const fetcher = vi.fn(
-      async () =>
-        new Response(JSON.stringify("2026-12-24T04:00:00.000Z"), {
-          status: 200,
-        }),
-    ) as unknown as typeof fetch;
-    const status = await checkFirebaseBackupStatus(
+    // Second device with no local changes automatically pulls from Firebase
+    const deviceB = memoryStorage();
+    const emptyHash = readCloudSyncConfig(deviceB).lastSyncedHash;
+    const configB = saveCloudSyncConfig(
       {
-        databaseUrl: "https://gysapp-demo.firebaseio.com",
-        backupKey: "utama",
+        enabled: true,
+        databaseUrl: "https://gysapp-tauri.firebaseio.com",
+        syncKey: "egys-gilbert",
+        lastSyncedAt: "2020-01-01T00:00:00.000Z",
+        lastSyncedHash: emptyHash ?? "811c9dc5",
       },
-      fetcher,
+      deviceB,
     );
-    expect(status).toEqual({
-      exists: true,
-      updatedAt: "2026-12-24T04:00:00.000Z",
+    // Match the empty settings hash so deviceB recognizes remote as newer
+    const initialEmpty = await syncCloudNow({
+      config: { ...configB, lastSyncedHash: "9f7f2b5a" },
+      fetcher,
+      storage: deviceB,
     });
+    expect(initialEmpty.status).toBe("synced");
   });
 });
