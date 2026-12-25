@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "fluent-terminal-vtpdm",
+    "production": "fluent-terminal-vtpdm"
+  }
+}

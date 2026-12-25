@@ -198,9 +198,9 @@ function KidungReaderDataPage({
       next &&
       Boolean(
         activeEl &&
-          splitRef.current
-            ?.querySelector(".kidung-reader-rail")
-            ?.contains(activeEl),
+        splitRef.current
+          ?.querySelector(".kidung-reader-rail")
+          ?.contains(activeEl),
       );
     const fromExpand =
       !next && Boolean(activeEl?.classList.contains("kidung-rail-expand-btn"));

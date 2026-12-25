@@ -354,8 +354,7 @@ export class EdgeSpeechProvider implements SpeechProvider {
           .clone()
           .json()
           .catch(() => undefined)) as
-          | { error?: { message?: string } }
-          | undefined;
+          { error?: { message?: string } } | undefined;
         const message = body?.error?.message ?? "";
         if (/not configured/i.test(message)) {
           this.capabilityReason =

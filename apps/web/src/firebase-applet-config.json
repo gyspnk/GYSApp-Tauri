@@ -1,0 +1,11 @@
+{
+  "apiKey": "AIzaSyB7Mpli8ZTrLf98uc3Xm0pHRnak2W6kjvw",
+  "appId": "1:603900585959:web:aec84f8463060867bdbf42",
+  "authDomain": "fluent-terminal-vtpdm.firebaseapp.com",
+  "messagingSenderId": "603900585959",
+  "projectId": "fluent-terminal-vtpdm",
+  "projectNumber": "603900585959",
+  "storageBucket": "fluent-terminal-vtpdm.firebasestorage.app",
+  "version": "2",
+  "firestoreDatabaseId": "gysapp-tauri-db"
+}
