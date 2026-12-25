@@ -18,7 +18,7 @@ import {
   type DistributedAssetKind,
 } from "@gys/contracts";
 import { BackupPanel } from "./backup-panel.js";
-import { readFirebaseBackupConfig } from "./firebase-backup.js";
+import { readCloudSyncConfig } from "./firebase-backup.js";
 import { formatDecimal, translate, type Locale } from "./i18n.js";
 import {
   applyAssetManifestUpdate,
@@ -442,9 +442,10 @@ export function MorePage({
   const [whatsAppAttempt, setWhatsAppAttempt] = useState(0);
   const [whatsAppNotice, setWhatsAppNotice] = useState("");
   const [egysGoogleError, setEgysGoogleError] = useState("");
-  const [firebaseConfigured, setFirebaseConfigured] = useState(() =>
-    Boolean(readFirebaseBackupConfig().databaseUrl),
-  );
+  const [firebaseConfigured, setFirebaseConfigured] = useState(() => {
+    const sync = readCloudSyncConfig();
+    return Boolean(sync.databaseUrl && sync.enabled);
+  });
   const [distributedAssets, setDistributedAssets] = useState<
     ManagedDistributedAsset[]
   >([]);
@@ -1702,7 +1703,13 @@ export function MorePage({
               <Icon name="copy" size={20} />
             </span>
             <span className="more-setting-copy">
-              <strong>{translate(locale, "more.categoryBackup")}</strong>
+              <strong>
+                {locale === "zh"
+                  ? "云端同步"
+                  : locale === "en"
+                    ? "Cloud Sync"
+                    : "Sinkronisasi Cloud"}
+              </strong>
             </span>
             {firebaseConfigured && (
               <span className="more-setting-summary">Firebase</span>
