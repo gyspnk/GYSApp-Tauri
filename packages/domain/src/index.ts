@@ -172,7 +172,6 @@ export type { ChordDocumentV2, ChordRef };
 
 export * from "./chord-sync.js";
 export * from "./bible.js";
-export * from "./backup.js";
 export * from "./speech.js";
 export * from "./midi.js";
 export * from "./midi-playlist.js";

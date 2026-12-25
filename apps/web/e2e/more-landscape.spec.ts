@@ -49,7 +49,7 @@ for (const viewport of [
     await page.route(/^https:\/\//, (route) => route.abort());
     await page.goto("/GYSApp-Tauri/lainnya?section=account");
 
-    for (const setting of ["offline", "backup"]) {
+    for (const setting of ["offline", "cloud-sync"]) {
       const panel = await measurePanel(page, setting);
 
       expect(
@@ -79,22 +79,10 @@ for (const viewport of [
           ).toBeLessThanOrEqual(panel.contentWidth / 2 + 8);
         }
       } else {
-        // The backup panel has one field: it sits beside its actions instead of
-        // stacking a full-width input above them.
-        const field = panel.field;
-        const actions = panel.actions;
-        expect(field, "backup form has its password field").not.toBeNull();
-        expect(actions, "backup form has its actions").not.toBeNull();
-        const overlap =
-          Math.min(field!.y + field!.height, actions!.y + actions!.height) -
-          Math.max(field!.y, actions!.y);
-        expect(overlap, "backup field and actions share a row").toBeGreaterThan(
-          0,
-        );
         expect(
-          field!.width,
-          "backup field does not own a full-width row",
-        ).toBeLessThan(panel.contentWidth - 40);
+          panel.actions,
+          "cloud-sync panel has its actions",
+        ).not.toBeNull();
       }
     }
   });

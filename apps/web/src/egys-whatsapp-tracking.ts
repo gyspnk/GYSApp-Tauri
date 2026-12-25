@@ -73,14 +73,38 @@ function refNamed(eventReference: unknown, reference: string): boolean {
   );
 }
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+      try {
+        const parsed: unknown = JSON.parse(trimmed);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          return parsed as Record<string, unknown>;
+        }
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
 /** Returns `+`-prefixed digits for a phone-like value, or null when invalid. */
 export function normalizeSenderPhone(value: unknown): string | null {
   if (typeof value !== "string" && typeof value !== "number") return null;
   const raw = String(value).trim();
   if (!raw) return null;
-  const digits = raw.replace(/[^0-9]/g, "");
+  // Strip WhatsApp JID domain (`@s.whatsapp.net`, `@c.us`) and multi-device
+  // suffix (`:12`) before extracting digits so device IDs are not merged in.
+  const withoutJid = raw.split("@")[0]?.split(":")[0]?.trim() ?? "";
+  if (!withoutJid) return null;
+  const digits = withoutJid.replace(/[^0-9]/g, "");
   if (digits.length < 6 || digits.length > 20) return null;
-  return raw.startsWith("+") ? `+${digits}` : digits;
+  return withoutJid.startsWith("+") ? `+${digits}` : digits;
 }
 
 function normalizeOtp(value: unknown): string | null {
@@ -97,24 +121,16 @@ export function parseWhatsAppTrackingEvent(
     return null;
   const record = payload as Record<string, unknown>;
   const type = typeof record.type === "string" ? record.type : "";
-  if (type === "error")
-    return {
-      type: "error",
-      message: typeof record.message === "string" ? record.message : "",
-    };
 
-  // Some relays wrap the payload (`{type, data: {...}}`) instead of flattening
-  // it; look through the common envelopes before giving up on the frame.
+  // Some relays wrap the payload (`{type, data: {...}}`) or stringify the
+  // envelope; inspect both objects and JSON object strings before dropping.
   const scopes = [
     record,
-    record.data,
-    record.payload,
-    record.result,
-    record.message,
-  ].filter(
-    (value): value is Record<string, unknown> =>
-      Boolean(value) && typeof value === "object" && !Array.isArray(value),
-  );
+    asRecord(record.data),
+    asRecord(record.payload),
+    asRecord(record.result),
+    asRecord(record.message),
+  ].filter((value): value is Record<string, unknown> => value !== null);
   const read = (keys: readonly string[]) => {
     for (const scope of scopes) {
       const value = readField(scope, keys);
@@ -122,16 +138,25 @@ export function parseWhatsAppTrackingEvent(
     }
     return undefined;
   };
-  const otp = normalizeOtp(read(OTP_KEYS));
-  const senderPhone = normalizeSenderPhone(read(SENDER_KEYS));
   const eventReference = read(REFERENCE_KEYS);
-  // A confirmation must belong to this attempt. Comparing the stringified
-  // values accepts the service returning the reference as a number. A frame
-  // that names no reference at all is accepted because the socket itself was
-  // opened for one reference only; a frame naming a different one is dropped.
+  // A confirmation or error must belong to this attempt. Comparing stringified
+  // values accepts numeric references. A frame that names no reference at all
+  // is accepted because the socket itself was opened for one reference only; a
+  // frame naming a different reference is dropped.
   const referenceMatches =
     eventReference === undefined ||
     String(eventReference).trim() === String(reference).trim();
+
+  if (type === "error") {
+    if (!referenceMatches) return null;
+    return {
+      type: "error",
+      message: typeof record.message === "string" ? record.message : "",
+    };
+  }
+
+  const otp = normalizeOtp(read(OTP_KEYS));
+  const senderPhone = normalizeSenderPhone(read(SENDER_KEYS));
 
   if (otp && senderPhone && referenceMatches)
     return { type: "confirm", otp, senderPhone };
@@ -159,12 +184,8 @@ export function describeTrackingGap(
   if (!parsed || parsed.type !== "incomplete") return null;
   const record = payload as Record<string, unknown>;
   const nested = ["data", "payload", "result", "message"].flatMap((key) => {
-    const value = record[key];
-    return value && typeof value === "object" && !Array.isArray(value)
-      ? Object.keys(value as Record<string, unknown>).map(
-          (inner) => `${key}.${inner}`,
-        )
-      : [];
+    const value = asRecord(record[key]);
+    return value ? Object.keys(value).map((inner) => `${key}.${inner}`) : [];
   });
   const keys = [...Object.keys(record), ...nested].sort().join(",");
   return `reference matched but fields were incomplete (otp=${parsed.otp ? "ok" : "missing"}, sender=${parsed.senderPhone ? "ok" : "missing"}, keys=${keys})`;
@@ -185,12 +206,8 @@ export function describeUnmatchedTrackingFrame(
   // Name the nested keys as well: a relay that wraps the payload changes the
   // shape at the envelope, and that is exactly what support needs to see.
   const nested = ["data", "payload", "result", "message"].flatMap((key) => {
-    const value = record[key];
-    return value && typeof value === "object" && !Array.isArray(value)
-      ? Object.keys(value as Record<string, unknown>).map(
-          (inner) => `${key}.${inner}`,
-        )
-      : [];
+    const value = asRecord(record[key]);
+    return value ? Object.keys(value).map((inner) => `${key}.${inner}`) : [];
   });
   const keys = [...Object.keys(record), ...nested].sort().join(",");
   const raw = JSON.stringify(payload)

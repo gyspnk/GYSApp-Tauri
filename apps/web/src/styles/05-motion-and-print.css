@@ -1622,11 +1622,11 @@ body,
   border-color: color-mix(in srgb, var(--danger) 48%, var(--line));
 }
 
-/* Unify Settings cards (Unduhan, Backup, Diagnostik, Laporan) on pure white & dark */
+/* Unify Settings cards (Unduhan, Sinkronisasi Cloud, Diagnostik, Laporan) on pure white & dark */
 .distributed-assets-card,
 .report-card,
 .utility-panel,
-.backup-inline,
+.cloud-sync-inline,
 .diagnostics-card,
 .appearance-card,
 .account-card {
@@ -2061,7 +2061,7 @@ body,
     .distributed-assets-card,
     .appearance-card,
     .account-card,
-    .backup-inline,
+    .cloud-sync-inline,
     .diagnostics-card,
     .report-card,
     .utility-panel
