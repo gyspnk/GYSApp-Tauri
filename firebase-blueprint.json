@@ -1,0 +1,67 @@
+{
+  "entities": {
+    "CloudSyncState": {
+      "title": "Cloud Sync State",
+      "description": "Per-user portable GYSApp-Tauri settings, Bible notes, bookmarks, highlights, hymn playlists, and reading progress synchronized in real time via Firestore.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who owns this sync document. Must match the document ID and remain immutable.",
+          "maxLength": 128
+        },
+        "version": {
+          "type": "integer",
+          "description": "Schema version for cloud sync payload (currently 4)."
+        },
+        "settingsJson": {
+          "type": "string",
+          "description": "JSON-serialized Record<string, string> containing only allowlisted portable app settings (UTF-8 byte length <= 262144).",
+          "maxLength": 262144
+        },
+        "settingsHash": {
+          "type": "string",
+          "description": "Lowercase hexadecimal FNV-1a hash of canonical sorted settings entries.",
+          "maxLength": 32,
+          "pattern": "^[a-f0-9]+$"
+        },
+        "settingsCount": {
+          "type": "integer",
+          "description": "Number of portable key/value entries encoded inside settingsJson (0..200)."
+        },
+        "deviceId": {
+          "type": "string",
+          "description": "Opaque per-device identifier for the device that last pushed this state.",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp recorded when the sync document was first created. Immutable on update."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp recorded when the sync document was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "version",
+        "settingsJson",
+        "settingsHash",
+        "settingsCount",
+        "deviceId",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/cloudSync/{userId}": {
+      "schema": "CloudSyncState",
+      "description": "Private live-synced portable settings document keyed by Firebase Auth UID."
+    }
+  }
+}

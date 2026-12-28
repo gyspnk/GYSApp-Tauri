@@ -778,7 +778,7 @@ export const enFeatureMessages: Record<string, string> = {
   "more.categoryOffline": "Offline data",
   "more.storageUsed": "Using {used} of {quota} available to this app.",
   "more.storageUnknown": "This device does not report its remaining storage.",
-  "more.categoryBackup": "Backup",
+  "more.categoryCloudSync": "Cloud Sync",
   "more.categoryAbout": "About & help",
   "more.downloadUnavailable":
     "Extra downloads are unavailable. Core content still works offline.",
@@ -855,7 +855,6 @@ export const enFeatureMessages: Record<string, string> = {
   "more.updatesAvailable": "{count} updates available",
   "more.latest": "up to date",
   "more.notChecked": "not checked",
-  "more.backupImport": "Backup & import",
   "more.reminder": "Reminder",
   "more.deviceData": "Device & data",
   "more.resetDevice": "Reset device",
@@ -879,14 +878,6 @@ export const enFeatureMessages: Record<string, string> = {
   "more.diagnosticsCopied": "Log copied.",
   "more.diagnosticsClear": "Clear log",
   "more.diagnosticsCleared": "Log cleared.",
-  "more.backupPanel": "Backup and import",
-  "more.encryptedBackup": "Encrypted backup",
-  "more.backupDescription":
-    "Includes notes, bookmarks, progress, and preferences; excludes account sessions and cache. The password is never uploaded.",
-  "more.backupPassword": "Backup password",
-  "more.exportBackup": "Export .gysbk",
-  "more.chooseFile": "Choose file",
-  "more.import": "Import",
   "more.reminderPanel": "Daily reminder",
   "more.time": "Time",
   "more.saveReminder": "Save reminder",
@@ -922,16 +913,6 @@ export const enFeatureMessages: Record<string, string> = {
   "more.nativeLoginOpened": "The official e-GYS login page was opened.",
   "more.nativeLoginFailed":
     "The e-GYS login page could not be opened. Try again.",
-  "more.backupPasswordTooShort":
-    "Use a backup password of at least 8 characters.",
-  "more.backupExported": "Encrypted backup saved.",
-  "more.backupExportFailed": "Backup could not be created. Try again.",
-  "more.chooseBackupFile": "Choose a .gysbk file first.",
-  "more.backupFileError": "The backup file could not be opened. Try again.",
-  "more.backupPasswordRequired": "Enter the backup password to open the file.",
-  "more.backupRestored": "Backup restored. Reload to apply all preferences.",
-  "more.legacyImported": "Legacy backup imported.",
-  "more.invalidBackup": "Backup is invalid or the password is incorrect.",
   "more.reminderDisabled": "Reminder disabled.",
   "more.reminderSaved": "Reminder active daily at {time}.",
   "more.reminderNotificationPrompt":

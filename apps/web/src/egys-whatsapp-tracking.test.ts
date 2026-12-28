@@ -211,3 +211,56 @@ describe("relay field aliases", () => {
     ).toEqual({ type: "confirm", otp: "4821", senderPhone: "+6281234567890" });
   });
 });
+
+describe("WhatsApp JID normalization, stringified envelopes, and scoped errors", () => {
+  it.each([
+    ["628123456789@s.whatsapp.net", "628123456789"],
+    ["628123456789:12@s.whatsapp.net", "628123456789"],
+    ["+628123456789:4@c.us", "+628123456789"],
+  ])("strips JID and device suffix from %s", (input, expected) => {
+    expect(normalizeSenderPhone(input)).toBe(expected);
+  });
+
+  it("parses stringified JSON inside an envelope field", () => {
+    expect(
+      parseWhatsAppTrackingEvent(
+        {
+          type: "message",
+          data: JSON.stringify({
+            refid: reference,
+            otp: "7788",
+            from: "628123456789:3@s.whatsapp.net",
+          }),
+        },
+        reference,
+      ),
+    ).toEqual({ type: "confirm", otp: "7788", senderPhone: "628123456789" });
+    expect(
+      describeUnmatchedTrackingFrame(
+        { type: "message", data: JSON.stringify({ foo: 1 }) },
+        reference,
+      ),
+    ).toContain("data.foo");
+  });
+
+  it("ignores error frames naming another reference while surfacing matching or unscoped errors", () => {
+    expect(
+      parseWhatsAppTrackingEvent(
+        { type: "error", refid: "other-ref", message: "expired" },
+        reference,
+      ),
+    ).toBeNull();
+    expect(
+      parseWhatsAppTrackingEvent(
+        { type: "error", refid: reference, message: "expired" },
+        reference,
+      ),
+    ).toEqual({ type: "error", message: "expired" });
+    expect(
+      parseWhatsAppTrackingEvent(
+        { type: "error", message: "socket failed" },
+        reference,
+      ),
+    ).toEqual({ type: "error", message: "socket failed" });
+  });
+});

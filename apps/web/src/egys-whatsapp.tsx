@@ -46,8 +46,11 @@ function storeReference(reference: string): void {
   }
 }
 
+const NON_RETRYABLE_CLOSE_CODES = new Set([4401, 4403, 4404, 4410]);
+
 export function providerPhone(raw: string): string {
-  let digits = raw.replace(/[^0-9]/g, "");
+  const withoutJid = raw.trim().split("@")[0]?.split(":")[0] ?? "";
+  let digits = withoutJid.replace(/[^0-9]/g, "");
   if (digits.startsWith("0")) digits = `62${digits.slice(1)}`;
   return digits;
 }
@@ -82,6 +85,7 @@ export function EgysWhatsApp({
   useEffect(() => {
     const controller = new AbortController();
     const deadline = Date.now() + LOGIN_TIMEOUT_MS;
+    const decoder = new TextDecoder();
     let socket: WebSocket | undefined;
     let reference = "";
     let launched = false;
@@ -89,14 +93,57 @@ export function EgysWhatsApp({
     let reconnect = 0;
     let retries = 0;
     let unmatchedLogged = false;
+    let wasHidden = false;
+    let connectFn: (() => void) | undefined;
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        wasHidden = true;
+        return;
+      }
+      if (
+        document.visibilityState !== "visible" ||
+        !wasHidden ||
+        controller.signal.aborted ||
+        confirming ||
+        !reference
+      )
+        return;
+      wasHidden = false;
+      if (!socket || socket.readyState >= WebSocket.CLOSING) {
+        retries = 0;
+        connectFn?.();
+      }
+      if (launched) {
+        void onComplete(controller.signal).then(
+          () => {
+            storeReference("");
+            stop(false);
+          },
+          () => undefined,
+        );
+      }
+    };
+    const onOnline = () => {
+      if (controller.signal.aborted || confirming || !reference) return;
+      if (!socket || socket.readyState >= WebSocket.CLOSING) {
+        retries = 0;
+        connectFn?.();
+      }
+    };
     const stop = (closePending = true) => {
       controller.abort();
       clearInterval(ticker);
       clearTimeout(timeout);
       clearTimeout(reconnect);
-      socket?.close();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("online", onOnline);
+      const activeSocket = socket;
+      socket = undefined;
+      activeSocket?.close();
       if (closePending && !launched) messagingWindow?.close();
     };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("online", onOnline);
     const ticker = window.setInterval(() => {
       setSeconds(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
     }, 1000);
@@ -128,6 +175,10 @@ export function EgysWhatsApp({
     const confirm = async (code: string, mobilephone: string) => {
       if (confirming || controller.signal.aborted) return;
       confirming = true;
+      clearTimeout(reconnect);
+      const activeSocket = socket;
+      socket = undefined;
+      activeSocket?.close(1000, "Confirming");
       setStatus("Memverifikasi akun");
       const sleep = (delay: number) =>
         new Promise((resolve) => window.setTimeout(resolve, delay));
@@ -177,12 +228,14 @@ export function EgysWhatsApp({
       }
       if (controller.signal.aborted) return;
       if (!confirmError) {
-        // The provider accepted the reply, so a lagging profile endpoint is a
-        // sync delay rather than a failed login. Keep the countdown (and the
-        // WhatsApp success message) honest instead of flashing the red "!".
+        // Confirmation succeeded; stop the 120 s login-wait timer so a slow
+        // profile endpoint cannot later fire onExpire and overwrite this state.
+        clearTimeout(timeout);
+        clearInterval(ticker);
         const result = await pollProfile([0, 350, 800, 1500, 3000, 5000, 8000]);
         if (result === true) {
           storeReference("");
+          stop(false);
           return;
         }
         if (controller.signal.aborted) return;
@@ -197,7 +250,11 @@ export function EgysWhatsApp({
       // was rejected. Check the profile once before retrying, then give the
       // provider a short grace window for a reply that is still in flight.
       const immediate = await pollProfile([0]);
-      if (immediate === true) return;
+      if (immediate === true) {
+        storeReference("");
+        stop(false);
+        return;
+      }
       await sleep(800);
       if (controller.signal.aborted) return;
       try {
@@ -208,11 +265,21 @@ export function EgysWhatsApp({
         recordDiagnostic("warn", "egys.whatsapp.confirm.retry", err);
       }
       if (!confirmError) {
+        clearTimeout(timeout);
+        clearInterval(ticker);
         const result = await pollProfile([0, 350, 800]);
-        if (result === true) return;
+        if (result === true) {
+          storeReference("");
+          stop(false);
+          return;
+        }
       }
       const result = await pollProfile([0, 700, 1600, 3000]);
-      if (result === true) return;
+      if (result === true) {
+        storeReference("");
+        stop(false);
+        return;
+      }
       // Prefer the provider's reason for rejecting the code: the profile miss
       // is only a symptom and would hide the actionable message.
       const failure =
@@ -260,54 +327,19 @@ export function EgysWhatsApp({
           clearTimeout(reconnect);
           setStatus("Menghubungkan WhatsApp");
           const current = new WebSocket(egysWhatsAppTrackingUrl(reference));
+          current.binaryType = "arraybuffer";
           socket = current;
-          current.onopen = () => {
-            if (controller.signal.aborted || socket !== current) return;
-            retries = 0;
-            // Subscribe first so a quickly sent message cannot beat tracking.
-            launchWhatsApp();
-            setStatus("Menunggu pesan WhatsApp");
-          };
-          current.onerror = () => {
-            if (current.readyState < WebSocket.CLOSING) current.close();
-          };
-          current.onclose = (event) => {
-            if (controller.signal.aborted || confirming || socket !== current)
-              return;
-            recordDiagnostic(
-              "warn",
-              "egys.whatsapp.tracking",
-              new Error(
-                `Tracking disconnected (code=${event.code}${event.reason ? ` reason=${event.reason}` : ""})`,
-              ),
-            );
-            setStatus("Menghubungkan kembali WhatsApp");
-            reconnect = window.setTimeout(
-              connect,
-              Math.min(5000, 1000 * 2 ** retries++),
-            );
-          };
-          current.onmessage = (event) => {
+          const handleRawText = (rawText: string) => {
             if (controller.signal.aborted || socket !== current) return;
             let payload: unknown;
             try {
-              payload = JSON.parse(event.data);
+              payload = JSON.parse(rawText);
             } catch {
               return;
             }
             const parsed = parseWhatsAppTrackingEvent(payload, reference);
             if (!parsed) {
-              // A matching reference whose payload cannot authorise a session
-              // is the one failure mode nobody can see from the UI; record
-              // which fields were missing so support has a concrete cause.
-              const gap = describeTrackingGap(payload, reference);
-              if (gap)
-                recordDiagnostic(
-                  "warn",
-                  "egys.whatsapp.tracking.event",
-                  new Error(gap),
-                );
-              else if (!unmatchedLogged) {
+              if (!unmatchedLogged) {
                 // One trace per attempt: an upstream payload change is the
                 // failure nobody can see from the badge alone.
                 unmatchedLogged = true;
@@ -328,7 +360,19 @@ export function EgysWhatsApp({
               if (!confirming) setStatus("Menunggu pesan WhatsApp");
               return;
             }
-            if (parsed.type === "incomplete") return;
+            if (parsed.type === "incomplete") {
+              // A matching reference whose payload cannot authorise a session
+              // is the one failure mode nobody can see from the UI; record
+              // which fields were missing so support has a concrete cause.
+              const gap = describeTrackingGap(payload, reference);
+              if (gap)
+                recordDiagnostic(
+                  "warn",
+                  "egys.whatsapp.tracking.event",
+                  new Error(gap),
+                );
+              return;
+            }
             if (parsed.type === "error") {
               recordDiagnostic(
                 "warn",
@@ -347,13 +391,57 @@ export function EgysWhatsApp({
             // the sender's phone reported by the official tracking channel.
             void confirm(parsed.otp, parsed.senderPhone);
           };
+          current.onopen = () => {
+            if (controller.signal.aborted || socket !== current) return;
+            retries = 0;
+            // Ensure the tab is opened even if an earlier attempt was deferred.
+            launchWhatsApp();
+            setStatus("Menunggu pesan WhatsApp");
+          };
+          current.onerror = () => {
+            if (current.readyState < WebSocket.CLOSING) current.close();
+          };
+          current.onclose = (event) => {
+            if (controller.signal.aborted || confirming || socket !== current)
+              return;
+            recordDiagnostic(
+              "warn",
+              "egys.whatsapp.tracking",
+              new Error(
+                `Tracking disconnected (code=${event.code}${event.reason ? ` reason=${event.reason}` : ""})`,
+              ),
+            );
+            if (NON_RETRYABLE_CLOSE_CODES.has(event.code)) {
+              fail(
+                "Sesi pelacakan WhatsApp tidak valid atau telah berakhir. Tekan WhatsApp lagi.",
+              );
+              return;
+            }
+            setStatus("Menghubungkan kembali WhatsApp");
+            reconnect = window.setTimeout(
+              connect,
+              Math.min(5000, 1000 * 2 ** retries++),
+            );
+          };
+          current.onmessage = (event) => {
+            if (controller.signal.aborted || socket !== current) return;
+            if (typeof event.data === "string") {
+              handleRawText(event.data);
+            } else if (event.data instanceof ArrayBuffer) {
+              handleRawText(decoder.decode(event.data));
+            } else if (
+              typeof Blob !== "undefined" &&
+              event.data instanceof Blob
+            ) {
+              void event.data.text().then(handleRawText, () => undefined);
+            }
+          };
         };
-        // Open WhatsApp in the same tick as the challenge. Tracking is a
-        // best-effort side channel: gating the tab behind a WebSocket `open`
-        // left every user without a socket (blocked upgrade, stale session,
-        // retry backoff) staring at a countdown that never opened WhatsApp.
-        launchWhatsApp();
+        connectFn = connect;
+        // Start the WebSocket upgrade before navigating the popup tab in the
+        // same tick so tracking gets a head start without blocking tab launch.
         connect();
+        launchWhatsApp();
       })
       .catch((err) => fail(describeEgysError(err)));
     return () => stop(false);

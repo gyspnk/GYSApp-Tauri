@@ -808,7 +808,7 @@ export const featureMessages: Record<Locale, Record<string, string>> = {
       "Dipakai {used} dari {quota} yang tersedia untuk aplikasi ini.",
     "more.storageUnknown":
       "Sisa penyimpanan belum bisa dibaca di perangkat ini.",
-    "more.categoryBackup": "Backup",
+    "more.categoryCloudSync": "Sinkronisasi Cloud",
     "more.categoryAbout": "Tentang & Bantuan",
     "more.downloadUnavailable":
       "Unduhan tambahan belum tersedia. Paket inti tetap bisa digunakan offline.",
@@ -884,7 +884,6 @@ export const featureMessages: Record<Locale, Record<string, string>> = {
     "more.updatesAvailable": "{count} pembaruan tersedia",
     "more.latest": "terbaru",
     "more.notChecked": "belum diperiksa",
-    "more.backupImport": "Backup & import",
     "more.reminder": "Pengingat",
     "more.deviceData": "Perangkat & data",
     "more.resetDevice": "Reset perangkat",
@@ -907,14 +906,6 @@ export const featureMessages: Record<Locale, Record<string, string>> = {
     "more.diagnosticsCopied": "Catatan disalin.",
     "more.diagnosticsClear": "Hapus catatan",
     "more.diagnosticsCleared": "Catatan dihapus.",
-    "more.backupPanel": "Backup dan import",
-    "more.encryptedBackup": "Backup terenkripsi",
-    "more.backupDescription":
-      "Catatan, bookmark, progres, dan preferensi. Kata sandi tidak diunggah.",
-    "more.backupPassword": "Kata sandi backup",
-    "more.exportBackup": "Ekspor .gysbk",
-    "more.chooseFile": "Pilih file",
-    "more.import": "Impor",
     "more.reminderPanel": "Pengingat harian",
     "more.time": "Waktu",
     "more.saveReminder": "Simpan pengingat",
@@ -951,18 +942,6 @@ export const featureMessages: Record<Locale, Record<string, string>> = {
     "more.nativeLoginOpened": "Halaman login resmi e-GYS sudah dibuka.",
     "more.nativeLoginFailed":
       "Halaman login e-GYS belum dapat dibuka. Coba lagi.",
-    "more.backupPasswordTooShort":
-      "Gunakan kata sandi backup minimal 8 karakter.",
-    "more.backupExported": "Backup terenkripsi berhasil disimpan.",
-    "more.backupExportFailed": "Backup gagal dibuat. Coba lagi.",
-    "more.chooseBackupFile": "Pilih file .gysbk terlebih dahulu.",
-    "more.backupFileError": "Berkas backup tidak dapat dibuka. Coba lagi.",
-    "more.backupPasswordRequired":
-      "Masukkan kata sandi backup untuk membuka file.",
-    "more.backupRestored":
-      "Backup berhasil dipulihkan. Muat ulang untuk menerapkan semua preferensi.",
-    "more.legacyImported": "Backup lama berhasil diimpor.",
-    "more.invalidBackup": "Backup tidak valid atau kata sandi salah.",
     "more.reminderDisabled": "Pengingat dinonaktifkan.",
     "more.reminderSaved": "Pengingat aktif setiap hari pukul {time}.",
     "more.reminderNotificationPrompt":

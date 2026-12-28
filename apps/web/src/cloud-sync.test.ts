@@ -1,0 +1,229 @@
+import { describe, expect, it } from "vitest";
+import {
+  computeSettingsHash,
+  getStandaloneSignInUrl,
+  readCloudSyncMeta,
+  reconcileCloudSync,
+  sanitizeSettingsForCloud,
+  saveCloudSyncMeta,
+  type RemoteCloudSyncDoc,
+} from "./cloud-sync.js";
+
+function memoryStorage(initial: Record<string, string> = {}): Storage {
+  const map = new Map<string, string>(Object.entries(initial));
+  return {
+    get length() {
+      return map.size;
+    },
+    clear() {
+      map.clear();
+    },
+    getItem(key: string) {
+      return map.get(key) ?? null;
+    },
+    key(index: number) {
+      return [...map.keys()][index] ?? null;
+    },
+    removeItem(key: string) {
+      map.delete(key);
+    },
+    setItem(key: string, value: string) {
+      map.set(key, value);
+    },
+  };
+}
+
+function remoteDoc(
+  settings: Record<string, string>,
+  updatedAtMs = 1_700_000_000_000,
+): RemoteCloudSyncDoc {
+  const sanitized = sanitizeSettingsForCloud(settings);
+  return {
+    settings: sanitized.settings,
+    settingsHash: sanitized.settingsHash,
+    updatedAtMs,
+  };
+}
+
+describe("Firestore live cloud sync helpers", () => {
+  it("computes deterministic lowercase hex hashes", () => {
+    const a = computeSettingsHash({ "gys-locale": "id", "gys-theme": "sepia" });
+    const b = computeSettingsHash({ "gys-theme": "sepia", "gys-locale": "id" });
+    expect(a).toBe(b);
+    expect(a).toMatch(/^[a-f0-9]+$/);
+  });
+
+  it("filters non-portable keys and enforces Firestore byte/key limits", () => {
+    const oversized = "x".repeat(300_000);
+    const result = sanitizeSettingsForCloud({
+      "gys-locale": "id",
+      "gys-live-v1-token": "secret",
+      "gys-egys-session-v1": "private",
+      "gys-bible-notes-v1": oversized,
+    });
+
+    expect(result.settings).toEqual({ "gys-locale": "id" });
+    expect(result.settingsCount).toBe(1);
+    expect(result.settingsHash).toMatch(/^[a-f0-9]+$/);
+    expect(
+      new TextEncoder().encode(result.settingsJson).byteLength,
+    ).toBeLessThanOrEqual(262_144);
+  });
+
+  it("pulls cloud state on a brand-new empty device instead of overwriting", () => {
+    const remote = remoteDoc({
+      "gys-locale": "en",
+      "gys-bible-book": "Yohanes",
+    });
+
+    const action = reconcileCloudSync({
+      localSettings: {},
+      remote,
+      lastSyncedHash: undefined,
+    });
+
+    expect(action).toEqual({
+      kind: "pull",
+      settings: remote.settings,
+      settingsHash: remote.settingsHash,
+    });
+  });
+
+  it("merges without dropping local-only keys on first login with local data", () => {
+    const remote = remoteDoc({
+      "gys-locale": "en",
+      "gys-theme": "dark",
+    });
+
+    const action = reconcileCloudSync({
+      localSettings: {
+        "gys-locale": "id",
+        "gys-bible-book": "Kejadian",
+      },
+      remote,
+      lastSyncedHash: undefined,
+    });
+
+    expect(action.kind).toBe("pull-and-push");
+    if (action.kind === "pull-and-push") {
+      expect(action.settings).toEqual({
+        "gys-locale": "en",
+        "gys-theme": "dark",
+        "gys-bible-book": "Kejadian",
+      });
+    }
+  });
+
+  it("creates remote doc when no cloud document exists and local has data", () => {
+    const action = reconcileCloudSync({
+      localSettings: { "gys-theme": "sepia" },
+      remote: null,
+    });
+
+    expect(action).toMatchObject({
+      kind: "push",
+      mode: "create",
+      settings: { "gys-theme": "sepia" },
+    });
+  });
+
+  it("noops when empty local device has no remote doc yet", () => {
+    expect(reconcileCloudSync({ localSettings: {}, remote: null })).toEqual({
+      kind: "noop",
+    });
+  });
+
+  it("pushes local edits when only local changed since last sync", () => {
+    const base = { "gys-theme": "light" };
+    const baseHash = computeSettingsHash(base);
+
+    const action = reconcileCloudSync({
+      localSettings: { "gys-theme": "amoled" },
+      remote: remoteDoc(base, 1000),
+      lastSyncedHash: baseHash,
+      lastSyncedAtMs: 1000,
+    });
+
+    expect(action).toMatchObject({
+      kind: "push",
+      mode: "update",
+      settings: { "gys-theme": "amoled" },
+    });
+  });
+
+  it("pulls remote edits when only remote changed since last sync", () => {
+    const base = { "gys-theme": "light" };
+    const baseHash = computeSettingsHash(base);
+    const updatedRemote = remoteDoc({ "gys-theme": "dark" }, 2000);
+
+    const action = reconcileCloudSync({
+      localSettings: base,
+      remote: updatedRemote,
+      lastSyncedHash: baseHash,
+      lastSyncedAtMs: 1000,
+    });
+
+    expect(action).toEqual({
+      kind: "pull",
+      settings: updatedRemote.settings,
+      settingsHash: updatedRemote.settingsHash,
+    });
+  });
+
+  it("resolves concurrent offline edits using newer timestamp precedence", () => {
+    const baseHash = computeSettingsHash({ "gys-theme": "light" });
+    const newerRemote = remoteDoc(
+      { "gys-theme": "dark", "gys-locale": "zh" },
+      5000,
+    );
+
+    const action = reconcileCloudSync({
+      localSettings: { "gys-theme": "sepia", "gys-bible-book": "Mazmur" },
+      remote: newerRemote,
+      lastSyncedHash: baseHash,
+      lastSyncedAtMs: 2000,
+    });
+
+    expect(action.kind).toBe("pull-and-push");
+    if (action.kind === "pull-and-push") {
+      expect(action.settings).toEqual({
+        "gys-theme": "dark",
+        "gys-locale": "zh",
+        "gys-bible-book": "Mazmur",
+      });
+    }
+  });
+
+  it("normalizes 127.0.0.1 to localhost for Firebase Auth redirects", () => {
+    expect(getStandaloneSignInUrl("http://127.0.0.1:5173/lainnya?a=1")).toBe(
+      "http://localhost:5173/lainnya?a=1",
+    );
+    expect(
+      getStandaloneSignInUrl("https://gyspnk.github.io/GYSApp-Tauri/"),
+    ).toBe("https://gyspnk.github.io/GYSApp-Tauri/");
+  });
+
+  it("persists cloud sync metadata and clears legacy Realtime DB config", () => {
+    const storage = memoryStorage({
+      "gys-firebase-cloud-sync-v1": JSON.stringify({ databaseUrl: "old" }),
+    });
+
+    saveCloudSyncMeta(
+      {
+        enabled: true,
+        uid: "user-123",
+        lastSyncedAt: "2026-12-25T08:00:00.000Z",
+        lastSyncedHash: "abcd1234",
+      },
+      storage,
+    );
+
+    expect(storage.getItem("gys-firebase-cloud-sync-v1")).toBeNull();
+    expect(readCloudSyncMeta(storage)).toEqual({
+      enabled: true,
+      uid: "user-123",
+      lastSyncedAt: "2026-12-25T08:00:00.000Z",
+      lastSyncedHash: "abcd1234",
+    });
+  });
+});

@@ -1253,7 +1253,7 @@
 .distributed-assets-card,
 .report-card,
 .utility-panel,
-.backup-inline {
+.cloud-sync-inline {
   display: grid;
   gap: 12px;
   min-width: 0;
@@ -1924,7 +1924,7 @@ details[open] > .device-data-summary > svg:last-child {
 .device-data-summary::-webkit-details-marker {
   display: none;
 }
-.backup-inline {
+.cloud-sync-inline {
   display: grid;
   gap: 12px;
 }
@@ -2111,23 +2111,20 @@ details[open] > .device-data-summary > svg:last-child {
     .distributed-asset-group-label {
     grid-column: 1 / -1;
   }
-  .more-page .more-setting-section[data-setting="backup"] .backup-inline {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: end;
-    column-gap: 24px;
+  .more-page
+    .more-setting-section[data-setting="cloud-sync"]
+    .cloud-sync-inline {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
   }
   .more-page
-    .more-setting-section[data-setting="backup"]
-    .backup-inline
+    .more-setting-section[data-setting="cloud-sync"]
+    .cloud-sync-inline
     > :is(.more-card-heading, p) {
     grid-column: 1 / -1;
   }
-  .more-page
-    .more-setting-section[data-setting="backup"]
-    .backup-inline
-    > .utility-actions {
-    grid-column: 2;
-    justify-content: end;
+  .more-page .more-setting-section[data-setting="cloud-sync"] .utility-actions {
+    justify-content: start;
   }
 }
 

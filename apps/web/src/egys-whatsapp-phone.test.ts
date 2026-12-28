@@ -13,4 +13,11 @@ describe("providerPhone", () => {
   it("rewrites a local leading zero to the country code", () => {
     expect(providerPhone("0898 7654 321")).toBe("628987654321");
   });
+
+  it("strips WhatsApp JID domain and multi-device suffix", () => {
+    expect(providerPhone("628987654321:12@s.whatsapp.net")).toBe(
+      "628987654321",
+    );
+    expect(providerPhone("08987654321@c.us")).toBe("628987654321");
+  });
 });

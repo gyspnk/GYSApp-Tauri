@@ -1,3 +1,6 @@
 [allowlist]
-description = "The legacy .gysbk compatibility decoder contains a documented, retired static key from the read-only functional source. It is import-only and cannot create new backups."
-paths = ['''packages/domain/src/backup\.ts''']
+description = "Allowlist retired legacy .gysbk compatibility decoder in git history and public Firebase Web SDK client config."
+paths = [
+  '''packages/domain/src/backup\.ts''',
+  '''(?:^|/)firebase-applet-config\.json$''',
+]

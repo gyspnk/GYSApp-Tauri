@@ -17,8 +17,8 @@ import {
   type AssetManifestV1,
   type DistributedAssetKind,
 } from "@gys/contracts";
-import { BackupPanel } from "./backup-panel.js";
-import { readCloudSyncConfig } from "./firebase-backup.js";
+import { CloudSyncPanel } from "./cloud-sync-panel.js";
+import { getCloudSyncSnapshot, subscribeCloudSync } from "./cloud-sync.js";
 import { formatDecimal, translate, type Locale } from "./i18n.js";
 import {
   applyAssetManifestUpdate,
@@ -442,10 +442,11 @@ export function MorePage({
   const [whatsAppAttempt, setWhatsAppAttempt] = useState(0);
   const [whatsAppNotice, setWhatsAppNotice] = useState("");
   const [egysGoogleError, setEgysGoogleError] = useState("");
-  const [firebaseConfigured, setFirebaseConfigured] = useState(() => {
-    const sync = readCloudSyncConfig();
-    return Boolean(sync.databaseUrl && sync.enabled);
-  });
+  const cloudSync = useSyncExternalStore(
+    subscribeCloudSync,
+    getCloudSyncSnapshot,
+    getCloudSyncSnapshot,
+  );
   const [distributedAssets, setDistributedAssets] = useState<
     ManagedDistributedAsset[]
   >([]);
@@ -652,7 +653,7 @@ export function MorePage({
   }, [nativeShell]);
 
   const completeProviderLogin = useCallback(async (signal?: AbortSignal) => {
-    const profile = await getEgysProfile();
+    const profile = await getEgysProfile(signal);
     if (signal?.aborted) return;
     if (!profile) throw new Error("e-GYS profile was not returned");
     setAccountProfile(profile);
@@ -1697,31 +1698,23 @@ export function MorePage({
           </div>
         </details>
 
-        <details className="more-setting-section" data-setting="backup">
+        <details className="more-setting-section" data-setting="cloud-sync">
           <summary className="more-setting-row" onClick={animateSettingToggle}>
             <span className="more-setting-icon">
               <Icon name="copy" size={20} />
             </span>
             <span className="more-setting-copy">
-              <strong>
-                {locale === "zh"
-                  ? "云端同步"
-                  : locale === "en"
-                    ? "Cloud Sync"
-                    : "Sinkronisasi Cloud"}
-              </strong>
+              <strong>{translate(locale, "more.categoryCloudSync")}</strong>
             </span>
-            {firebaseConfigured && (
-              <span className="more-setting-summary">Firebase</span>
+            {cloudSync.user && (
+              <span className="more-setting-summary">
+                {cloudSync.enabled ? "Live" : "Firebase"}
+              </span>
             )}
             <Icon name="chevronDown" size={18} />
           </summary>
           <div className="more-settings-content">
-            <BackupPanel
-              locale={locale}
-              show={show}
-              onConfigChange={setFirebaseConfigured}
-            />
+            <CloudSyncPanel locale={locale} show={show} />
           </div>
         </details>
 

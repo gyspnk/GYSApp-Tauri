@@ -615,7 +615,7 @@ test.describe("responsive reader navigation", () => {
         "Audio & Suara",
         "Kidung",
         "Data Offline",
-        "Backup",
+        "Sinkronisasi Cloud",
         "Tentang & Bantuan",
       ]);
       await expect(

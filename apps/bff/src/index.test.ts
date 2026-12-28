@@ -1982,6 +1982,145 @@ describe("BFF public boundary", () => {
     }
   });
 
+  it("relays text and binary tracking frames, drops oversized payloads, and maps close codes", async () => {
+    type Listener = (event: Record<string, unknown>) => void;
+    const makeSocket = () => {
+      const listeners = new Map<string, Listener[]>();
+      const sent: string[] = [];
+      const closed: Array<{ code?: number; reason?: string }> = [];
+      return {
+        sent,
+        closed,
+        accepted: false,
+        accept() {
+          this.accepted = true;
+        },
+        send(data: string) {
+          sent.push(data);
+        },
+        close(code?: number, reason?: string) {
+          closed.push({
+            ...(code !== undefined ? { code } : {}),
+            ...(reason !== undefined ? { reason } : {}),
+          });
+        },
+        addEventListener(type: string, listener: Listener) {
+          const list = listeners.get(type) ?? [];
+          list.push(listener);
+          listeners.set(type, list);
+        },
+        emit(type: string, event: Record<string, unknown>) {
+          for (const listener of listeners.get(type) ?? []) listener(event);
+        },
+      };
+    };
+
+    const originalFetch = globalThis.fetch;
+    const originalResponse = globalThis.Response;
+    const originalPair = (globalThis as { WebSocketPair?: unknown })
+      .WebSocketPair;
+    let activeUpstream = makeSocket();
+    let activeServer = makeSocket();
+    let activeClient = makeSocket();
+
+    class FakeResponse extends originalResponse {
+      public override readonly webSocket: WebSocket | null = null;
+      public constructor(body?: BodyInit | null, init?: ResponseInit) {
+        if (init?.status === 101) {
+          super(null, { status: 200 });
+          Object.defineProperty(this, "status", { value: 101 });
+          this.webSocket =
+            (init as { webSocket?: WebSocket | null }).webSocket ?? null;
+          return;
+        }
+        super(body, init);
+      }
+    }
+
+    (globalThis as { WebSocketPair?: unknown }).WebSocketPair = class {
+      public constructor() {
+        activeClient = makeSocket();
+        activeServer = makeSocket();
+        return [activeClient, activeServer];
+      }
+    };
+    globalThis.Response = FakeResponse as typeof Response;
+    globalThis.fetch = (async () =>
+      new FakeResponse(null, {
+        status: 101,
+        webSocket: activeUpstream,
+      } as unknown as ResponseInit)) as typeof fetch;
+
+    try {
+      const app = createApp({
+        allowedOrigins: ["http://localhost:5173"],
+        chordManifest: manifest,
+        content: [],
+      });
+      const env = { EGYS_API_BASE_URL: "https://e.gys.or.id" };
+
+      const first = await app.request(
+        "/api/v1/auth/egys/whatsapp/track",
+        {
+          headers: {
+            origin: "http://localhost:5173",
+            cookie: "egys_wa_reference=bound-ref",
+            upgrade: "websocket",
+          },
+        },
+        env,
+      );
+      expect(first.status).toBe(101);
+      expect(activeUpstream.accepted).toBe(true);
+      expect(activeServer.accepted).toBe(true);
+
+      activeUpstream.emit("message", { data: '{"type":"info"}' });
+      const binary = new TextEncoder().encode(
+        '{"refid":"bound-ref","otp":"123456","mobilePhone":"628123456789"}',
+      );
+      activeUpstream.emit("message", { data: binary.buffer });
+      activeUpstream.emit("message", { data: "x".repeat(8193) });
+      activeUpstream.emit("message", { data: new Uint8Array(8193).buffer });
+
+      expect(activeServer.sent).toEqual([
+        '{"type":"info"}',
+        '{"refid":"bound-ref","otp":"123456","mobilePhone":"628123456789"}',
+      ]);
+
+      activeUpstream.emit("close", { code: 1006, reason: "dropped\nline" });
+      expect(activeServer.closed).toEqual([
+        { code: 1011, reason: "dropped line" },
+      ]);
+
+      activeUpstream = makeSocket();
+      const second = await app.request(
+        "/api/v1/auth/egys/whatsapp/track",
+        {
+          headers: {
+            origin: "http://localhost:5173",
+            cookie: "egys_wa_reference=bound-ref",
+            upgrade: "websocket",
+          },
+        },
+        env,
+      );
+      expect(second.status).toBe(101);
+      activeUpstream.emit("close", { code: 4403, reason: "forbidden" });
+      expect(activeServer.closed).toEqual([
+        { code: 4403, reason: "forbidden" },
+      ]);
+    } finally {
+      globalThis.fetch = originalFetch;
+      globalThis.Response = originalResponse;
+      if (originalPair === undefined) {
+        delete (globalThis as { WebSocketPair?: unknown }).WebSocketPair;
+      } else {
+        (globalThis as { WebSocketPair?: unknown }).WebSocketPair =
+          originalPair;
+      }
+    }
+  });
+
   it("reports a provider timeout with a sentence instead of an abort message", async () => {
     const originalFetch = globalThis.fetch;
     vi.useFakeTimers();

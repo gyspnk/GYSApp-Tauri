@@ -16,7 +16,7 @@ test("More keeps all settings collapsed until requested", async ({ page }) => {
     "Audio & Suara",
     "Kidung",
     "Data Offline",
-    "Backup",
+    "Sinkronisasi Cloud",
     "Tentang & Bantuan",
   ]);
   for (let index = 0; index < 7; index += 1) {
@@ -129,7 +129,7 @@ test("More setting categories are localized in Indonesian, English, and Chinese"
       "Audio & Suara",
       "Kidung",
       "Data Offline",
-      "Backup",
+      "Sinkronisasi Cloud",
       "Tentang & Bantuan",
     ],
     en: [
@@ -138,7 +138,7 @@ test("More setting categories are localized in Indonesian, English, and Chinese"
       "Audio & voice",
       "Hymns",
       "Offline data",
-      "Backup",
+      "Cloud Sync",
       "About & help",
     ],
     zh: [
@@ -147,7 +147,7 @@ test("More setting categories are localized in Indonesian, English, and Chinese"
       "音频与语音",
       "圣诗",
       "离线数据",
-      "备份",
+      "云端同步",
       "关于与帮助",
     ],
   } as const;

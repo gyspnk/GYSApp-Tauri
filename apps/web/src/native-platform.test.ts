@@ -209,7 +209,7 @@ describe("Tauri platform adapter", () => {
       if (command === "file_dialog_open")
         return [
           {
-            name: "backup.gysbk",
+            name: "export.json",
             mimeType: "application/octet-stream",
             bytes: "AAEC",
           },
@@ -219,16 +219,16 @@ describe("Tauri platform adapter", () => {
     });
     const services = createTauriPlatformServices(invoke);
 
-    await expect(services.files.open({ accept: [".gysbk"] })).resolves.toEqual([
+    await expect(services.files.open({ accept: [".json"] })).resolves.toEqual([
       {
-        name: "backup.gysbk",
+        name: "export.json",
         mimeType: "application/octet-stream",
         bytes: new Uint8Array([0, 1, 2]),
       },
     ]);
     await expect(
       services.files.save({
-        name: "backup.gysbk",
+        name: "export.json",
         mimeType: "application/octet-stream",
         bytes: new Uint8Array([3, 4]),
       }),
@@ -236,7 +236,7 @@ describe("Tauri platform adapter", () => {
     saveResult = false;
     await expect(
       services.files.save({
-        name: "backup.gysbk",
+        name: "export.json",
         mimeType: "application/octet-stream",
         bytes: new Uint8Array([3, 4]),
       }),

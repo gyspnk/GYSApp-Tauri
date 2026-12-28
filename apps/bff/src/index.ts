@@ -1711,16 +1711,41 @@ export function createApp(
       const server = pair[1];
       server.accept();
       upstream.addEventListener("message", (event) => {
-        if (typeof event.data !== "string" || event.data.length > 8192) return;
+        const data = event.data as unknown;
+        let text: string | undefined;
+        if (typeof data === "string") {
+          if (data.length > 8192) return;
+          text = data;
+        } else if (data instanceof ArrayBuffer) {
+          if (data.byteLength > 8192) return;
+          text = new TextDecoder().decode(data);
+        } else if (ArrayBuffer.isView(data)) {
+          if (data.byteLength > 8192) return;
+          text = new TextDecoder().decode(
+            new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
+          );
+        }
+        if (text === undefined || text.length > 8192) return;
         try {
-          server.send(event.data);
+          server.send(text);
         } catch {
           upstream.close();
         }
       });
-      upstream.addEventListener("close", () => {
+      upstream.addEventListener("close", (event) => {
+        const closeEvent = event as { code?: unknown; reason?: unknown };
+        const rawCode =
+          typeof closeEvent.code === "number" ? closeEvent.code : 1011;
+        const code =
+          rawCode === 1000 || (rawCode >= 3000 && rawCode <= 4999)
+            ? rawCode
+            : 1011;
+        const reason =
+          typeof closeEvent.reason === "string"
+            ? closeEvent.reason.replace(/[\r\n]+/g, " ").slice(0, 120)
+            : "";
         try {
-          server.close();
+          server.close(code, reason);
         } catch {}
       });
       upstream.addEventListener("error", () => {

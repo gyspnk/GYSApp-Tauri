@@ -542,23 +542,6 @@ export const ErrorResponseSchema = z.object({
 });
 export type ErrorResponse = z.infer<typeof ErrorResponseSchema>;
 
-export const BackupEnvelopeV2Schema = z.object({
-  version: z.literal(2),
-  algorithm: z.literal("AES-GCM"),
-  kdf: z.literal("PBKDF2-SHA-256"),
-  salt: z.string().min(16),
-  nonce: z.string().min(12),
-  iterations: z.number().int().min(100_000),
-  authenticatedMetadata: z.object({
-    createdAt: z.string().datetime({ offset: true }),
-    appVersion: z.string().min(1),
-    domains: z.array(z.enum(["bible", "songs", "faith", "settings"])),
-  }),
-  ciphertext: z.string().min(1),
-  tag: z.string().min(1),
-});
-export type BackupEnvelopeV2 = z.infer<typeof BackupEnvelopeV2Schema>;
-
 export type Capability =
   | "speech"
   | "audio"
