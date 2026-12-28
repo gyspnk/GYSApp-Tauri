@@ -200,7 +200,10 @@ async function openFirstHymn(page: Page) {
 
 async function openPlaylistWithSong(page: Page) {
   await openCatalog(page);
-  await page.locator(".add-to-playlist-btn").first().click();
+  const addButton = page.locator(".add-to-playlist-btn").first();
+  if ((await addButton.getAttribute("aria-pressed")) !== "true") {
+    await addButton.click();
+  }
   await page.goto("/GYSApp-Tauri/kidung?section=playlist");
   await page
     .locator(".kidung-playlist-list > li")

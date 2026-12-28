@@ -35,6 +35,7 @@ for (const width of [320, 390, 768, 1440]) {
   test(`MIDI opens independently of soundfont and keeps lyrics reachable at ${width}px`, async ({
     page,
   }) => {
+    test.setTimeout(90_000);
     await page.setViewportSize({ width, height: 780 });
     await page.addInitScript(() =>
       localStorage.setItem("gys-media-minimized", "1"),

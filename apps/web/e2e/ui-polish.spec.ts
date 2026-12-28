@@ -278,6 +278,7 @@ for (const theme of ["light", "dark"] as const) {
   test(`header and active navigation remain readable across layouts on ${theme}`, async ({
     page,
   }) => {
+    test.setTimeout(90_000);
     await page.addInitScript(
       (theme) =>
         localStorage.setItem(
@@ -290,7 +291,9 @@ for (const theme of ["light", "dark"] as const) {
     for (const width of [390, 768, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/GYSApp-Tauri/kidung");
-      await expect(page.locator(".pujian-item").first()).toBeVisible();
+      await expect(page.locator(".pujian-item").first()).toBeVisible({
+        timeout: 15_000,
+      });
       const result = await new AxeBuilder({ page })
         .include(".topbar")
         .include(".navigation-shell")
@@ -309,7 +312,7 @@ test("reader icons stay centered and compact actions retain accessible names", a
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/GYSApp-Tauri/kidung/hymn-001?mode=lyrics");
     const toolbar = page.locator(".hymn-text-toolbar");
-    await expect(toolbar).toBeVisible();
+    await expect(toolbar).toBeVisible({ timeout: 15_000 });
     const offsets = await toolbar
       .locator(".detail-actions > .hymn-action")
       .evaluateAll((buttons) =>

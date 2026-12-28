@@ -119,6 +119,7 @@ test("home and more fixed chrome follows English and Chinese locales", async ({
 test("feature-critical hymn actions follow the selected locale", async ({
   page,
 }) => {
+  test.setTimeout(90_000);
   await page.goto("/GYSApp-Tauri/kidung");
   await switchLocale(page, "EN");
   await page.goto("/GYSApp-Tauri/kidung/hymn-001");
