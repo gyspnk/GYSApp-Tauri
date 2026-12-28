@@ -58,9 +58,10 @@ async function sampleExit(
   selector: string,
   native = false,
   close?: { selector?: string; key?: string },
+  durationMs = 260,
 ) {
   return page.evaluate(
-    ({ selector, native, close }) =>
+    ({ selector, native, close, durationMs }) =>
       new Promise<
         Array<{
           visible: boolean;
@@ -123,12 +124,12 @@ async function sampleExit(
             anchorRight: anchor?.getBoundingClientRect().right ?? 0,
             anchorTop: anchor?.getBoundingClientRect().top ?? 0,
           });
-          if (time - started < 260) requestAnimationFrame(sample);
+          if (time - started < durationMs) requestAnimationFrame(sample);
           else resolve(frames);
         };
         requestAnimationFrame(sample);
       }),
-    { selector, native, close },
+    { selector, native, close, durationMs },
   );
 }
 
@@ -497,9 +498,15 @@ test("Bible menu fades and slides out, restores focus and reopens smoothly", asy
   await page.addStyleTag({
     content: ".drawer-speech-motion { transition-duration: 1s !important; }",
   });
-  const speechFrames = await sampleExit(page, ".drawer-speech-motion", false, {
-    selector: ".speech-settings-toggle",
-  });
+  const speechFrames = await sampleExit(
+    page,
+    ".drawer-speech-motion",
+    false,
+    {
+      selector: ".speech-settings-toggle",
+    },
+    600,
+  );
   expect(
     speechFrames.some(
       (frame) => frame.visible && frame.opacity > 0.01 && frame.opacity < 0.99,

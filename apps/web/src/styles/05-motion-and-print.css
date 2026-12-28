@@ -1487,7 +1487,8 @@ html.has-custom-scrollbar *::-webkit-scrollbar {
   content-visibility: auto;
   contain-intrinsic-size: auto 44px;
 }
-.pujian-list:not(.is-staggering) > .pujian-item {
+.pujian-list:not(.is-staggering) > .pujian-item,
+.pujian-list > .pujian-item:nth-child(n + 61) {
   content-visibility: auto;
   contain-intrinsic-size: auto 56px;
 }
