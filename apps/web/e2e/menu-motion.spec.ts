@@ -555,13 +555,32 @@ test("main search and Bible picker retain their closing animation", async ({
       await expect
         .poll(() => surface.evaluate((node) => getComputedStyle(node).opacity))
         .toBe("1");
-      await page.locator(field).focus();
-      const frames = await sampleExit(page, backdrop, false, { key: "Escape" });
-      faded = frames.some(
-        (frame) =>
-          frame.visible && frame.opacity > 0.01 && frame.opacity < 0.99,
+      const durations = await surface.evaluate((node) =>
+        getComputedStyle(node)
+          .transitionDuration.split(",")
+          .map((part) => parseFloat(part)),
       );
-      await expect(surface).toHaveCount(0);
+      expect(durations.every((value) => value > 0 && value <= 0.25)).toBe(true);
+      const styleTag = await page.addStyleTag({
+        content: `${backdrop} { transition-duration: 1s !important; }`,
+      });
+      try {
+        await page.locator(field).focus();
+        const frames = await sampleExit(
+          page,
+          backdrop,
+          false,
+          { key: "Escape" },
+          600,
+        );
+        faded = frames.some(
+          (frame) =>
+            frame.visible && frame.opacity > 0.01 && frame.opacity < 0.99,
+        );
+        await expect(surface).toHaveCount(0);
+      } finally {
+        await styleTag.evaluate((el) => el.remove()).catch(() => undefined);
+      }
     }
     return faded;
   };

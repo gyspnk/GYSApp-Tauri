@@ -117,6 +117,15 @@ test("history navigation resets window scroll before entering another page", asy
   await page.route(/^https:\/\//, (route) => route.abort());
   await page.goto("/GYSApp-Tauri/");
   await expect(page.locator(".home-grid")).toBeVisible();
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () => document.documentElement.scrollHeight - window.innerHeight,
+        ),
+      { timeout: 15_000 },
+    )
+    .toBeGreaterThanOrEqual(500);
   await page.evaluate(() => {
     window.scrollTo({ top: 500, behavior: "instant" });
     history.pushState(null, "", "/GYSApp-Tauri/bible");
