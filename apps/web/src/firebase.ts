@@ -22,17 +22,7 @@ export interface FirestoreErrorInfo {
   error: string;
   operationType: OperationType;
   path: string | null;
-  authInfo: {
-    userId?: string | null | undefined;
-    email?: string | null | undefined;
-    emailVerified?: boolean | null | undefined;
-    isAnonymous?: boolean | null | undefined;
-    tenantId?: string | null | undefined;
-    providerInfo: Array<{
-      providerId?: string | null | undefined;
-      email?: string | null | undefined;
-    }>;
-  };
+  signedIn: boolean;
 }
 
 export function handleFirestoreError(
@@ -40,23 +30,11 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null,
 ): never {
-  const user = auth.currentUser;
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     operationType,
     path,
-    authInfo: {
-      userId: user?.uid,
-      email: user?.email,
-      emailVerified: user?.emailVerified,
-      isAnonymous: user?.isAnonymous,
-      tenantId: user?.tenantId,
-      providerInfo:
-        user?.providerData.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) ?? [],
-    },
+    signedIn: Boolean(auth.currentUser),
   };
   const serialized = JSON.stringify(errInfo);
   console.error("Firestore Error: ", serialized);

@@ -12,7 +12,7 @@ const CLOUD_SYNC_COLLECTION = "cloudSync";
 const CLOUD_SYNC_SCHEMA_VERSION = 4;
 const MAX_SETTINGS_BYTES = 262_144;
 const MAX_SETTINGS_KEYS = 200;
-const LOCAL_POLL_INTERVAL_MS = 3_000;
+const LOCAL_POLL_INTERVAL_MS = 10_000;
 const LOCAL_PUSH_DEBOUNCE_MS = 1_500;
 
 export type CloudSyncStatus =
@@ -91,12 +91,14 @@ let snapshot: CloudSyncSnapshot = {
 };
 
 let firebaseBundlePromise: Promise<FirebaseBundle> | undefined;
+let authListenerAttached = false;
 let activeUid: string | null = null;
 let activeDocExists = false;
 let lastKnownLocalHash = "";
 let unsubAuth: (() => void) | undefined;
 let unsubDoc: (() => void) | undefined;
 let syncInFlight: Promise<CloudSyncSnapshot> | undefined;
+let reconcileQueue: Promise<unknown> = Promise.resolve();
 let pushDebounceTimer: number | undefined;
 let applyingRemote = false;
 
@@ -106,11 +108,16 @@ async function loadFirebaseBundle(): Promise<FirebaseBundle> {
       import("./firebase.js"),
       import("firebase/auth"),
       import("firebase/firestore"),
-    ]).then(([firebase, authMod, firestoreMod]) => ({
-      firebase,
-      authMod,
-      firestoreMod,
-    }));
+    ])
+      .then(([firebase, authMod, firestoreMod]) => ({
+        firebase,
+        authMod,
+        firestoreMod,
+      }))
+      .catch((error: unknown) => {
+        firebaseBundlePromise = undefined;
+        throw error;
+      });
   }
   return firebaseBundlePromise;
 }
@@ -188,14 +195,21 @@ export function sanitizeSettingsForCloud(settings: Record<string, string>): {
 
   const kept: Record<string, string> = {};
   let count = 0;
+  // Account for JSON object braces `{}` (2 bytes), key/value quotes & colon,
+  // and separating commas incrementally to avoid O(N^2) re-serialization.
+  let byteLength = 2;
   for (const [key, value] of sortedEntries) {
     if (count >= MAX_SETTINGS_KEYS) break;
-    kept[key] = value;
-    const candidateJson = JSON.stringify(kept);
-    if (utf8Encoder.encode(candidateJson).byteLength > MAX_SETTINGS_BYTES) {
-      delete kept[key];
+    const entryBytes =
+      (count > 0 ? 1 : 0) +
+      utf8Encoder.encode(JSON.stringify(key)).byteLength +
+      1 +
+      utf8Encoder.encode(JSON.stringify(value)).byteLength;
+    if (byteLength + entryBytes > MAX_SETTINGS_BYTES) {
       continue;
     }
+    kept[key] = value;
+    byteLength += entryBytes;
     count += 1;
   }
 
@@ -429,6 +443,22 @@ function parseRemoteDoc(data: unknown): RemoteCloudSyncDoc | null {
 }
 
 function formatErrorMessage(error: unknown): string {
+  const code =
+    error && typeof error === "object" && "code" in error
+      ? String((error as { code?: unknown }).code ?? "")
+      : "";
+  if (code) {
+    if (code === "auth/popup-closed-by-user") return "Sign-in was cancelled.";
+    if (code === "auth/popup-blocked")
+      return "Sign-in popup was blocked by the browser.";
+    if (code === "auth/unauthorized-domain")
+      return "This domain is not authorized for sign-in.";
+    if (code === "auth/network-request-failed")
+      return "Network error while contacting Firebase.";
+    if (code === "permission-denied")
+      return "Cloud sync permission denied. Please sign in again.";
+    if (code === "unavailable") return "Cloud sync is temporarily unavailable.";
+  }
   if (error instanceof Error) {
     try {
       const parsed = JSON.parse(error.message) as { error?: string };
@@ -582,6 +612,12 @@ async function applyReconcileAction(
   return recordSyncSuccess(uid, pushed.settingsHash, pushed.updatedAtIso);
 }
 
+function enqueueReconcile<T>(task: () => Promise<T>): Promise<T> {
+  const next = reconcileQueue.then(task, task);
+  reconcileQueue = next.catch(() => undefined);
+  return next;
+}
+
 function detachDocListener(): void {
   unsubDoc?.();
   unsubDoc = undefined;
@@ -610,34 +646,37 @@ async function attachDocListener(uid: string): Promise<void> {
     (docSnap) => {
       if (activeUid !== uid) return;
       if (docSnap.metadata.hasPendingWrites) return;
-      activeDocExists = docSnap.exists();
-      const remote = docSnap.exists() ? parseRemoteDoc(docSnap.data()) : null;
-      const currentMeta = readCloudSyncMeta();
-      const metaForUser = currentMeta.uid === uid ? currentMeta : undefined;
-      const localSettings = collectPortableBackupSettings(localStorage);
-      const lastSyncedAtMs = metaForUser?.lastSyncedAt
-        ? Date.parse(metaForUser.lastSyncedAt)
-        : undefined;
+      const exists = docSnap.exists();
+      const data = exists ? docSnap.data() : undefined;
+      void enqueueReconcile(async () => {
+        if (activeUid !== uid) return;
+        activeDocExists = exists;
+        const remote = exists && data ? parseRemoteDoc(data) : null;
+        const currentMeta = readCloudSyncMeta();
+        const metaForUser = currentMeta.uid === uid ? currentMeta : undefined;
+        const localSettings = collectPortableBackupSettings(localStorage);
+        const lastSyncedAtMs = metaForUser?.lastSyncedAt
+          ? Date.parse(metaForUser.lastSyncedAt)
+          : undefined;
 
-      const action = reconcileCloudSync({
-        localSettings,
-        remote,
-        lastSyncedHash: metaForUser?.lastSyncedHash,
-        lastSyncedAtMs:
-          lastSyncedAtMs && !Number.isNaN(lastSyncedAtMs)
-            ? lastSyncedAtMs
-            : undefined,
+        const action = reconcileCloudSync({
+          localSettings,
+          remote,
+          lastSyncedHash: metaForUser?.lastSyncedHash,
+          lastSyncedAtMs:
+            lastSyncedAtMs && !Number.isNaN(lastSyncedAtMs)
+              ? lastSyncedAtMs
+              : undefined,
+        });
+
+        await applyReconcileAction(bundle, uid, action, remote?.updatedAtMs);
+      }).catch((error: unknown) => {
+        recordDiagnostic("warn", "cloud-sync.firestore.apply", error);
+        patchSnapshot({
+          status: "error",
+          error: formatErrorMessage(error),
+        });
       });
-
-      void applyReconcileAction(bundle, uid, action, remote?.updatedAtMs).catch(
-        (error: unknown) => {
-          recordDiagnostic("warn", "cloud-sync.firestore.apply", error);
-          patchSnapshot({
-            status: "error",
-            error: formatErrorMessage(error),
-          });
-        },
-      );
     },
     (error) => {
       try {
@@ -653,72 +692,135 @@ async function attachDocListener(uid: string): Promise<void> {
   );
 }
 
+function attachAuthStateListener(bundle: FirebaseBundle): void {
+  if (authListenerAttached) return;
+  authListenerAttached = true;
+  unsubAuth?.();
+  unsubAuth = bundle.authMod.onAuthStateChanged(
+    bundle.firebase.auth,
+    (user) => {
+      detachDocListener();
+      if (!user) {
+        activeUid = null;
+        activeDocExists = false;
+        patchSnapshot(
+          {
+            status: "signed-out",
+            user: null,
+            enabled: readCloudSyncMeta().enabled,
+          },
+          ["error"],
+        );
+        return;
+      }
+
+      const meta = readCloudSyncMeta();
+      if (meta.uid && meta.uid !== user.uid) {
+        saveCloudSyncMeta({ enabled: meta.enabled, uid: user.uid });
+      } else if (!meta.uid) {
+        saveCloudSyncMeta({ ...meta, uid: user.uid });
+      }
+
+      activeUid = user.uid;
+      activeDocExists = false;
+      const refreshedMeta = readCloudSyncMeta();
+      patchSnapshot(
+        {
+          status: refreshedMeta.enabled ? "syncing" : "idle",
+          enabled: refreshedMeta.enabled,
+          user: {
+            uid: user.uid,
+            email: user.email,
+            displayName: user.displayName,
+          },
+          ...(refreshedMeta.lastSyncedAt
+            ? { lastSyncedAt: refreshedMeta.lastSyncedAt }
+            : {}),
+        },
+        ["error", "needsBrowserSignIn"],
+      );
+
+      if (refreshedMeta.enabled) {
+        void attachDocListener(user.uid).catch((error: unknown) => {
+          recordDiagnostic("warn", "cloud-sync.firestore.attach", error);
+          patchSnapshot({
+            status: "error",
+            error: formatErrorMessage(error),
+          });
+        });
+      }
+    },
+  );
+}
+
 export async function syncCloudNow(
   options: { forcePush?: boolean } = {},
 ): Promise<CloudSyncSnapshot> {
   if (syncInFlight) return syncInFlight;
 
-  const run = async (): Promise<CloudSyncSnapshot> => {
-    const meta = readCloudSyncMeta();
-    const bundle = await loadFirebaseBundle();
-    const currentUser = bundle.firebase.auth.currentUser;
-    if (!currentUser) {
-      return patchSnapshot({ status: "signed-out", user: null });
-    }
-    if (!meta.enabled && !options.forcePush) {
-      return patchSnapshot({ status: "idle", enabled: false });
-    }
-
-    const uid = currentUser.uid;
-    patchSnapshot({ status: "syncing", enabled: true }, ["error"]);
-    const path = `${CLOUD_SYNC_COLLECTION}/${uid}`;
-
-    try {
-      const docRef = bundle.firestoreMod.doc(
-        bundle.firebase.db,
-        CLOUD_SYNC_COLLECTION,
-        uid,
-      );
-      let docSnap;
-      try {
-        docSnap = await bundle.firestoreMod.getDoc(docRef);
-      } catch (error) {
-        throw bundle.firebase.handleFirestoreError(
-          error,
-          bundle.firebase.OperationType.GET,
-          path,
-        );
+  const run = async (): Promise<CloudSyncSnapshot> =>
+    enqueueReconcile(async () => {
+      const meta = readCloudSyncMeta();
+      const bundle = await loadFirebaseBundle();
+      attachAuthStateListener(bundle);
+      const currentUser = bundle.firebase.auth.currentUser;
+      if (!currentUser) {
+        return patchSnapshot({ status: "signed-out", user: null });
       }
-      activeDocExists = docSnap.exists();
-      const remote = docSnap.exists() ? parseRemoteDoc(docSnap.data()) : null;
-      const metaForUser = meta.uid === uid ? meta : undefined;
-      const lastSyncedAtMs = metaForUser?.lastSyncedAt
-        ? Date.parse(metaForUser.lastSyncedAt)
-        : undefined;
-      const action = reconcileCloudSync({
-        localSettings: collectPortableBackupSettings(localStorage),
-        remote,
-        lastSyncedHash: metaForUser?.lastSyncedHash,
-        lastSyncedAtMs:
-          lastSyncedAtMs && !Number.isNaN(lastSyncedAtMs)
-            ? lastSyncedAtMs
-            : undefined,
-        forcePush: options.forcePush,
-      });
-      return await applyReconcileAction(
-        bundle,
-        uid,
-        action,
-        remote?.updatedAtMs,
-      );
-    } catch (error) {
-      recordDiagnostic("warn", "cloud-sync.firestore.sync", error);
-      return patchSnapshot({
-        status: "error",
-        error: formatErrorMessage(error),
-      });
-    }
-  };
+      if (!meta.enabled && !options.forcePush) {
+        return patchSnapshot({ status: "idle", enabled: false });
+      }
+
+      const uid = currentUser.uid;
+      patchSnapshot({ status: "syncing", enabled: true }, ["error"]);
+      const path = `${CLOUD_SYNC_COLLECTION}/${uid}`;
+
+      try {
+        const docRef = bundle.firestoreMod.doc(
+          bundle.firebase.db,
+          CLOUD_SYNC_COLLECTION,
+          uid,
+        );
+        let docSnap;
+        try {
+          docSnap = await bundle.firestoreMod.getDoc(docRef);
+        } catch (error) {
+          throw bundle.firebase.handleFirestoreError(
+            error,
+            bundle.firebase.OperationType.GET,
+            path,
+          );
+        }
+        activeDocExists = docSnap.exists();
+        const remote = docSnap.exists() ? parseRemoteDoc(docSnap.data()) : null;
+        const metaForUser = meta.uid === uid ? meta : undefined;
+        const lastSyncedAtMs = metaForUser?.lastSyncedAt
+          ? Date.parse(metaForUser.lastSyncedAt)
+          : undefined;
+        const action = reconcileCloudSync({
+          localSettings: collectPortableBackupSettings(localStorage),
+          remote,
+          lastSyncedHash: metaForUser?.lastSyncedHash,
+          lastSyncedAtMs:
+            lastSyncedAtMs && !Number.isNaN(lastSyncedAtMs)
+              ? lastSyncedAtMs
+              : undefined,
+          forcePush: options.forcePush,
+        });
+        return await applyReconcileAction(
+          bundle,
+          uid,
+          action,
+          remote?.updatedAtMs,
+        );
+      } catch (error) {
+        recordDiagnostic("warn", "cloud-sync.firestore.sync", error);
+        return patchSnapshot({
+          status: "error",
+          error: formatErrorMessage(error),
+        });
+      }
+    });
 
   syncInFlight = run().finally(() => {
     syncInFlight = undefined;
@@ -750,6 +852,7 @@ export async function signInCloudSyncWithGoogle(): Promise<CloudSyncSnapshot> {
 
   try {
     const bundle = await loadFirebaseBundle();
+    attachAuthStateListener(bundle);
     await bundle.authMod.signInWithPopup(
       bundle.firebase.auth,
       bundle.firebase.googleProvider,
@@ -779,8 +882,10 @@ export async function signOutCloudSync(): Promise<void> {
   const currentMeta = readCloudSyncMeta();
   saveCloudSyncMeta({ enabled: currentMeta.enabled });
   try {
-    const bundle = await loadFirebaseBundle();
-    await bundle.authMod.signOut(bundle.firebase.auth);
+    if (firebaseBundlePromise) {
+      const bundle = await loadFirebaseBundle();
+      await bundle.authMod.signOut(bundle.firebase.auth);
+    }
   } catch (error) {
     recordDiagnostic("warn", "cloud-sync.auth.sign-out", error);
   }
@@ -820,69 +925,18 @@ export function startAutoCloudSync(): () => void {
   };
 
   let disposed = false;
-  void loadFirebaseBundle()
-    .then((bundle) => {
-      if (disposed) return;
-      unsubAuth?.();
-      unsubAuth = bundle.authMod.onAuthStateChanged(
-        bundle.firebase.auth,
-        (user) => {
-          detachDocListener();
-          if (!user) {
-            activeUid = null;
-            activeDocExists = false;
-            patchSnapshot(
-              {
-                status: "signed-out",
-                user: null,
-                enabled: readCloudSyncMeta().enabled,
-              },
-              ["error"],
-            );
-            return;
-          }
-
-          const meta = readCloudSyncMeta();
-          if (meta.uid && meta.uid !== user.uid) {
-            saveCloudSyncMeta({ enabled: meta.enabled, uid: user.uid });
-          } else if (!meta.uid) {
-            saveCloudSyncMeta({ ...meta, uid: user.uid });
-          }
-
-          activeUid = user.uid;
-          activeDocExists = false;
-          const refreshedMeta = readCloudSyncMeta();
-          patchSnapshot(
-            {
-              status: refreshedMeta.enabled ? "syncing" : "idle",
-              enabled: refreshedMeta.enabled,
-              user: {
-                uid: user.uid,
-                email: user.email,
-                displayName: user.displayName,
-              },
-              ...(refreshedMeta.lastSyncedAt
-                ? { lastSyncedAt: refreshedMeta.lastSyncedAt }
-                : {}),
-            },
-            ["error", "needsBrowserSignIn"],
-          );
-
-          if (refreshedMeta.enabled) {
-            void attachDocListener(user.uid).catch((error: unknown) => {
-              recordDiagnostic("warn", "cloud-sync.firestore.attach", error);
-              patchSnapshot({
-                status: "error",
-                error: formatErrorMessage(error),
-              });
-            });
-          }
-        },
-      );
-    })
-    .catch((error: unknown) => {
-      recordDiagnostic("warn", "cloud-sync.firebase.load", error);
-    });
+  // Only download the Firebase SDK after boot when the user has previously
+  // signed in with Cloud Sync enabled; signed-out visitors load it on demand.
+  if (initialMeta.uid && initialMeta.enabled) {
+    void loadFirebaseBundle()
+      .then((bundle) => {
+        if (disposed) return;
+        attachAuthStateListener(bundle);
+      })
+      .catch((error: unknown) => {
+        recordDiagnostic("warn", "cloud-sync.firebase.load", error);
+      });
+  }
 
   const onStorage = (event: StorageEvent) => {
     if (applyingRemote) return;
@@ -890,19 +944,27 @@ export function startAutoCloudSync(): () => void {
       scheduleLocalPush(1_000);
     }
   };
+  const onDomainChange = () => {
+    if (applyingRemote) return;
+    scheduleLocalPush(LOCAL_PUSH_DEBOUNCE_MS);
+  };
   const onOnline = () => scheduleLocalPush(400);
+  const flushIfDirty = () => {
+    if (
+      activeUid &&
+      !applyingRemote &&
+      navigator.onLine !== false &&
+      readCloudSyncMeta().enabled
+    ) {
+      const nextHash = sanitizeSettingsForCloud(
+        collectPortableBackupSettings(localStorage),
+      ).settingsHash;
+      if (nextHash !== lastKnownLocalHash) void syncCloudNow();
+    }
+  };
   const onVisibilityChange = () => {
     if (document.visibilityState === "hidden") {
-      if (
-        activeUid &&
-        navigator.onLine !== false &&
-        readCloudSyncMeta().enabled
-      ) {
-        const nextHash = sanitizeSettingsForCloud(
-          collectPortableBackupSettings(localStorage),
-        ).settingsHash;
-        if (nextHash !== lastKnownLocalHash) void syncCloudNow();
-      }
+      flushIfDirty();
     } else if (document.visibilityState === "visible") {
       scheduleLocalPush(800);
     }
@@ -926,8 +988,18 @@ export function startAutoCloudSync(): () => void {
     }
   }, LOCAL_POLL_INTERVAL_MS);
 
+  const domainEvents = [
+    "gys-activity-change",
+    "gys-favorites-change",
+    "gys-reminder-change",
+    "gys-literature-progress-change",
+  ];
   window.addEventListener("storage", onStorage);
   window.addEventListener("online", onOnline);
+  window.addEventListener("pagehide", flushIfDirty);
+  for (const eventName of domainEvents) {
+    window.addEventListener(eventName, onDomainChange);
+  }
   document.addEventListener("visibilitychange", onVisibilityChange);
 
   return () => {
@@ -937,8 +1009,13 @@ export function startAutoCloudSync(): () => void {
     detachDocListener();
     unsubAuth?.();
     unsubAuth = undefined;
+    authListenerAttached = false;
     window.removeEventListener("storage", onStorage);
     window.removeEventListener("online", onOnline);
+    window.removeEventListener("pagehide", flushIfDirty);
+    for (const eventName of domainEvents) {
+      window.removeEventListener(eventName, onDomainChange);
+    }
     document.removeEventListener("visibilitychange", onVisibilityChange);
   };
 }

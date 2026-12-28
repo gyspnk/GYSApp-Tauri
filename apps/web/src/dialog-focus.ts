@@ -158,9 +158,10 @@ export function useDialogFocus({
       // StrictMode replays effects while the dialog is still mounted.
       if (dialogRef.current || !wasOpenRef.current) return;
       wasOpenRef.current = false;
-      window.requestAnimationFrame(() =>
-        restoreDialogFocus(openerRef, fallbackSelectorRef.current),
-      );
+      window.requestAnimationFrame(() => {
+        restoreDialogFocus(openerRef, fallbackSelectorRef.current);
+        openerRef.current = null;
+      });
     };
   }, [dialogRef, initialFocusSelector, open, openerRef]);
 }

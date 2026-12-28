@@ -64,12 +64,97 @@ function offlineBuildAssetsPlugin(): Plugin {
         .digest("hex")
         .slice(0, 16);
       manifest.buildId = buildId;
+      if (isTauriBuild) {
+        // Strip ~20 MB of incompressible/duplicate assets from native Tauri
+        // builds so the Android APK stays lean (~14-15 MB instead of ~34 MB):
+        // 1) 10 static Faith PDFs (18.5 MB) are loaded on-demand & cached by faith.tsx.
+        // 2) tb-reader.json.gz (1.7 MB) is only needed by the web Service Worker.
+        const faithDir = resolve(directory, "assets/faith");
+        try {
+          const entries = await readdir(faithDir);
+          await Promise.all(
+            entries
+              .filter((name) => name.endsWith(".pdf"))
+              .map((name) => rm(resolve(faithDir, name), { force: true })),
+          );
+        } catch {
+          // faith dir absent
+        }
+        await rm(resolve(directory, "offline/bible/tb-reader.json.gz"), {
+          force: true,
+        });
+        const offlineDir = resolve(directory, "offline");
+        const updatedDigests = new Map<
+          string,
+          { bytes: number; sha256: string }
+        >();
+        try {
+          const offlineEntries = await readdir(offlineDir);
+          await Promise.all(
+            offlineEntries
+              .filter(
+                (name) =>
+                  name.endsWith(".json") &&
+                  name !== "pack-manifest.json" &&
+                  name !== "asset-manifest.json",
+              )
+              .map(async (name) => {
+                const filePath = resolve(offlineDir, name);
+                const parsed = JSON.parse(await readFile(filePath, "utf8"));
+                const minified = Buffer.from(JSON.stringify(parsed), "utf8");
+                await writeFile(filePath, minified);
+                updatedDigests.set(`offline/${name}`, {
+                  bytes: minified.byteLength,
+                  sha256: createHash("sha256").update(minified).digest("hex"),
+                });
+              }),
+          );
+          if (updatedDigests.size > 0) {
+            const distPackPath = resolve(offlineDir, "pack-manifest.json");
+            const distPack = JSON.parse(await readFile(distPackPath, "utf8"));
+            if (Array.isArray(distPack.items)) {
+              for (const item of distPack.items) {
+                const digest = updatedDigests.get(item.path);
+                if (digest) {
+                  item.bytes = digest.bytes;
+                  item.sha256 = digest.sha256;
+                }
+              }
+            }
+            await writeFile(distPackPath, JSON.stringify(distPack));
+
+            const distAssetPath = resolve(offlineDir, "asset-manifest.json");
+            const distAsset = JSON.parse(await readFile(distAssetPath, "utf8"));
+            if (Array.isArray(distAsset.items)) {
+              for (const item of distAsset.items) {
+                const digest = updatedDigests.get(item.path);
+                if (digest) {
+                  const prevSha = item.sha256;
+                  item.bytes = digest.bytes;
+                  item.sha256 = digest.sha256;
+                  if (item.version === prevSha) {
+                    item.version = digest.sha256;
+                  }
+                }
+              }
+            }
+            await writeFile(distAssetPath, JSON.stringify(distAsset));
+          }
+        } catch {
+          // offline dir absent
+        }
+      }
       const packBytes = await readFile(
-        resolve("public/offline/pack-manifest.json"),
+        isTauriBuild
+          ? resolve(directory, "offline/pack-manifest.json")
+          : resolve("public/offline/pack-manifest.json"),
       );
       const pack = JSON.parse(packBytes.toString("utf8"));
       const corePaths = corePathsFromSw(
         await readFile(resolve("public/sw.js"), "utf8"),
+      ).filter(
+        (assetPath: string) =>
+          !isTauriBuild || assetPath !== "offline/bible/tb-reader.json.gz",
       );
       manifest.coreIntegrity = await coreIntegrityFrom({
         packItems: pack.items
@@ -110,44 +195,6 @@ function offlineBuildAssetsPlugin(): Plugin {
           `const CACHE = "gysapp-shell-v25-${buildId}";`,
         ),
       );
-      if (isTauriBuild) {
-        // Strip ~20 MB of incompressible/duplicate assets from native Tauri
-        // builds so the Android APK stays lean (~14-15 MB instead of ~34 MB):
-        // 1) 10 static Faith PDFs (18.5 MB) are loaded on-demand & cached by faith.tsx.
-        // 2) tb-reader.json.gz (1.7 MB) is only needed by the web Service Worker.
-        const faithDir = resolve(directory, "assets/faith");
-        try {
-          const entries = await readdir(faithDir);
-          await Promise.all(
-            entries
-              .filter((name) => name.endsWith(".pdf"))
-              .map((name) => rm(resolve(faithDir, name), { force: true })),
-          );
-        } catch {
-          // faith dir absent
-        }
-        await rm(resolve(directory, "offline/bible/tb-reader.json.gz"), {
-          force: true,
-        });
-        const offlineDir = resolve(directory, "offline");
-        try {
-          const offlineEntries = await readdir(offlineDir);
-          await Promise.all(
-            offlineEntries
-              .filter(
-                (name) =>
-                  name.endsWith(".json") && name !== "pack-manifest.json",
-              )
-              .map(async (name) => {
-                const filePath = resolve(offlineDir, name);
-                const parsed = JSON.parse(await readFile(filePath, "utf8"));
-                await writeFile(filePath, JSON.stringify(parsed));
-              }),
-          );
-        } catch {
-          // offline dir absent
-        }
-      }
     },
   };
 }

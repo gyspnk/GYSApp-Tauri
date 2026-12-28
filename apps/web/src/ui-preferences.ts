@@ -146,3 +146,12 @@ export function subscribeUiPreferences(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
+
+if (typeof window !== "undefined") {
+  window.addEventListener("gys-cloud-sync-applied", () => {
+    const next = readUiPreferences(browserStorage());
+    currentPreferences = next;
+    applyUiPreferences(next, browserRoot());
+    for (const listener of listeners) listener();
+  });
+}

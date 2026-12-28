@@ -18,9 +18,9 @@ test("production shell has no uncaught runtime error when PWA registration is re
   });
 
   await page.goto("/GYSApp-Tauri/", { waitUntil: "domcontentloaded" });
-  await expect(
-    page.getByRole("heading", { name: "Bacaan & nyanyian" }),
-  ).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("heading", { name: "Beranda" })).toBeVisible({
+    timeout: 15_000,
+  });
   await page.waitForTimeout(500);
 
   expect(pageErrors).toEqual([]);

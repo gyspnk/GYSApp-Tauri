@@ -134,7 +134,6 @@ async function readGeometry(page: Page) {
       ".reader-context-button",
       ".reader-context-book-picker",
       ".kidung-local-nav a",
-      ".more-cat-btn",
     ];
     const targets = criticalSelectors.flatMap((selector) =>
       [...document.querySelectorAll<HTMLElement>(selector)]

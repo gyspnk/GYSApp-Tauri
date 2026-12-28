@@ -270,13 +270,18 @@ export function Select<T extends string | number>({
               id={`${id}-option-${optionIndex}`}
               key={String(option.value)}
               ref={(node) => {
+                optionRefs.current.length = options.length;
                 optionRefs.current[optionIndex] = node;
               }}
               type="button"
               role="option"
               aria-selected={option.value === value}
               tabIndex={-1}
-              onPointerMove={() => setActiveIndex(optionIndex)}
+              onPointerMove={() =>
+                setActiveIndex((prev) =>
+                  prev === optionIndex ? prev : optionIndex,
+                )
+              }
               onClick={() => choose(option)}
             >
               <span className="control-select-option-content">

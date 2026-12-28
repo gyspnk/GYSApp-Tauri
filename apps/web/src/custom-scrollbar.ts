@@ -182,14 +182,35 @@ export function installCustomScrollbar(): () => void {
   let edgeFrame = 0;
   let edgeTarget: Element | null = null;
   let edgeX = 0;
+  let lastCheckedTarget: Element | null = null;
+  let lastCheckedCandidate: HTMLElement | Document | null = null;
+  let lastCheckedRectRight = 0;
+  let lastCheckedScrollable = false;
   const checkEdge = () => {
     edgeFrame = 0;
     const target = edgeTarget;
     edgeTarget = null;
     if (dragging || !target?.isConnected) return;
+    if (
+      target === lastCheckedTarget &&
+      lastCheckedCandidate &&
+      (lastCheckedCandidate === document ||
+        (lastCheckedCandidate instanceof HTMLElement &&
+          lastCheckedCandidate.isConnected))
+    ) {
+      const near =
+        lastCheckedScrollable &&
+        lastCheckedRectRight - edgeX <= EDGE_PROXIMITY_PX &&
+        edgeX <= lastCheckedRectRight + 4;
+      if (!near) return;
+    }
     const candidate = findScrollableAncestor(target);
     const { scrollHeight, clientHeight, rect } = getScrollMetrics(candidate);
-    if (scrollHeight <= clientHeight + 2) return;
+    lastCheckedTarget = target;
+    lastCheckedCandidate = candidate;
+    lastCheckedRectRight = rect.right;
+    lastCheckedScrollable = scrollHeight > clientHeight + 2;
+    if (!lastCheckedScrollable) return;
     if (rect.right - edgeX <= EDGE_PROXIMITY_PX && edgeX <= rect.right + 4) {
       activeTarget = candidate;
       sync(true);
@@ -198,7 +219,9 @@ export function installCustomScrollbar(): () => void {
 
   const onPointerMoveDoc = (event: PointerEvent) => {
     if (dragging || event.pointerType === "touch") return;
-    edgeTarget = event.target instanceof Element ? event.target : null;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target === edgeTarget && Math.abs(event.clientX - edgeX) < 4) return;
+    edgeTarget = target;
     edgeX = event.clientX;
     if (!edgeFrame) edgeFrame = window.requestAnimationFrame(checkEdge);
   };

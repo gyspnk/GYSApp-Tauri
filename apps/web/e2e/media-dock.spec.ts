@@ -333,9 +333,7 @@ test("speech session keeps its source and state across reader routes", async ({
     window.history.pushState({}, "", "/GYSApp-Tauri/");
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
-  await expect(
-    page.getByRole("heading", { name: /Bacaan & nyanyian/i }),
-  ).toBeVisible({
+  await expect(page.getByRole("heading", { name: /Beranda/i })).toBeVisible({
     timeout: 15_000,
   });
   await expect(media).toHaveCount(1);

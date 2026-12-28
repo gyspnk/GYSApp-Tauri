@@ -106,6 +106,8 @@ export function restorePortableBackupSettings(
     throw new Error("settings missing");
   let restored = 0;
   let progressRestored = false;
+  let activityRestored = false;
+  let favoritesRestored = false;
   for (const [key, value] of Object.entries(settings)) {
     if (!isPortableBackupSetting(key) || typeof value !== "string") continue;
     storage.setItem(key, value);
@@ -114,10 +116,19 @@ export function restorePortableBackupSettings(
       key === "gys-literature-progress-v1"
     )
       progressRestored = true;
+    if (key === "gys-activity-v1") activityRestored = true;
+    if (key === "gys-favorites-v1") favoritesRestored = true;
     restored += 1;
   }
   if (typeof window !== "undefined" && storage === window.localStorage) {
-    if (progressRestored) clearPendingLiteratureProgress();
+    if (progressRestored) {
+      clearPendingLiteratureProgress();
+      window.dispatchEvent(new Event("gys-literature-progress-change"));
+    }
+    if (activityRestored)
+      window.dispatchEvent(new Event("gys-activity-change"));
+    if (favoritesRestored)
+      window.dispatchEvent(new Event("gys-favorites-change"));
     window.dispatchEvent(new Event("gys-reminder-change"));
   }
   return restored;

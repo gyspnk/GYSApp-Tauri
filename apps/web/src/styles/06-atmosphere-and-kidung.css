@@ -648,91 +648,6 @@
   letter-spacing: -0.02em;
   line-height: 1.15;
 }
-.home-portals {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-@media (max-width: 680px) {
-  .home-portals {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
-  }
-}
-.home-portal {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: color-mix(in srgb, var(--surface) 86%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(1.25);
-  backdrop-filter: blur(14px) saturate(1.25);
-  box-shadow: var(--shadow-xs);
-  text-decoration: none;
-  color: var(--ink);
-  transition:
-    transform 200ms var(--ease-spring),
-    border-color 180ms var(--ease-out),
-    box-shadow 180ms var(--ease-out),
-    background-color 180ms var(--ease-out);
-}
-.home-portal:hover {
-  border-color: color-mix(in srgb, var(--blue) 36%, var(--line));
-  background: color-mix(in srgb, var(--blue-soft) 36%, var(--surface));
-  box-shadow: var(--shadow-sm);
-  transform: translateY(-2px);
-}
-.home-portal-badge {
-  display: inline-grid;
-  place-items: center;
-  width: 46px;
-  height: 46px;
-  border-radius: var(--radius-control);
-  background: var(--blue-soft);
-  color: var(--blue);
-  flex-shrink: 0;
-  transition:
-    background-color 180ms var(--ease-out),
-    color 180ms var(--ease-out),
-    transform 220ms var(--ease-spring);
-}
-.home-portal:hover .home-portal-badge {
-  background: var(--blue);
-  color: var(--on-accent);
-  transform: scale(1.06);
-}
-.home-portal .portal-copy {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-.home-portal .portal-copy strong {
-  font-size: var(--type-title-sm);
-  color: var(--navy);
-}
-.home-portal .portal-copy small {
-  font-size: var(--type-meta);
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.home-portal-arrow {
-  display: inline-grid;
-  place-items: center;
-  color: var(--muted);
-  transition:
-    transform 180ms var(--ease-spring),
-    color 180ms var(--ease-out);
-}
-.home-portal:hover .home-portal-arrow {
-  color: var(--blue);
-  transform: translateX(3px);
-}
-
 /* ── Proper Editorial Viewer for Suara Sejati & Sauh Bagi Jiwa ── */
 .reader-utility-bar {
   display: flex;
@@ -909,8 +824,8 @@
 
 /* Editorial Single-Column Reading Card (No Detached Floating Thumbnail) */
 .editorial-reader-card {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   width: min(100%, 780px);
   margin-inline: auto;

@@ -42,7 +42,7 @@ for (const width of [390, 1440]) {
 // pills, the tempo unit and the capo readout all sat at 10-11 px while the
 // floor said 12. The walk skips screen-reader-only text, which is never painted.
 const SURFACES = [
-  { path: "/", ready: ".home-portals" },
+  { path: "/", ready: ".home-grid" },
   { path: "/kidung", ready: ".pujian-list > li" },
   { path: "/kidung/hymn-001", ready: ".hymn-text-title h1" },
   { path: "/bible?book=kejadian&chapter=1", ready: ".verse-content" },

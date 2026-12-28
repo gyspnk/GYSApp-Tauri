@@ -1075,7 +1075,14 @@ export function MediaSurface({ locale }: { locale: Locale }) {
         {speechActive ? (
           <div
             className="speech-progress-track"
+            role="progressbar"
             aria-label={translate(locale, "media.speechProgress")}
+            aria-valuemin={0}
+            aria-valuemax={Math.max(1, speechSnapshot.total)}
+            aria-valuenow={Math.min(
+              Math.max(1, speechSnapshot.total),
+              Math.max(0, speechSnapshot.currentIndex + 1),
+            )}
           >
             <div
               className="speech-progress-fill"

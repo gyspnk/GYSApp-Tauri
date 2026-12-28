@@ -86,13 +86,17 @@ export async function collectEdgeAudio(
   // Counted so a refusal can say what the upstream actually sent.
   const seen = { text: 0, binary: 0, first: "" };
   return await new Promise<ArrayBuffer>((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error("Edge speech timed out")),
-      options.timeoutMs ?? EDGE_RELAY_TIMEOUT_MS,
-    );
+    let settled = false;
+    let pendingWork = Promise.resolve();
     const settle = (error?: Error) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
-      socket.close();
+      try {
+        socket.close();
+      } catch {
+        // Ignore close errors during teardown.
+      }
       if (error) {
         reject(error);
         return;
@@ -113,38 +117,54 @@ export async function collectEdgeAudio(
       }
       resolve(audio.buffer as ArrayBuffer);
     };
+    const timer = setTimeout(
+      () => settle(new Error("Edge speech timed out")),
+      options.timeoutMs ?? EDGE_RELAY_TIMEOUT_MS,
+    );
     socket.onClose((reason) =>
       settle(new Error(reason || "Edge speech closed")),
     );
-    socket.onMessage(async (data) => {
-      if (typeof data === "string") {
-        seen.text += 1;
-        if (!seen.first) seen.first = data.replace(/\r\n/g, " ");
-        if (data.includes("Path:turn.end")) settle();
-        return;
-      }
-      seen.binary += 1;
-      // The runtime hands binary frames over as Blob or ArrayBuffer depending
-      // on the platform build; normalise before reading the 2-byte header.
-      const bytes =
-        data instanceof ArrayBuffer
-          ? new Uint8Array(data)
-          : data instanceof Blob
-            ? new Uint8Array(await data.arrayBuffer())
-            : ArrayBuffer.isView(data as ArrayBufferView)
-              ? new Uint8Array(
-                  (data as ArrayBufferView).buffer,
-                  (data as ArrayBufferView).byteOffset,
-                  (data as ArrayBufferView).byteLength,
-                )
-              : undefined;
-      if (!bytes?.length) return;
-      const chunk = edgeAudioChunk(bytes);
-      if (!chunk?.length) return;
-      chunks.push(chunk);
-      total += chunk.byteLength;
-      if (total > EDGE_RELAY_MAX_BYTES)
-        settle(new Error("Edge speech is too large"));
+    socket.onMessage((data) => {
+      if (settled) return;
+      pendingWork = pendingWork
+        .then(async () => {
+          if (settled) return;
+          if (typeof data === "string") {
+            seen.text += 1;
+            if (!seen.first) seen.first = data.replace(/\r\n/g, " ");
+            if (data.includes("Path:turn.end")) settle();
+            return;
+          }
+          seen.binary += 1;
+          // The runtime hands binary frames over as Blob or ArrayBuffer depending
+          // on the platform build; normalise before reading the 2-byte header.
+          const bytes =
+            data instanceof ArrayBuffer
+              ? new Uint8Array(data)
+              : data instanceof Blob
+                ? new Uint8Array(await data.arrayBuffer())
+                : ArrayBuffer.isView(data as ArrayBufferView)
+                  ? new Uint8Array(
+                      (data as ArrayBufferView).buffer,
+                      (data as ArrayBufferView).byteOffset,
+                      (data as ArrayBufferView).byteLength,
+                    )
+                  : undefined;
+          if (settled || !bytes?.length) return;
+          const chunk = edgeAudioChunk(bytes);
+          if (!chunk?.length) return;
+          chunks.push(chunk);
+          total += chunk.byteLength;
+          if (total > EDGE_RELAY_MAX_BYTES)
+            settle(new Error("Edge speech is too large"));
+        })
+        .catch((error: unknown) => {
+          settle(
+            error instanceof Error
+              ? error
+              : new Error("Edge speech decode failed"),
+          );
+        });
     });
     socket.send(
       [
@@ -213,6 +233,9 @@ export async function connectEdgeSocket(
     for (const listener of listeners)
       listener(event.data as string | ArrayBuffer);
   });
+  socket.addEventListener("error", () => {
+    for (const listener of closes) listener("Edge speech socket error");
+  });
   socket.addEventListener("close", (event) => {
     for (const listener of closes)
       listener(
@@ -234,10 +257,16 @@ export async function synthesizeEdgeSpeech(
   deps: {
     nowMs?: number;
     fetchImpl?: typeof fetch;
-    connect?: (options: { nowMs?: number }) => Promise<EdgeSocket>;
+    connect?: (options: {
+      nowMs?: number;
+      fetchImpl?: typeof fetch;
+    }) => Promise<EdgeSocket>;
   } = {},
 ): Promise<ArrayBuffer> {
   const nowMs = deps.nowMs ?? Date.now();
-  const socket = await (deps.connect ?? connectEdgeSocket)({ nowMs });
+  const socket = await (deps.connect ?? connectEdgeSocket)({
+    nowMs,
+    ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+  });
   return collectEdgeAudio(socket, request, { nowMs });
 }

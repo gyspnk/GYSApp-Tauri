@@ -55,6 +55,7 @@ function edgeDiagnostic(
 
 export class TauriEdgeSocketAdapter implements EdgeSocket {
   private readonly listeners = new Set<(message: EdgeSocketMessage) => void>();
+  private unlisten: (() => void) | undefined;
   private readonly socket: Pick<
     TauriWebSocket,
     "addListener" | "send" | "disconnect"
@@ -70,12 +71,18 @@ export class TauriEdgeSocketAdapter implements EdgeSocket {
     listener: (message: EdgeSocketMessage) => void,
   ): () => void {
     this.listeners.add(listener);
-    const unlisten = this.socket.addListener((message) =>
-      this.onMessage(message),
-    );
+    if (!this.unlisten) {
+      this.unlisten = this.socket.addListener((message) =>
+        this.onMessage(message),
+      );
+    }
     return () => {
       this.listeners.delete(listener);
-      unlisten();
+      if (this.listeners.size === 0 && this.unlisten) {
+        const detach = this.unlisten;
+        this.unlisten = undefined;
+        detach();
+      }
     };
   }
 

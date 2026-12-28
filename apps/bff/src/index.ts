@@ -10,7 +10,6 @@ import {
   ChordManifestV1Schema,
   ErrorResponseSchema,
   OnlineContentSchema,
-  AccountProfileSchema,
   type ChordManifestV1,
   type ErrorCode,
   type OnlineContent,
@@ -87,6 +86,12 @@ const IMMUTABLE_FETCH_CACHE = {
     cacheTtlByStatus: { "200-299": 31536000, "400-599": 0 },
   },
 };
+const MUTABLE_MANIFEST_FETCH_CACHE = {
+  cf: {
+    cacheEverything: true,
+    cacheTtlByStatus: { "200-299": 300, "400-599": 0 },
+  },
+};
 const EgysGoogleLoginSchema = z.object({
   credential: z.string().trim().min(1).max(16_384),
 });
@@ -109,6 +114,7 @@ function trustedDistributedPackageUrl(value: string): boolean {
 function limitStream(
   body: ReadableStream<Uint8Array>,
   maxBytes: number,
+  expectedBytes?: number,
 ): ReadableStream<Uint8Array> {
   let received = 0;
   return body.pipeThrough(
@@ -122,6 +128,13 @@ function limitStream(
           return;
         }
         controller.enqueue(chunk);
+      },
+      flush(controller) {
+        if (expectedBytes !== undefined && received !== expectedBytes) {
+          controller.error(
+            new Error("Upstream stream truncated before expected size"),
+          );
+        }
       },
     }),
   );
@@ -527,10 +540,17 @@ export function createApp(
     const key = `${pdfRange ? "pdf" : "api"}:${client}`;
     const maxRequests = rateLimit.max * (pdfRange ? 4 : 1);
     const now = Date.now();
-    if (now - lastBucketSweep > rateLimit.windowMs) {
+    if (now - lastBucketSweep > rateLimit.windowMs || buckets.size > 2_000) {
       for (const [bucketKey, value] of buckets) {
         if (now - value.startedAt >= rateLimit.windowMs)
           buckets.delete(bucketKey);
+      }
+      if (buckets.size > 2_000) {
+        let excess = buckets.size - 2_000;
+        for (const bucketKey of buckets.keys()) {
+          buckets.delete(bucketKey);
+          if ((excess -= 1) <= 0) break;
+        }
       }
       lastBucketSweep = now;
     }
@@ -625,14 +645,15 @@ export function createApp(
       c.header("content-type", "application/octet-stream");
       c.header("content-length", String(item.sizeBytes));
       c.header("cache-control", "private, no-store");
-      c.header(
-        "content-disposition",
-        `attachment; filename="${item.fileName}"`,
+      const safeFileName = item.fileName.replace(/["\r\n\\]/g, "_");
+      c.header("content-disposition", `attachment; filename="${safeFileName}"`);
+      return new Response(
+        limitStream(upstream.body, item.sizeBytes, item.sizeBytes),
+        {
+          status: 200,
+          headers: c.res.headers,
+        },
       );
-      return new Response(limitStream(upstream.body, item.sizeBytes), {
-        status: 200,
-        headers: c.res.headers,
-      });
     } catch {
       return errorResponse(
         c,
@@ -669,10 +690,13 @@ export function createApp(
       c.header("content-type", "application/json; charset=utf-8");
       c.header("content-length", String(index.sizeBytes));
       c.header("cache-control", "public, max-age=31536000, immutable");
-      return new Response(upstream.body, {
-        status: 200,
-        headers: c.res.headers,
-      });
+      return new Response(
+        limitStream(upstream.body, index.sizeBytes, index.sizeBytes),
+        {
+          status: 200,
+          headers: c.res.headers,
+        },
+      );
     } catch {
       return errorResponse(
         c,
@@ -896,11 +920,11 @@ export function createApp(
         );
         c.header("access-control-allow-origin", "*");
         c.header("cross-origin-resource-policy", "cross-origin");
+        c.header("x-gys-cache", "miss");
         const response = new Response(upstream.body, {
           status: 200,
           headers: c.res.headers,
         });
-        c.header("x-gys-cache", "miss");
         if (edge) {
           const stored = edge
             .put(cacheKey, response.clone())
@@ -992,7 +1016,7 @@ export function createApp(
     try {
       const upstream = await fetch(
         "https://raw.githubusercontent.com/ThenGB/GYSApp-Data/main/latest/hymnals-manifest.json",
-        { ...IMMUTABLE_FETCH_CACHE, signal: c.req.raw.signal },
+        { ...MUTABLE_MANIFEST_FETCH_CACHE, signal: c.req.raw.signal },
       );
       if (!upstream.ok)
         return errorResponse(
@@ -1020,7 +1044,7 @@ export function createApp(
     try {
       const upstream = await fetch(
         "https://raw.githubusercontent.com/gyspnk/gyschordweb/main/docs/assets-chord-manifest.json",
-        { ...IMMUTABLE_FETCH_CACHE, signal: c.req.raw.signal },
+        { ...MUTABLE_MANIFEST_FETCH_CACHE, signal: c.req.raw.signal },
       );
       if (!upstream.ok)
         return errorResponse(
@@ -1464,10 +1488,23 @@ export function createApp(
         );
       c.header("content-type", contentType);
       if (contentLength > 0) c.header("content-length", String(contentLength));
-      return new Response(upstream.body, {
-        status: 200,
-        headers: c.res.headers,
-      });
+      if (!upstream.body)
+        return errorResponse(
+          c,
+          "UPSTREAM_UNAVAILABLE",
+          "Edge speech is unavailable",
+        );
+      return new Response(
+        limitStream(
+          upstream.body,
+          10 * 1024 * 1024,
+          contentLength > 0 ? contentLength : undefined,
+        ),
+        {
+          status: 200,
+          headers: c.res.headers,
+        },
+      );
     } catch {
       return errorResponse(
         c,
@@ -1547,6 +1584,10 @@ export function createApp(
     // keeps a slow provider diagnosable instead of opaque.
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15_000);
+    const onClientAbort = () => controller.abort();
+    if (c.req.raw.signal.aborted) controller.abort();
+    else
+      c.req.raw.signal.addEventListener("abort", onClientAbort, { once: true });
     let response: Response;
     try {
       response = await fetch(`${base}${path}`, {
@@ -1566,11 +1607,12 @@ export function createApp(
         redirect: "manual",
       });
     } catch (error) {
-      if (controller.signal.aborted)
+      if (controller.signal.aborted && !c.req.raw.signal.aborted)
         throw new ProviderRejection(504, "timeout 15 detik");
       throw error;
     } finally {
       clearTimeout(timer);
+      c.req.raw.signal.removeEventListener("abort", onClientAbort);
     }
     const payload = (await response.json().catch(() => ({}))) as Record<
       string,
@@ -1876,8 +1918,16 @@ export function createApp(
       return errorResponse(c, "UNAUTHORIZED", "No active session");
     if (!egysBase(c)) return c.json({ profile: null });
     const legacy = await proxyEgysJson(c, "users/profile");
-    if (!legacy.ok)
+    if (!legacy.ok) {
+      if (legacy.status >= 500) {
+        return errorResponse(
+          c,
+          "UPSTREAM_UNAVAILABLE",
+          "e-GYS profile service is temporarily unavailable",
+        );
+      }
       return errorResponse(c, "UNAUTHORIZED", "No active session");
+    }
     const profile = normalizeEgysV1Profile(
       await legacy.json().catch(() => undefined),
     );

@@ -39,16 +39,6 @@ const HymnPlaylistPage = preloadable(() =>
   })),
 );
 export const preloadKidungCatalog = HymnCatalog.preload;
-export function warmKidungMedia(): Promise<unknown> {
-  return Promise.allSettled([
-    HymnDetail.preload(),
-    loadCoreHymns(),
-    loadPinnedMusicLock().then((lock) => {
-      cachedMusicLock = lock;
-    }),
-    import("./midi-player.js").then((m) => m.midiPlayer.hasPreloaded("", 0, 0)),
-  ]);
-}
 export function preloadKidungView(path: string): Promise<unknown> {
   if (path.split(/[?#]/)[0]?.startsWith("/kidung/"))
     return Promise.all([HymnDetail.preload(), loadCoreHymns()]);

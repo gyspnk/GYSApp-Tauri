@@ -208,9 +208,7 @@ test("the first paint has a branded dark loading state before the application bu
   ).not.toBe("rgb(255, 255, 255)");
   release();
   await navigation;
-  await expect(
-    page.getByRole("heading", { name: "Bacaan & nyanyian" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Beranda" })).toBeVisible();
   await expect(page.locator(".shell-startup")).toHaveCount(0);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 });

@@ -7,7 +7,7 @@ import { expect, test } from "@playwright/test";
 const EDGES = [599, 600, 719, 720, 899, 900, 1199, 1200];
 
 const ROUTES = [
-  { path: "/", ready: ".home-portals" },
+  { path: "/", ready: ".home-grid" },
   { path: "/kidung", ready: ".pujian-list .pujian-item" },
   { path: "/kidung/hymn-001", ready: ".hymn-text-title h1" },
   { path: "/bible?book=kejadian&chapter=1", ready: ".verse-content" },

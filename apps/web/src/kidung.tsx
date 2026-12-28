@@ -53,6 +53,14 @@ const readMidiReaderState = createSnapshotSelector(
   midiPlayer.snapshot,
   ({ position: _position, ...reader }) => reader,
 );
+const sharedMidiLoader = new MidiLoader();
+let sharedMeasureCanvas: HTMLCanvasElement | undefined;
+function getMeasureCanvas(): HTMLCanvasElement {
+  if (!sharedMeasureCanvas) {
+    sharedMeasureCanvas = document.createElement("canvas");
+  }
+  return sharedMeasureCanvas;
+}
 import { MidiMusicControls, MidiTempoStepper } from "./midi-music-controls.js";
 import { speechPlayer } from "./speech-player.js";
 import { Select } from "./select.js";
@@ -194,7 +202,11 @@ export function HymnDetail({
   const updateViewScope = (scope: "all" | "verse") => {
     setViewScope(scope);
     if (typeof window !== "undefined") {
-      localStorage.setItem("gys-hymn-view-scope", scope);
+      try {
+        localStorage.setItem("gys-hymn-view-scope", scope);
+      } catch {
+        // Storage may be unavailable or full.
+      }
     }
   };
   const [autoScrollActive, setAutoScrollActive] = useState(false);
@@ -410,7 +422,17 @@ export function HymnDetail({
   const midiLoadGeneration = useRef(0);
   const isMidiSwitchingRef = useRef(false);
   const chordRepository = useMemo(createBrowserChordRepository, []);
-  const midiLoader = useMemo(() => new MidiLoader(), []);
+  const midiLoader = sharedMidiLoader;
+  useEffect(() => {
+    return () => {
+      if (holdState.current.timeout !== undefined)
+        window.clearTimeout(holdState.current.timeout);
+      if (holdState.current.interval !== undefined)
+        window.clearInterval(holdState.current.interval);
+      if (titleTapTimer.current !== undefined)
+        window.clearTimeout(titleTapTimer.current);
+    };
+  }, []);
   const lyricsRef = useRef<HTMLElement>(null);
   const gestureFont = useGestureFont(lyricsRef);
   const allLyricsRef = useRef<HTMLDivElement>(null);
@@ -829,7 +851,7 @@ export function HymnDetail({
     [chordDocument, chordLayout, safeVerseIndex, lyricText, verses],
   );
   const allVersesChordLines = useMemo(() => {
-    if (!chordDocument) return [];
+    if (!chordDocument || !chordsVisible) return [];
     return verses.map((verseText, vIdx) => {
       const lines = verseText.split("\n");
       return matchChordLinesToLyrics(
@@ -840,7 +862,7 @@ export function HymnDetail({
         verses,
       );
     });
-  }, [chordDocument, chordLayout, verses]);
+  }, [chordDocument, chordLayout, chordsVisible, verses]);
 
   useEffect(() => {
     if (!autoScrollActive) {
@@ -937,7 +959,7 @@ export function HymnDetail({
       const preferred = hasHymnTypography(songId)
         ? typography.fontSize
         : adaptive;
-      const canvas = document.createElement("canvas");
+      const canvas = getMeasureCanvas();
       const context = canvas.getContext("2d");
       let lineFit = preferred;
       if (context && !hasHymnTypography(songId)) {

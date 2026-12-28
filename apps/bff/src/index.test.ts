@@ -2173,4 +2173,138 @@ describe("BFF public boundary", () => {
       Promise.all(requests).then((items) => items.map((item) => item.status)),
     ).resolves.toEqual([404, 404, 404]);
   });
+
+  it("caches mutable GitHub manifests for 5 minutes instead of 1 year", async () => {
+    const originalFetch = globalThis.fetch;
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    );
+    globalThis.fetch = fetchMock;
+    try {
+      const app = createApp({
+        allowedOrigins: ["https://good.example"],
+        chordManifest: manifest,
+        content: [],
+      });
+      await app.request("/api/v1/content/fork-manifest", {
+        headers: { Origin: "https://good.example" },
+      });
+      await app.request("/api/v1/content/chord-manifest", {
+        headers: { Origin: "https://good.example" },
+      });
+      for (const [, init] of fetchMock.mock.calls) {
+        const cf = (
+          init as { cf?: { cacheTtlByStatus?: Record<string, number> } }
+        )?.cf;
+        expect(cf?.cacheTtlByStatus?.["200-299"]).toBe(300);
+        expect(cf?.cacheTtlByStatus?.["400-599"]).toBe(0);
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("includes x-gys-cache: miss on uncached image proxy responses", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), {
+        status: 200,
+        headers: { "content-type": "image/png" },
+      }),
+    );
+    try {
+      const app = createApp({
+        allowedOrigins: ["https://good.example"],
+        chordManifest: manifest,
+        content: [],
+      });
+      const response = await app.request(
+        "/api/v1/content/image?url=https%3A%2F%2Ftjc.org%2Fid%2Ftest.png",
+        { headers: { Origin: "https://good.example" } },
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-gys-cache")).toBe("miss");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("returns UPSTREAM_UNAVAILABLE when account profile upstream fails with 5xx", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response("down", { status: 502 }));
+    try {
+      const app = createApp({
+        allowedOrigins: ["https://good.example"],
+        chordManifest: manifest,
+        content: [],
+      });
+      const response = await app.request(
+        "/api/v1/account/profile",
+        {
+          headers: {
+            Origin: "https://good.example",
+            Authorization: "Bearer valid-looking-token",
+          },
+        },
+        { EGYS_API_BASE_URL: "https://e.gys.or.id" },
+      );
+      expect(response.status).toBe(503);
+      const body = (await response.json()) as { error: { code: string } };
+      expect(body.error.code).toBe("UPSTREAM_UNAVAILABLE");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("sanitizes Content-Disposition and rejects truncated distributed asset streams", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          track: "bibles",
+          releaseTag: "bibles-2026.05.21",
+          publishedAt: "2026-05-21T06:43:39.809Z",
+          packages: [
+            {
+              code: "b_kjv",
+              version: "2026.05.21",
+              fileName: 'bad"name\r\n\\file.gyspkg',
+              downloadUrl:
+                "https://github.com/ThenGB/GYSApp-Data/releases/download/bibles-2026.05.21/b_kjv.gyspkg",
+              installFileName: "b_kjv.db",
+              sizeBytes: 10,
+              checksumSha256: "a".repeat(64),
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 }),
+      );
+    try {
+      const app = createApp({
+        allowedOrigins: ["https://good.example"],
+        chordManifest: manifest,
+        content: [],
+      });
+      const response = await app.request("/api/v1/assets/distributed/b_kjv", {
+        headers: { Origin: "https://good.example" },
+      });
+      expect(response.headers.get("content-disposition")).toBe(
+        'attachment; filename="bad_name___file.gyspkg"',
+      );
+      await expect(response.arrayBuffer()).rejects.toThrow(
+        "Upstream stream truncated before expected size",
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

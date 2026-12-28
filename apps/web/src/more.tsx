@@ -816,14 +816,22 @@ export function MorePage({
       search: window.location.search,
       subject: translate(locale, "more.reportSubject"),
     });
-    localStorage.removeItem("gys-report-draft");
+    try {
+      localStorage.removeItem("gys-report-draft");
+    } catch {
+      // Storage may be unavailable.
+    }
     setReport("");
     show(translate(locale, "more.reportMailOpened"));
   };
 
   const saveReminder = async () => {
     if (!reminderTime) {
-      localStorage.removeItem("gys-reminder-time-v1");
+      try {
+        localStorage.removeItem("gys-reminder-time-v1");
+      } catch {
+        // Storage may be unavailable.
+      }
       window.dispatchEvent(new Event(REMINDER_CHANGE_EVENT));
       show(translate(locale, "more.reminderDisabled"));
       return;
@@ -831,7 +839,11 @@ export function MorePage({
     if ("Notification" in window && Notification.permission === "default") {
       await Notification.requestPermission();
     }
-    localStorage.setItem("gys-reminder-time-v1", reminderTime);
+    try {
+      localStorage.setItem("gys-reminder-time-v1", reminderTime);
+    } catch {
+      // Storage may be unavailable.
+    }
     window.dispatchEvent(new Event(REMINDER_CHANGE_EVENT));
     const notificationGranted =
       "Notification" in window && Notification.permission === "granted";
@@ -844,7 +856,11 @@ export function MorePage({
 
   const disableReminder = () => {
     setReminderTime("");
-    localStorage.removeItem("gys-reminder-time-v1");
+    try {
+      localStorage.removeItem("gys-reminder-time-v1");
+    } catch {
+      // Storage may be unavailable.
+    }
     window.dispatchEvent(new Event(REMINDER_CHANGE_EVENT));
     show(translate(locale, "more.reminderDisabled"));
   };
@@ -1749,7 +1765,14 @@ export function MorePage({
                 maxLength={2_000}
                 onChange={(event) => {
                   setReport(event.target.value);
-                  localStorage.setItem("gys-report-draft", event.target.value);
+                  try {
+                    localStorage.setItem(
+                      "gys-report-draft",
+                      event.target.value,
+                    );
+                  } catch {
+                    // Storage may be unavailable.
+                  }
                 }}
                 rows={3}
                 placeholder={translate(locale, "more.reportPlaceholder")}

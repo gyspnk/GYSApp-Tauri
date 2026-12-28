@@ -10,7 +10,7 @@ import { expect, test } from "@playwright/test";
  */
 
 const ROUTES = [
-  { path: "/", ready: ".home-portals" },
+  { path: "/", ready: ".home-grid" },
   { path: "/kidung", ready: ".pujian-list .pujian-item" },
   { path: "/kidung/hymn-001", ready: ".hymn-text-title h1" },
   { path: "/literatur", ready: ".page-intro h1" },

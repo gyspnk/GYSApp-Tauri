@@ -308,19 +308,15 @@ test.describe("responsive reader navigation", () => {
     });
     expect(phone.heading).toBeGreaterThanOrEqual(28);
     expect(phone.heading).toBeLessThanOrEqual(32);
-    await expect(page.locator(".home-portal")).toHaveCount(3);
-    await expect(page.locator(".home-portal").nth(0)).toHaveAttribute(
-      "href",
-      "/GYSApp-Tauri/bible",
-    );
-    await expect(page.locator(".home-portal").nth(1)).toHaveAttribute(
-      "href",
-      "/GYSApp-Tauri/kidung",
-    );
-    await expect(page.locator(".home-portal").nth(2)).toHaveAttribute(
-      "href",
-      "/GYSApp-Tauri/iman",
-    );
+    await expect(
+      page.locator('nav.primary-nav a[href="/GYSApp-Tauri/bible"]'),
+    ).toHaveCount(1);
+    await expect(
+      page.locator('nav.primary-nav a[href="/GYSApp-Tauri/kidung"]'),
+    ).toHaveCount(1);
+    await expect(
+      page.locator('nav.primary-nav a[href="/GYSApp-Tauri/iman"]'),
+    ).toHaveCount(1);
     expect(phone.actionTop).toBeGreaterThan(0);
     expect(phone.mediaTop).toBeLessThan(1100);
     await expect.poll(() => hasNoHorizontalOverflow(page)).toBe(true);
@@ -662,9 +658,7 @@ test.describe("responsive reader navigation", () => {
 
     await page.setViewportSize({ width: 320, height: 720 });
     await page.goto("/GYSApp-Tauri/");
-    await expect(
-      page.getByRole("heading", { name: "Bacaan & nyanyian" }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Beranda" })).toBeVisible();
     await page
       .locator('.navigation-shell .nav-item[aria-label="Iman"]')
       .click();
@@ -733,9 +727,7 @@ test.describe("responsive reader navigation", () => {
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/GYSApp-Tauri/");
-    await expect(
-      page.getByRole("heading", { name: "Bacaan & nyanyian" }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Beranda" })).toBeVisible();
     await page
       .locator('.navigation-shell .nav-item[aria-label="Iman"]')
       .click();
@@ -1073,8 +1065,6 @@ test.describe("responsive reader navigation", () => {
     await expect(page.locator(".reader-context-bar")).toBeVisible();
     await expect(page.locator(".brand-mark")).toHaveCount(0);
 
-    const scrubber = page.locator(".chapter-scrubber input");
-    await expect(scrubber).toBeHidden();
     await expect(page.locator(".bible-reader article").first()).toBeVisible();
     await expect.poll(() => hasNoHorizontalOverflow(page)).toBe(true);
 

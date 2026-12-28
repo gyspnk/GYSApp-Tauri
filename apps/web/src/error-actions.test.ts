@@ -22,7 +22,7 @@ describe("error surfaces offer the action they name", () => {
     );
     expect(block).toContain("search.errorTitle");
     expect(block).toContain("search.reload");
-    expect(block).toContain("window.location.reload()");
+    expect(block).toContain("ensureIndex()");
   });
 
   it("lets the literature card retry the PDF it could not load", () => {

@@ -6,6 +6,7 @@ on:
     paths:
       - apps/bff/**
       - packages/contracts/**
+      - packages/domain/**
       - .github/workflows/worker.yml
       - pnpm-lock.yaml
   workflow_dispatch:
@@ -33,7 +34,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Build Worker dependencies
-        run: pnpm --filter @gys/contracts build
+        run: pnpm --filter @gys/contracts build && pnpm --filter @gys/domain build
       - name: Deploy Worker
         if: ${{ env.CF_API_TOKEN != '' && env.CF_ACCOUNT_ID != '' }}
         run: pnpm --filter @gys/bff exec wrangler deploy

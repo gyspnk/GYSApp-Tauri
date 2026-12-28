@@ -84,9 +84,7 @@ test.describe("Quiet Sanctuary accessibility release gate", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/GYSApp-Tauri/");
-    await expect(
-      page.getByRole("heading", { name: "Bacaan & nyanyian" }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Beranda" })).toBeVisible();
 
     await expectNoAxeViolations(page);
   });
@@ -154,9 +152,7 @@ test.describe("Quiet Sanctuary accessibility release gate", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.addInitScript(() => localStorage.setItem("gys-theme", "dark"));
     await page.goto("/GYSApp-Tauri/");
-    await expect(
-      page.getByRole("heading", { name: "Bacaan & nyanyian" }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Beranda" })).toBeVisible();
 
     await expectNoAxeViolations(page);
   });

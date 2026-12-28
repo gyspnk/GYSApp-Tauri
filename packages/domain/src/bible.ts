@@ -109,6 +109,9 @@ function removeBibleMarkup(value: string): string {
         index = semicolon + 1;
         continue;
       }
+      output += "&";
+      index += 1;
+      continue;
     }
     output += value.slice(index, end);
     index = end;
@@ -274,6 +277,15 @@ export class BibleRepository {
         );
       });
     }
+    const wholeWordRegexes = searchOptions.wholeWord
+      ? terms.map(
+          (term) =>
+            new RegExp(
+              `(?:^|[^\\p{L}\\p{N}])${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}\\p{N}])`,
+              "iu",
+            ),
+        )
+      : [];
     const matches = this.pack.filter((verse) => {
       if (!passesSearchOptions(verse)) return false;
       const bookName = this.bookNames[verse.book];
@@ -297,12 +309,13 @@ export class BibleRepository {
       )
         return false;
       if (searchOptions.wholeWord) {
-        return terms.every((term) =>
-          new RegExp(
-            `(?:^|[^\\p{L}\\p{N}])${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}\\p{N}])`,
-            "iu",
-          ).test(searchable),
-        );
+        if (
+          !wholeWordRegexes.every((regex) => {
+            regex.lastIndex = 0;
+            return regex.test(searchable);
+          })
+        )
+          return false;
       }
       return true;
     });
@@ -316,10 +329,16 @@ export class BibleRepository {
       .map(({ verse }) => verse);
   }
 
+  private readonly normalizedBookNames = new Map<string, string>();
+
   private searchTier(verse: BibleVerse, terms: readonly string[]): number {
-    const name = normalizeSearchText(this.bookNames[verse.book] ?? verse.book);
+    let name = this.normalizedBookNames.get(verse.book);
+    if (name === undefined) {
+      name = normalizeSearchText(this.bookNames[verse.book] ?? verse.book);
+      this.normalizedBookNames.set(verse.book, name);
+    }
     if (terms.some((term) => name.includes(term))) return 0;
-    const reference = normalizeSearchText(verse.chapter + ":" + verse.verse);
+    const reference = `${verse.chapter}:${verse.verse}`;
     if (terms.some((term) => reference.includes(term))) return 1;
     return 2;
   }

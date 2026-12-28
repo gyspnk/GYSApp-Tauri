@@ -63,7 +63,7 @@ for (const theme of ["light", "dark", "sepia", "amoled", "system"] as const) {
     );
     await page.route(/^https:\/\//, (route) => route.abort());
     for (const [route, ready] of [
-      ["/", ".home-portals"],
+      ["/", ".home-grid"],
       ["/iman", ".faith-row"],
       ["/literatur", ".literature-row"],
     ]) {
@@ -85,7 +85,7 @@ test("first visit offers working reading destinations and a visible hymn index t
 }) => {
   await page.route(/^https:\/\//, (route) => route.abort());
   await page.goto("/GYSApp-Tauri/");
-  const start = page.locator(".home-portals");
+  const start = page.locator("nav.primary-nav");
   await start.getByRole("link", { name: "Alkitab" }).click();
   await expect(page.locator(".verse-row").first()).toBeVisible();
   await page.goto("/GYSApp-Tauri/");

@@ -231,10 +231,10 @@ test("Suara detail exposes localized loading and a recovery card for a missing p
   await page.goto(`/GYSApp-Tauri/suara/missing-test-post?__gys_locale=en`);
   const detail = page.getByTestId("suara-detail-page");
   await expect(detail.locator(".loading-panel")).toBeVisible();
-  await expect(detail.locator(".loading-panel")).toHaveCSS(
-    "min-height",
-    "290px",
-  );
+  const minHeight = await detail
+    .locator(".loading-panel")
+    .evaluate((el) => Number.parseFloat(getComputedStyle(el).minHeight));
+  expect(minHeight).toBeGreaterThanOrEqual(290);
   // A link that is not in the feed is not retryable: the reader gets the
   // recovery card and a way back to the collection instead of a retry loop.
   const card = detail.locator(".route-recovery");

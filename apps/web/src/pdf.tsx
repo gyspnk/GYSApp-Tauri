@@ -238,6 +238,7 @@ function VerticalPdfPage({
   onError,
   viewportRevision,
   zoomController,
+  observePage,
 }: {
   documentProxy: PDFDocumentProxy;
   pageNumber: number;
@@ -254,6 +255,10 @@ function VerticalPdfPage({
   zoomController: RefObject<PdfZoomController | null>;
   onReady?: () => void;
   onError?: () => void;
+  observePage?: (
+    element: Element,
+    callback: (isIntersecting: boolean) => void,
+  ) => () => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -271,6 +276,12 @@ function VerticalPdfPage({
       setNearViewport(true);
       return;
     }
+    if (observePage) {
+      return observePage(host, (isNearViewport) => {
+        setNearViewport(isNearViewport);
+        setStatus((current) => (isNearViewport ? current : "idle"));
+      });
+    }
     const observer = new IntersectionObserver(
       (entries) => {
         // Scroll under load can batch an enter and exit for the same page.
@@ -286,7 +297,7 @@ function VerticalPdfPage({
     );
     observer.observe(host);
     return () => observer.disconnect();
-  }, [pageNumber, stageRef, viewportRevision]);
+  }, [observePage, pageNumber, stageRef, viewportRevision]);
 
   useEffect(() => {
     if (!nearViewport || !canvasRef.current || !hostRef.current) return;
@@ -344,9 +355,16 @@ function VerticalPdfPage({
         const buffer = document.createElement("canvas");
         buffer.width = Math.floor(viewport.width);
         buffer.height = Math.floor(viewport.height);
+        const bufferContext = buffer.getContext("2d");
+        if (!bufferContext) {
+          buffer.width = buffer.height = 0;
+          cleanupPdfPage(nextPage);
+          if (!disposed) setStatus("error");
+          return;
+        }
         renderTask = nextPage.render({
           canvas: buffer,
-          canvasContext: buffer.getContext("2d")!,
+          canvasContext: bufferContext,
           viewport,
         });
         return renderTask.promise
@@ -362,7 +380,9 @@ function VerticalPdfPage({
                 zoomPercent,
                 zoomController.current?.percent,
               );
-              canvas.getContext("2d")!.drawImage(buffer, 0, 0);
+              const targetContext = canvas.getContext("2d");
+              if (!targetContext) return;
+              targetContext.drawImage(buffer, 0, 0);
               setHasPainted(true);
               canvas.dataset.pdfPageNumber = String(pageNumber);
               zoomController.current?.refresh();
@@ -465,6 +485,7 @@ function VerticalPdfPage({
 
 export function PdfReader({
   src,
+  fallbackSrc,
   data,
   initialPage = 1,
   pageRange,
@@ -482,6 +503,7 @@ export function PdfReader({
   itemNavigation,
 }: {
   src: string;
+  fallbackSrc?: string;
   data?: Uint8Array;
   initialPage?: number;
   pageRange?: { start: number; count: number };
@@ -504,6 +526,11 @@ export function PdfReader({
   editorEnabled?: boolean;
   onEditChord?: (pageKey: string, noteIdx: number, current: string) => void;
 }) {
+  const [useFallbackSrc, setUseFallbackSrc] = useState(false);
+  useEffect(() => {
+    setUseFallbackSrc(false);
+  }, [src, fallbackSrc]);
+  const activeSrc = useFallbackSrc && fallbackSrc ? fallbackSrc : src;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const secondaryCanvasRef = useRef<HTMLCanvasElement>(null);
   const [documentProxy, setDocumentProxy] = useState<PDFDocumentProxy | null>(
@@ -549,7 +576,7 @@ export function PdfReader({
         ? new Blob([Uint8Array.from(currentPdf).buffer], {
             type: "application/pdf",
           })
-        : await fetch(downloadUrl ?? src).then((response) => {
+        : await fetch(downloadUrl ?? activeSrc).then((response) => {
             if (!response.ok) throw new Error("PDF download failed");
             return response.blob();
           });
@@ -558,7 +585,7 @@ export function PdfReader({
       anchor.href = url;
       anchor.download = `${readerTitle}.pdf`;
       anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
       setDownloadError(false);
     } catch {
       setDownloadError(true);
@@ -659,6 +686,22 @@ export function PdfReader({
   }, []);
   const verticalStageRef = useRef<HTMLDivElement>(null);
   const pdfStageRef = useRef<HTMLDivElement>(null);
+  const pageObserverRef = useRef<IntersectionObserver | null>(null);
+  const pageObserverCallbacksRef = useRef(
+    new Map<Element, (isIntersecting: boolean) => void>(),
+  );
+  const observeVerticalPage = useCallback(
+    (element: Element, callback: (isIntersecting: boolean) => void) => {
+      const callbacks = pageObserverCallbacksRef.current;
+      callbacks.set(element, callback);
+      pageObserverRef.current?.observe(element);
+      return () => {
+        callbacks.delete(element);
+        pageObserverRef.current?.unobserve(element);
+      };
+    },
+    [],
+  );
   const pdfReaderRef = useRef<HTMLElement>(null);
   const lastPaint = useRef<
     { document: PDFDocumentProxy; page: number } | undefined
@@ -710,6 +753,37 @@ export function PdfReader({
   useEffect(() => {
     if (effectiveLayout === "two") setPage(renderedPage);
   }, [effectiveLayout, renderedPage]);
+  useEffect(() => {
+    const stage = pdfStageRef.current;
+    if (!stage || typeof IntersectionObserver === "undefined") {
+      pageObserverRef.current = null;
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const latest = new Map<Element, boolean>();
+        for (const entry of entries) {
+          latest.set(entry.target, entry.isIntersecting);
+        }
+        for (const [target, isIntersecting] of latest) {
+          pageObserverCallbacksRef.current.get(target)?.(isIntersecting);
+        }
+      },
+      {
+        root: stage,
+        rootMargin: `${Math.round((stage.clientHeight || 720) / 2)}px ${Math.round((stage.clientWidth || 720) / 2)}px`,
+        threshold: 0.01,
+      },
+    );
+    pageObserverRef.current = observer;
+    for (const target of pageObserverCallbacksRef.current.keys()) {
+      observer.observe(target);
+    }
+    return () => {
+      observer.disconnect();
+      if (pageObserverRef.current === observer) pageObserverRef.current = null;
+    };
+  }, [documentProxy, effectiveLayout, viewportRevision]);
   const markActivePage = useCallback((nextPage: number) => {
     setPage((current) => (current === nextPage ? current : nextPage));
   }, []);
@@ -926,7 +1000,7 @@ export function PdfReader({
       return cleanup;
     }
     scheduleSlowNotice();
-    const lease = pdfDocuments.acquire(src, data, (progress) => {
+    const lease = pdfDocuments.acquire(activeSrc, data, (progress) => {
       if (disposed || documentReady) return;
       const pct = pdfDownloadPercent(progress.loaded, progress.total);
       setDownloadPercent(pct);
@@ -963,6 +1037,12 @@ export function PdfReader({
         clearSlowTimer();
       })
       .catch((error: unknown) => {
+        if (!disposed && fallbackSrc && !useFallbackSrc && !data) {
+          clearSlowTimer();
+          recordDiagnostic("warn", "pdf.fallback", error);
+          setUseFallbackSrc(true);
+          return;
+        }
         if (!disposed) {
           clearSlowTimer();
           setLoadPhase("error");
@@ -975,7 +1055,15 @@ export function PdfReader({
       lease.release();
       cleanup();
     };
-  }, [data, loadAttempt, pageRange?.count, pageRange?.start, src]);
+  }, [
+    activeSrc,
+    data,
+    fallbackSrc,
+    loadAttempt,
+    pageRange?.count,
+    pageRange?.start,
+    useFallbackSrc,
+  ]);
 
   const onStageTouchStart = (event: TouchEvent<HTMLDivElement>) => {
     restoreToolbar();
@@ -1260,7 +1348,7 @@ export function PdfReader({
     resumePage >= pageStart &&
     resumePage <= pageStart + total - 1;
   const retry = () => {
-    pdfDocuments.invalidate(src, data);
+    pdfDocuments.invalidate(activeSrc, data);
     setStatus("loading");
     setLoadErrorStatus(undefined);
     setLoadPhase("loading");
@@ -1829,6 +1917,7 @@ export function PdfReader({
                   horizontal={effectiveLayout === "horizontal"}
                   onReady={markPageReady}
                   onError={markPageError}
+                  observePage={observeVerticalPage}
                 />
               );
             })}

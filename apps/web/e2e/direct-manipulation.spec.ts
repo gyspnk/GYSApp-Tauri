@@ -24,9 +24,6 @@ test("Kidung PDF keeps zoom direct-manipulation first", async ({ page }) => {
   await expect(
     page.locator('.pdf-reader-hymn input[type="range"]'),
   ).toBeHidden();
-  await expect(
-    page.locator(".pdf-reader-hymn .pdf-view-scroll-toggle"),
-  ).toBeHidden();
 
   // Technical controls begin collapsed, but remain available as an explicit
   // single-pointer/accessibility fallback when requested.

@@ -308,7 +308,6 @@
       var(--motion-ease-entrance) backwards;
   }
 
-  .home-page .home-portal,
   .home-page .verse-panel,
   .home-page .continue-panel,
   .home-page .home-suara-section,
@@ -316,11 +315,9 @@
     animation: home-surface-in var(--motion-entrance)
       var(--motion-ease-entrance) backwards;
   }
-  .home-page .home-portal:nth-child(2),
   .home-page .verse-panel {
     animation-delay: 40ms;
   }
-  .home-page .home-portal:nth-child(3),
   .home-page .continue-panel {
     animation-delay: 80ms;
   }
@@ -331,7 +328,6 @@
     animation-delay: 160ms;
   }
 
-  .home-portal svg,
   .nav-item svg,
   .search-trigger svg,
   .topbar-appearance-button svg,
@@ -356,7 +352,7 @@
       background-color 180ms var(--ease-out),
       color 180ms var(--ease-out);
   }
-  :is(.home-portal, .search-trigger, .topbar-appearance-button):hover svg,
+  :is(.search-trigger, .topbar-appearance-button):hover svg,
   .account-button:hover .account-button-avatar,
   .more-library-link:hover .more-library-icon,
   .continue-item:hover .item-icon,
@@ -478,7 +474,6 @@
   .account-button,
   .topbar-appearance-button,
   .search-trigger,
-  .home-portal,
   .more-library-link,
   .more-setting-row,
   .continue-item,
@@ -524,7 +519,6 @@
       .account-button,
       .topbar-appearance-button,
       .search-trigger,
-      .home-portal,
       .more-library-link,
       .more-setting-row,
       .continue-item,
@@ -548,14 +542,12 @@
 
   /* Tactile hover depth, subtle accent glow & fine-pointer specular spotlight */
   @media (hover: hover) and (pointer: fine) {
-    .home-portal,
     .more-library-link,
     .continue-item,
     .primary-button {
       position: relative;
       overflow: hidden;
     }
-    .home-portal::after,
     .more-library-link::after,
     .continue-item::after,
     .primary-button::after {
@@ -572,23 +564,17 @@
       );
       transition: opacity 220ms var(--ease-out);
     }
-    .home-portal:hover::after,
     .more-library-link:hover::after,
     .continue-item:hover::after,
     .primary-button:hover:not(:disabled)::after {
       opacity: 1;
-    }
-    .home-portal:hover {
-      transform: translate3d(0, var(--motion-lift), 0);
-      box-shadow: var(--shadow-sm);
     }
     .primary-button:hover:not(:disabled) {
       transform: translate3d(0, -1px, 0);
       box-shadow: var(--shadow-sm);
     }
     .secondary-button:hover:not(:disabled),
-    .quiet-button:hover:not(:disabled),
-    .egys-provider:hover:not(:disabled) {
+    .quiet-button:hover:not(:disabled) {
       transform: translate3d(0, -1px, 0);
     }
     .kidung-rail-row:hover {

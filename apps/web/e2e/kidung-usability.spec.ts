@@ -798,7 +798,7 @@ test("MIDI session keeps its source, queue, and minimized state across routes", 
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
   await expect(
-    page.getByRole("heading", { name: /Bacaan & nyanyian/i }),
+    page.getByRole("heading", { name: /Beranda/i }),
   ).toBeVisible({
     timeout: 15_000,
   });

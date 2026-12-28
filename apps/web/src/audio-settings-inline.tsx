@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { Link } from "react-router-dom";
 import { speechPlayer } from "./speech-player.js";
 import { isEdgeSpeechConfigured } from "./edge-speech.js";
@@ -13,6 +13,9 @@ export function AudioSettingsInline({ locale }: { locale: Locale }) {
     speechPlayer.subscribe,
     speechPlayer.snapshot,
   );
+  useEffect(() => {
+    speechPlayer.warm();
+  }, []);
   const voices =
     speech.engine === "edge"
       ? (speech.edgeVoices ?? [])

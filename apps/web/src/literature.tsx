@@ -27,7 +27,6 @@ import {
 import { createPortal } from "react-dom";
 import {
   type AssetManifestItem,
-  LiteratureCatalogSchema,
   type LiteratureCategory,
   type LiteratureItem,
 } from "@gys/contracts";

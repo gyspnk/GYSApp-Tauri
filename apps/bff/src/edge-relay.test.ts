@@ -88,9 +88,10 @@ describe("Edge relay", () => {
     await expect(waiting).rejects.toThrow("handshake refused");
   });
 
-  it("gives up on silence", async () => {
+  it("gives up on silence and closes the socket", async () => {
     vi.useFakeTimers();
     const silent = fakeSocket();
+    const closeSpy = vi.spyOn(silent.socket, "close");
     const pending = collectEdgeAudio(silent.socket, request, {
       nowMs: 0,
       timeoutMs: 50,
@@ -98,6 +99,30 @@ describe("Edge relay", () => {
     const assertion = expect(pending).rejects.toThrow("timed out");
     await vi.advanceTimersByTimeAsync(60);
     await assertion;
+    expect(closeSpy).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
+  });
+
+  it("decodes async Blob binary frames before settling on turn.end", async () => {
+    let onMessage: (data: string | ArrayBuffer | Blob) => void = () =>
+      undefined;
+    const socket: EdgeSocket = {
+      send: () => undefined,
+      close: () => undefined,
+      onMessage: (listener) => {
+        onMessage = listener;
+      },
+      onClose: () => undefined,
+    };
+    const pending = collectEdgeAudio(socket, request, { nowMs: 0 });
+    const header = new TextEncoder().encode('{"Path":"audio"}');
+    const payload = new Uint8Array([42, 43, 44]);
+    const frame = new Uint8Array(2 + header.length + payload.length);
+    frame.set([(header.length >> 8) & 0xff, header.length & 0xff]);
+    frame.set(header, 2);
+    frame.set(payload, 2 + header.length);
+    onMessage(new Blob([frame]));
+    onMessage("X-RequestId:1\r\nPath:turn.end\r\n\r\n");
+    expect(Array.from(new Uint8Array(await pending))).toEqual([42, 43, 44]);
   });
 });

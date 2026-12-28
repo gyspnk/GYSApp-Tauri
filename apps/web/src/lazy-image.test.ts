@@ -76,6 +76,26 @@ describe("broken image memory", () => {
     expect(readBrokenImages(weekLater).has(url)).toBe(false);
   });
 
+  it("preserves original timestamps of existing entries when recording a new failure", () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("localStorage", fakeStorage);
+      vi.setSystemTime(new Date("2026-12-01T00:00:00Z"));
+      const first = "https://cdn.example/first.jpg";
+      rememberBrokenImage(first);
+      vi.setSystemTime(new Date("2026-12-06T00:00:00Z"));
+      const second = "https://cdn.example/second.jpg";
+      rememberBrokenImage(second);
+      // At day 9, first (added day 0) should be expired while second (added day 5) remains.
+      vi.setSystemTime(new Date("2026-12-09T00:00:00Z"));
+      const active = readBrokenImages();
+      expect(active.has(first)).toBe(false);
+      expect(active.has(second)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("survives unreadable storage", () => {
     vi.stubGlobal("localStorage", {
       getItem: () => "{not json",

@@ -20,11 +20,11 @@ test.describe("home greeting", () => {
     await expect(page.locator(".home-welcome .page-intro h1")).toHaveCount(1);
 
     const dateBox = (await date.boundingBox())!;
-    const portalBox = (await page.locator(".home-portals").boundingBox())!;
-    expect(dateBox.y).toBeLessThan(portalBox.y);
+    const gridBox = (await page.locator(".home-grid").boundingBox())!;
+    expect(dateBox.y).toBeLessThan(gridBox.y);
   });
 
-  test("renders the greeting and quick portals cleanly on desktop", async ({
+  test("renders the greeting and home grid cleanly on desktop", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -33,9 +33,9 @@ test.describe("home greeting", () => {
 
     const date = page.locator(".home-date");
     const heading = page.locator(".home-welcome h1");
-    const portal = page.locator(".home-portals");
+    const grid = page.locator(".home-grid");
     await expect(date).toBeVisible({ timeout: 20_000 });
     await expect(heading).toHaveText("Beranda");
-    await expect(portal).toBeVisible();
+    await expect(grid).toBeVisible();
   });
 });
