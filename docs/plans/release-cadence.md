@@ -77,6 +77,7 @@ sejak rilis terakhir sudah mencapai `intervalTurns` (25) ia mendispatch
 
 | Putaran | Tag                         | Run           | APK (byte) | Commit     | Catatan                               |
 | ------- | --------------------------- | ------------- | ---------- | ---------- | ------------------------------------- |
+| 451     | `v0.1.0-preview.20261228.1` | `52401138838` | 16 764 413 | `f74361ab` | putaran 451, signing debug            |
 | 426     | `v0.1.0-preview.20261124.1` | `45293589119` | 16 532 109 | `2e42654e` | putaran 426, signing debug            |
 | 401     | `v0.1.0-preview.20261116.1` | `43798849699` | 36 124 411 | `f672b85b` | putaran 401, signing debug            |
 | 376     | `v0.1.0-preview.20261115.1` | `43733736255` | 36 124 611 | `b8a22ca5` | putaran 376, signing debug            |

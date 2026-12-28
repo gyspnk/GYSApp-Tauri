@@ -1,8 +1,8 @@
 {
   "intervalTurns": 25,
-  "lastTurn": 426,
-  "lastTag": "v0.1.0-preview.20261124.1",
-  "nextDueTurn": 451,
+  "lastTurn": 451,
+  "lastTag": "v0.1.0-preview.20261228.1",
+  "nextDueTurn": 476,
   "history": [
     {
       "turn": 226,
@@ -83,6 +83,15 @@
       "apkBytes": 16532109,
       "run": 45293589119,
       "url": "https://github.com/gyspnk/GYSApp-Tauri/releases/tag/v0.1.0-preview.20261124.1",
+      "signing": "Android debug identity"
+    },
+    {
+      "turn": 451,
+      "tag": "v0.1.0-preview.20261228.1",
+      "commit": "f74361ab97c9eef45eb439bac32b76cec8c5c763",
+      "apkBytes": 16764413,
+      "run": 52401138838,
+      "url": "https://github.com/gyspnk/GYSApp-Tauri/releases/tag/v0.1.0-preview.20261228.1",
       "signing": "Android debug identity"
     }
   ]
