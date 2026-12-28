@@ -489,6 +489,13 @@ test.describe("the media dock is thumb-sized", () => {
 
     const dock = page.locator(".media-surface").first();
     await expect(dock).toBeVisible({ timeout: 10_000 });
+    await dock
+      .locator(".media-minimize")
+      .evaluate((el) =>
+        Promise.all(
+          el.getAnimations().map((a) => a.finished.catch(() => undefined)),
+        ),
+      );
 
     // The dock is the one surface a thumb reaches while reading.
     const small = await dock.evaluate((element) => {

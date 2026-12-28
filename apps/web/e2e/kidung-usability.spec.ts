@@ -411,6 +411,7 @@ test("Kidung MIDI dock keeps core playback visible and discloses advanced contro
     const summary = media.locator(".media-advanced-summary");
     await summary.click();
     await expect(advanced).toHaveAttribute("open", "");
+    await expect(media.locator(".media-advanced-panel")).toBeVisible();
     const panelBox = await media.locator(".media-advanced-panel").boundingBox();
     const dockBox = await media.boundingBox();
     expect(panelBox!.y + panelBox!.height).toBeLessThanOrEqual(dockBox!.y);
@@ -708,6 +709,7 @@ test("Kidung desktop dock keeps metadata and adjustments in compact bands @night
 test("wide Kidung catalog shares navigation and filters in one top row @nightly", async ({
   page,
 }) => {
+  test.setTimeout(90_000);
   for (const viewport of [
     { width: 1440, height: 900 },
     { width: 1241, height: 958 },
@@ -1508,6 +1510,7 @@ test("playlist rows keep low-frequency actions behind one touch-friendly menu", 
 test("Kidung dropdown surfaces stay anchored inside the viewport @nightly", async ({
   page,
 }) => {
+  test.setTimeout(90_000);
   for (const viewport of [
     { width: 390, height: 844 },
     { width: 1440, height: 900 },

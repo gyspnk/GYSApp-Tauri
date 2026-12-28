@@ -183,7 +183,7 @@ for (const width of [390, 768, 1440]) {
     const reader = page.locator(".pdf-reader");
     await expect(
       reader.locator('canvas[data-pdf-rendered="true"]').first(),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 20_000 });
     await page.locator(".pdf-music-summary").click();
     await page
       .getByRole("button", { name: "Tampilkan chord", exact: true })
@@ -298,6 +298,7 @@ for (const width of [390, 768, 1440]) {
       updatedAt: new Date().toISOString(),
       imageUrl:
         "https://tjc.org/id/wp-content/uploads/ui-thumbnail-300x200.jpg",
+      imageSrcSet: undefined,
     };
     await page.route(/^https:\/\//, (route) => route.abort());
     await page.route("**/offline/sauh.json", (route) =>

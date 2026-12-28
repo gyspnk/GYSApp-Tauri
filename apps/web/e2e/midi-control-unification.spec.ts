@@ -254,6 +254,10 @@ test("a saved transpose survives a cold reload", async ({ page }) => {
     const advanced = player.locator(".media-advanced-controls");
     if (!(await advanced.evaluate((el) => (el as HTMLDetailsElement).open)))
       await advanced.locator("summary").click();
+    await expect(player.locator(".media-advanced-panel")).toBeVisible();
+    await expect(player.locator(".media-transpose strong")).toHaveText(
+      /^[+-]?\d+$/,
+    );
     return player;
   };
   await page.goto("/GYSApp-Tauri/kidung/hymn-001?mode=lyrics");

@@ -795,6 +795,9 @@
   .media-advanced-controls:not([open]) > :not(summary) {
     display: none;
   }
+  .media-advanced-controls::details-content {
+    transition: none;
+  }
   details:not([open]) > :not(summary) {
     pointer-events: none;
   }

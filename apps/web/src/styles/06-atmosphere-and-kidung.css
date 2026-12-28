@@ -836,8 +836,6 @@
 /* Editorial Single-Column Reading Card (No Detached Floating Thumbnail) */
 .editorial-reader-card {
   display: grid;
-  grid-template-columns: minmax(0, min(100%, 68ch));
-  justify-content: center;
   gap: 18px;
   width: 100%;
   margin-inline: 0;
@@ -849,20 +847,40 @@
   backdrop-filter: blur(16px) saturate(1.25);
   box-shadow: var(--shadow-sm);
 }
+.editorial-reader-card:not(.sauh-article) {
+  grid-template-columns: minmax(0, min(100%, 68ch));
+  justify-content: center;
+}
 @media (min-width: 1000px) {
   .online-content-page
-    .online-article-card.editorial-reader-card:has(.img-skeleton-wrapper) {
+    .online-article-card.editorial-reader-card:not(.sauh-article):has(
+      .img-skeleton-wrapper
+    ) {
     grid-template-columns: minmax(0, min(100%, 68ch));
     justify-content: center;
   }
   .online-content-page
-    .online-article-card.editorial-reader-card:has(.img-skeleton-wrapper)
+    .online-article-card.editorial-reader-card:not(.sauh-article):has(
+      .img-skeleton-wrapper
+    )
     > *,
   .online-content-page
-    .online-article-card.editorial-reader-card:has(.img-skeleton-wrapper)
+    .online-article-card.editorial-reader-card:not(.sauh-article):has(
+      .img-skeleton-wrapper
+    )
     > .img-skeleton-wrapper {
     grid-column: 1;
     grid-row: auto;
+  }
+  .online-content-page .online-article-card.editorial-reader-card.sauh-article {
+    padding: 24px;
+    gap: 16px;
+  }
+  .online-content-page
+    .online-article-card.editorial-reader-card.sauh-article
+    blockquote {
+    margin: 0;
+    padding: 12px 16px;
   }
 }
 .editorial-reader-card .date-line {
@@ -1093,6 +1111,16 @@
     box-shadow:
       inset -1px 0 0 color-mix(in srgb, var(--surface) 64%, transparent),
       4px 0 24px -12px color-mix(in srgb, var(--navy) 10%, transparent);
+  }
+
+  .workspace.is-sidebar-animating .navigation-shell {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  .workspace.is-sidebar-animating .nav-item {
+    transition: none;
   }
 
   .sidebar-collapse-toggle {
