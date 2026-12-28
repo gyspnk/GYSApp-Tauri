@@ -166,6 +166,9 @@ for (const { width, touch } of [
       await tap(player.locator(".media-tempo-toggle"));
       const tempoPopover = page.locator(".media-tempo-popover");
       await expect(tempoPopover).toBeVisible();
+      await tempoPopover.evaluate((el) =>
+        Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)),
+      );
       const dockTempo = await measureControls(page, ".media-tempo-popover");
       expectDockGeometry(dockTempo, touch ? 44 : 32, `${width} dock tempo`);
 

@@ -1008,7 +1008,14 @@ export function MorePage({
     const reducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reducedMotion || typeof details.animate !== "function") return;
+    if (
+      reducedMotion ||
+      typeof details.animate !== "function" ||
+      (typeof CSS !== "undefined" &&
+        typeof CSS.supports === "function" &&
+        CSS.supports("selector(::details-content)"))
+    )
+      return;
 
     event.preventDefault();
     const prev = sectionAnims.current.get(details);

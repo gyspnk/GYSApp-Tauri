@@ -351,7 +351,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 42px;
+  min-height: 44px;
   padding: 0 18px;
   border-radius: 999px;
 }
@@ -359,7 +359,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 12px;
   border-radius: 999px;
   border: 1px solid var(--line);
@@ -661,6 +661,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-height: 44px;
   padding: 6px 14px 6px 10px;
   border-radius: 999px;
   border: 1px solid var(--line);
@@ -796,11 +797,21 @@
   color: var(--blue);
 }
 .article-resume-options {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: var(--z-popover);
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding-top: 6px;
-  border-top: 1px solid var(--line);
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--surface-glass) 95%, var(--surface));
+  -webkit-backdrop-filter: blur(16px) saturate(1.3);
+  backdrop-filter: blur(16px) saturate(1.3);
+  box-shadow: var(--shadow-float);
 }
 .article-resume-options button {
   padding: 6px 12px;
@@ -825,10 +836,11 @@
 /* Editorial Single-Column Reading Card (No Detached Floating Thumbnail) */
 .editorial-reader-card {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, min(100%, 68ch));
+  justify-content: center;
   gap: 18px;
-  width: min(100%, 780px);
-  margin-inline: auto;
+  width: 100%;
+  margin-inline: 0;
   padding: clamp(20px, 4vw, 40px);
   border: 1px solid var(--line);
   border-radius: var(--radius-feature);
@@ -837,10 +849,26 @@
   backdrop-filter: blur(16px) saturate(1.25);
   box-shadow: var(--shadow-sm);
 }
+@media (min-width: 1000px) {
+  .online-content-page
+    .online-article-card.editorial-reader-card:has(.img-skeleton-wrapper) {
+    grid-template-columns: minmax(0, min(100%, 68ch));
+    justify-content: center;
+  }
+  .online-content-page
+    .online-article-card.editorial-reader-card:has(.img-skeleton-wrapper)
+    > *,
+  .online-content-page
+    .online-article-card.editorial-reader-card:has(.img-skeleton-wrapper)
+    > .img-skeleton-wrapper {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}
 .editorial-reader-card .date-line {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  width: fit-content;
+  width: 100%;
   margin: 0;
   padding: 4px 12px;
   border-radius: 999px;
@@ -854,10 +882,8 @@
 .editorial-reader-card h1 {
   margin: 0;
   font-family: var(--font-reading);
-  font-size: clamp(1.5rem, 3vw, 2.15rem);
   line-height: 1.24;
   color: var(--navy);
-  letter-spacing: -0.015em;
 }
 .editorial-reader-card .suara-article-image-wrap,
 .editorial-reader-card .sauh-article-image-wrap {
@@ -886,7 +912,8 @@
   color: var(--muted);
 }
 .editorial-reader-card .online-article-body {
-  max-width: 68ch;
+  max-width: none;
+  width: 100%;
   font-family: var(--font-reading);
   font-size: calc(1.0625rem * var(--article-font-scale, 1));
   line-height: 1.85;
@@ -1220,7 +1247,8 @@
 .media-surface.persistent-media .media-primary-control,
 .media-surface.is-kidung-media:not(.is-minimized) .media-primary-control {
   border: 0;
-  background: linear-gradient(
+  background-color: var(--blue);
+  background-image: linear-gradient(
     135deg,
     var(--blue) 0%,
     color-mix(in srgb, var(--blue) 80%, var(--navy)) 100%
@@ -1634,12 +1662,7 @@
 }
 
 .faith-page .faith-search-bar {
-  height: 52px;
-  min-height: 52px;
   padding: 0 18px;
-  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
   -webkit-backdrop-filter: blur(14px) saturate(1.25);
   backdrop-filter: blur(14px) saturate(1.25);
   box-shadow: var(--shadow-xs);
@@ -1665,7 +1688,6 @@
 }
 
 .faith-page .faith-statement {
-  text-align: left;
   line-height: 1.75;
   letter-spacing: -0.005em;
   color: var(--ink);

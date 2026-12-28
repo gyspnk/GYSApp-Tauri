@@ -60,14 +60,18 @@ test.describe("kidung reader song picker", () => {
 
     const rows = picker.locator(".kidung-rail-row");
     const first = await rows.count();
-    expect(first).toBe(80);
+    expect(first).toBeGreaterThan(80);
 
-    // The row loader listens on the list's own scroll event, so the list has to
-    // be the element that scrolls; a scrolling body left song 81+ unreachable.
-    await picker
+    // The full collection is exposed immediately and the list itself scrolls
+    // so songs past index 80 remain reachable.
+    const scrolled = await picker
       .locator(".kidung-rail-list")
-      .evaluate((node) => node.scrollTo(0, node.scrollHeight));
-    await expect.poll(() => rows.count()).toBeGreaterThan(80);
+      .evaluate((node) => {
+        node.scrollTo(0, node.scrollHeight);
+        return node.scrollTop;
+      });
+    expect(scrolled).toBeGreaterThan(0);
+    await expect(rows.nth(80)).toBeAttached();
   });
 
   test("stays out of the way on a phone and on a desktop", async ({ page }) => {

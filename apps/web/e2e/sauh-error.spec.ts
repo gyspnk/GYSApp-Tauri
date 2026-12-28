@@ -97,12 +97,9 @@ test("Sauh route keeps semantic chrome localized and contained", async ({
     const copy = copies[locale];
     await expect(page.getByTestId("sauh-page")).toBeVisible();
     await expect(page.getByRole("link", { name: copy.back })).toBeVisible();
-    await expect(
-      page.getByText(`${copy.title} · ${copy.today}`, { exact: true }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(`${copy.title} · ${copy.direct}`, { exact: true }),
-    ).toBeVisible();
+    await expect(page.locator(".sauh-article .date-line")).toHaveText(
+      `${copy.title} · ${copy.today} · ${copy.direct}`,
+    );
     await expect(
       page.getByRole("heading", { name: "Renungan lintas bahasa" }),
     ).toBeVisible();

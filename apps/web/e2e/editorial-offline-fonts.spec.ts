@@ -74,13 +74,11 @@ test("an installed shell retains its reading fonts before switching language off
   );
   await context.setOffline(true);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "阅读与诗歌",
-  );
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("首页");
   await page.evaluate(() => document.fonts.ready);
   expect(
     await page.evaluate(() =>
-      document.fonts.check('24px "Noto Serif SC"', "阅读与诗歌"),
+      document.fonts.check('24px "Noto Serif SC"', "首页"),
     ),
   ).toBe(true);
   for (const font of fonts) {

@@ -61,22 +61,6 @@
   outline: none;
 }
 
-/* Disable native ::details-content transition on Settings accordions so WAAPI expand/collapse runs once smoothly */
-@supports selector(::details-content) {
-  .more-setting-section::details-content {
-    transition: none !important;
-    opacity: 1 !important;
-    overflow: visible !important;
-  }
-  .more-setting-section[open]::details-content {
-    block-size: auto !important;
-    content-visibility: visible !important;
-  }
-  .more-setting-section:not([open])::details-content {
-    block-size: 0 !important;
-  }
-}
-
 /* Keep Kidung, Suara Sejati, and Literatur search/filter toolbars persistent while scrolling */
 .hymn-page > .kidung-index-toolbar,
 .suara-page > .suara-toolbar,
@@ -257,6 +241,14 @@
     background-color var(--motion-fast) var(--ease-out),
     color var(--motion-fast) var(--ease-out);
 }
+@media (pointer: coarse) {
+  .hamburger-drawer-close {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
 
 .hamburger-drawer-body {
   padding: 16px 20px 24px;
@@ -359,7 +351,7 @@
 
 .drawer-speech-select,
 .drawer-speech-input {
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 12px;
   border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
   border-radius: var(--radius-control);
@@ -369,7 +361,7 @@
 }
 
 .drawer-speech-range {
-  min-height: 32px;
+  min-height: 44px;
 }
 
 .drawer-speech-link {
@@ -380,7 +372,7 @@
 .drawer-speech-link a {
   display: inline-flex;
   align-items: center;
-  min-height: 36px;
+  min-height: 44px;
   padding: 6px 12px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--blue-soft) 60%, transparent);

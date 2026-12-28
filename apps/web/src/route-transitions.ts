@@ -5,11 +5,12 @@ const PRIMARY_ORDER = ["/", "/bible", "/kidung", "/iman", "/lainnya"];
 
 let navigationGeneration = 0;
 let navigationInFlight = false;
+let navigationCommitted = false;
 let navigationInFlightOwner = 0;
 let lastDirection: -1 | 0 | 1 = 0;
 
 const animatedViews = new WeakSet<Element>();
-const PAGE_FADE_MS = 230;
+const PAGE_FADE_MS = 260;
 const PAGE_FADE_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 const PRELOAD_BUDGET_MS = 180;
 
@@ -39,16 +40,10 @@ function routeViewIsLoaded(view: Element): boolean {
 
 function animateRouteView(view: HTMLElement) {
   if (prefersReducedMotion()) return;
-  view.animate(
-    [
-      { opacity: 0, filter: "blur(1.5px)" },
-      { opacity: 1, filter: "blur(0px)" },
-    ],
-    {
-      duration: PAGE_FADE_MS,
-      easing: PAGE_FADE_EASING,
-    },
-  );
+  view.animate([{ opacity: 0 }, { opacity: 1 }], {
+    duration: PAGE_FADE_MS,
+    easing: PAGE_FADE_EASING,
+  });
   if (lastDirection !== 0) {
     const lead = view.querySelector<HTMLElement>(
       ":scope > .page > :first-child",
@@ -76,7 +71,8 @@ export type RouteNavigate = (
 ) => void;
 
 export async function navigateSmooth(navigate: RouteNavigate, path: string) {
-  const replace = navigationInFlight;
+  const replace = navigationInFlight && navigationCommitted;
+  if (!navigationInFlight) navigationCommitted = false;
   navigationInFlight = true;
   const current = ++navigationGeneration;
   navigationInFlightOwner = current;
@@ -104,17 +100,25 @@ export async function navigateSmooth(navigate: RouteNavigate, path: string) {
     clearTimeout(timer);
   }
   if (current !== navigationGeneration) {
-    if (navigationInFlightOwner === current) navigationInFlight = false;
+    if (navigationInFlightOwner === current) {
+      navigationInFlight = false;
+      navigationCommitted = false;
+    }
     return;
   }
   if (`${location.pathname}${location.search}` !== origin) {
-    if (navigationInFlightOwner === current) navigationInFlight = false;
+    if (navigationInFlightOwner === current) {
+      navigationInFlight = false;
+      navigationCommitted = false;
+    }
     return;
   }
   await transitionReader(
     () => {
-      if (current === navigationGeneration)
+      if (current === navigationGeneration) {
         navigate(path, replace ? { replace: true } : undefined);
+        navigationCommitted = true;
+      }
     },
     "page",
     () => {
@@ -122,7 +126,10 @@ export async function navigateSmooth(navigate: RouteNavigate, path: string) {
         window.scrollTo({ top: 0, left: 0, behavior: "instant" });
     },
   ).finally(() => {
-    if (navigationInFlightOwner === current) navigationInFlight = false;
+    if (navigationInFlightOwner === current) {
+      navigationInFlight = false;
+      navigationCommitted = false;
+    }
   });
 }
 
@@ -166,6 +173,7 @@ export function installRouteTransitions(navigate: RouteNavigate) {
   const cancelPendingNavigation = () => {
     navigationGeneration++;
     navigationInFlight = false;
+    navigationCommitted = false;
     navigationInFlightOwner = 0;
   };
   window.addEventListener("popstate", cancelPendingNavigation);

@@ -256,6 +256,7 @@ test("literature articles enter a dedicated reader and offer separate resume pos
   ).toBeVisible();
   await expect(page.locator(".online-article-body > p")).toHaveCount(60);
   await expect(page.locator(".literature-detail-hero")).toHaveCount(0);
+  await page.locator(".article-resume-toggle").click();
   await page.getByRole("button", { name: "Terakhir 20%", exact: true }).click();
   await expect
     .poll(() =>
@@ -290,6 +291,7 @@ test("literature articles enter a dedicated reader and offer separate resume pos
     .getByRole("button", { name: "Lanjutkan membaca", exact: true })
     .first()
     .click();
+  await page.locator(".article-resume-toggle").click();
   await page.getByRole("button", { name: "Terjauh 70%", exact: true }).click();
   await expect
     .poll(() =>

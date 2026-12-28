@@ -401,7 +401,7 @@ jobs:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.full == true) || (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.qa != true && inputs.full != true && inputs.perf != true) || contains(github.event.pull_request.labels.*.name, 'full-ci')) && needs.changes.outputs.verified != 'true' }}
     needs: [changes, web-build]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:

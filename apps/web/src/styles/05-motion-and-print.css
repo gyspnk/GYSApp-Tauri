@@ -1126,10 +1126,6 @@
   border: 1px solid color-mix(in srgb, var(--blue) 20%, var(--line));
   box-shadow: var(--shadow-float);
 }
-.media-surface.is-kidung-media:not(.is-minimized) {
-  padding: 10px 14px;
-  gap: 6px 10px;
-}
 .media-surface.persistent-media[data-playing="true"]:not(.is-minimized) {
   border-color: color-mix(in srgb, var(--blue) 42%, var(--line));
 }
@@ -1137,7 +1133,6 @@
   :is(.media-secondary-control, .media-minimize, .media-close-button) {
   border-color: transparent;
   background: transparent;
-  border-radius: 999px;
   color: var(--ink-soft);
 }
 .persistent-media:not(.is-minimized)
@@ -1334,7 +1329,7 @@ html.is-tab-hidden .gys-ambient-backdrop * {
     var(--surface) 58%
   );
 }
-.verse-panel::before {
+.verse-panel:not(:has(.sauh-skeleton))::before {
   content: "";
   position: absolute;
   inset: 0 auto 0 0;
@@ -1549,7 +1544,7 @@ body,
 .more-page .more-account-section .member-card,
 .member-card {
   margin-top: 0;
-  padding: 0;
+  padding: 0 0 16px;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -1866,8 +1861,6 @@ body,
 }
 .literature-shelf-item:hover {
   border-color: color-mix(in srgb, var(--blue) 35%, var(--line));
-  box-shadow: var(--shadow-sm);
-  transform: translate3d(0, -2px, 0);
 }
 .literature-shelf-item strong {
   display: -webkit-box;
