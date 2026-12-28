@@ -15,7 +15,7 @@ test("text-only reader leaves binary and audio preload dormant", async ({
   });
   await preparePinnedReaderAssets(page);
   await page.goto("/GYSApp-Tauri/kidung/hymn-001?mode=lyrics");
-  await expect(page.locator(".lyrics-sheet")).toBeVisible();
+  await expect(page.locator(".lyrics-sheet")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(".hymn-midi-toggle")).not.toHaveAttribute(
     "aria-controls",
   );

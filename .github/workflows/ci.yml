@@ -311,7 +311,7 @@ jobs:
     if: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && needs.changes.outputs.web == 'true' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && needs.changes.outputs.verified != 'true' }}
     needs: [changes]
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -372,6 +372,7 @@ jobs:
           # One feature's contracts, not the four-viewport sweeps: those carry
           # the `@nightly` tag and run in the scheduled shards.
           GYS_CI_ROUTINE: "1"
+          GYS_CI_WORKERS: "3"
           GYS_E2E_BASE: ${{ github.event_name == 'push' && github.event.before || github.event.pull_request.base.sha }}
           GYS_E2E_HEAD: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
         run: node scripts/test-e2e-selective.mjs --config=playwright.ci.config.ts

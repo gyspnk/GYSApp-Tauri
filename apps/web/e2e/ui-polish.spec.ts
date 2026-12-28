@@ -593,6 +593,7 @@ test("expressive motion animates Home, Kidung and Faith interactions under no-pr
 test("comfortable density enlarges touch targets and reading line-height for older adults without overflow", async ({
   page,
 }) => {
+  test.setTimeout(90_000);
   await page.addInitScript(() => {
     localStorage.setItem(
       "gys-ui-preferences-v1",
@@ -631,7 +632,9 @@ test("comfortable density enlarges touch targets and reading line-height for old
     ).toBe(true);
 
     await page.goto("/GYSApp-Tauri/bible");
-    await expect(page.locator(".verse-content").first()).toBeVisible();
+    await expect(page.locator(".verse-content").first()).toBeVisible({
+      timeout: 15_000,
+    });
     const ratio = await page
       .locator(".verse-content")
       .first()

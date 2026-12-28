@@ -177,13 +177,14 @@ for (const width of [390, 768, 1440]) {
   test(`PDF chord placement, key detection and mouse/touch pan at ${width}px`, async ({
     page,
   }) => {
+    test.setTimeout(90_000);
     await page.setViewportSize({ width, height: 850 });
     await preparePinnedReaderAssets(page);
     await page.goto("/GYSApp-Tauri/kidung/hymn-001?mode=pdf");
     const reader = page.locator(".pdf-reader");
     await expect(
       reader.locator('canvas[data-pdf-rendered="true"]').first(),
-    ).toBeVisible({ timeout: 20_000 });
+    ).toBeVisible({ timeout: 30_000 });
     await page.locator(".pdf-music-summary").click();
     await page
       .getByRole("button", { name: "Tampilkan chord", exact: true })

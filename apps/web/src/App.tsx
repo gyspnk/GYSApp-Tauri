@@ -534,7 +534,7 @@ function Shell({
     if (previous !== scrollKey && seenKeys.current.has(previous)) {
       scrollOffsets.current.set(
         previous,
-        lastNonZeroRef.current || lastScrollRef.current,
+        lastNonZeroRef.current || lastScrollRef.current || window.scrollY,
       );
     }
     if (previous !== scrollKey) {

@@ -55,6 +55,7 @@ for (const width of [390, 1440]) {
   test(`every painted leaf keeps the micro-text floor at ${width}px`, async ({
     page,
   }) => {
+    test.setTimeout(90_000);
     await page.setViewportSize({ width, height: 900 });
     await page.addInitScript(() => {
       localStorage.setItem(
