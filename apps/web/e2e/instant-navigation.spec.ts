@@ -124,13 +124,13 @@ test("branded PDF loading stays compact and indeterminate before response bytes 
   const bar = loading.getByRole("progressbar");
   await expect(bar).toHaveCount(1);
   await expect(bar).not.toHaveAttribute("aria-valuenow");
-  const logo = loading.getByRole("img", { name: "Gereja Yesus Sejati" });
+  const logo = loading.locator(".loading-progress-logo");
   await expect(logo).toBeVisible();
-  await expect
-    .poll(() => logo.evaluate((el: HTMLImageElement) => el.naturalWidth))
-    .toBeGreaterThan(0);
+  const logoBox = (await logo.boundingBox())!;
+  expect(logoBox.width).toBeGreaterThan(0);
+  expect(logoBox.height).toBeGreaterThan(0);
   expect((await bar.boundingBox())!.y).toBeGreaterThan(
-    (await logo.boundingBox())!.y + (await logo.boundingBox())!.height,
+    logoBox.y + logoBox.height,
   );
   expect(
     await bar

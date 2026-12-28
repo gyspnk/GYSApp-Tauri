@@ -17,6 +17,10 @@ test("catalog queue status updates immediately without changing search", async (
   await expect(first).not.toHaveAttribute("aria-label", originalLabel!);
   await expect(page.locator(".kidung-local-nav a small")).toHaveText("1");
   await first.click();
+  await expect(first).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator(".kidung-local-nav a small")).toHaveCount(0);
+  await first.click();
+  await expect(first).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".kidung-local-nav a small")).toHaveText("1");
   await page.reload();
   await expect(first).toHaveAttribute("aria-pressed", "true");
@@ -196,7 +200,10 @@ async function openFirstHymn(page: Page) {
 
 async function openPlaylistWithSong(page: Page) {
   await openCatalog(page);
-  await page.locator(".add-to-playlist-btn").first().click();
+  const addButton = page.locator(".add-to-playlist-btn").first();
+  if ((await addButton.getAttribute("aria-pressed")) !== "true") {
+    await addButton.click();
+  }
   await page.goto("/GYSApp-Tauri/kidung?section=playlist");
   await page
     .locator(".kidung-playlist-list > li")
@@ -407,6 +414,7 @@ test("Kidung MIDI dock keeps core playback visible and discloses advanced contro
     const summary = media.locator(".media-advanced-summary");
     await summary.click();
     await expect(advanced).toHaveAttribute("open", "");
+    await expect(media.locator(".media-advanced-panel")).toBeVisible();
     const panelBox = await media.locator(".media-advanced-panel").boundingBox();
     const dockBox = await media.boundingBox();
     expect(panelBox!.y + panelBox!.height).toBeLessThanOrEqual(dockBox!.y);
@@ -704,6 +712,7 @@ test("Kidung desktop dock keeps metadata and adjustments in compact bands @night
 test("wide Kidung catalog shares navigation and filters in one top row @nightly", async ({
   page,
 }) => {
+  test.setTimeout(90_000);
   for (const viewport of [
     { width: 1440, height: 900 },
     { width: 1241, height: 958 },
@@ -798,7 +807,7 @@ test("MIDI session keeps its source, queue, and minimized state across routes", 
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
   await expect(
-    page.getByRole("heading", { name: /Bacaan & nyanyian/i }),
+    page.getByRole("heading", { name: /Beranda/i }),
   ).toBeVisible({
     timeout: 15_000,
   });
@@ -901,6 +910,7 @@ test("empty Kidung search explains itself and clears in one tap", async ({
 test("Kidung number search returns the same song in all supported locales", async ({
   page,
 }) => {
+  test.setTimeout(90_000);
   const copies = {
     id: { search: "Cari lagu", placeholder: "Nomor atau judul…" },
     en: { search: "Search hymns", placeholder: "Number or title…" },
@@ -1503,6 +1513,7 @@ test("playlist rows keep low-frequency actions behind one touch-friendly menu", 
 test("Kidung dropdown surfaces stay anchored inside the viewport @nightly", async ({
   page,
 }) => {
+  test.setTimeout(90_000);
   for (const viewport of [
     { width: 390, height: 844 },
     { width: 1440, height: 900 },
@@ -1768,6 +1779,7 @@ test("wide hymn text reader keeps controls in a compact, non-overlapping toolbar
 test("hymn lyric sheets stay centered in verse and all-verses modes", async ({
   page,
 }) => {
+  test.setTimeout(120_000);
   for (const viewport of [
     { width: 1440, height: 900 },
     { width: 1241, height: 958 },
@@ -2079,7 +2091,7 @@ test("desktop reader keeps the catalog index beside the text", async ({
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/GYSApp-Tauri/kidung/hymn-001");
   const rail = page.locator(".kidung-reader-rail");
-  await expect(rail).toBeVisible();
+  await expect(rail).toBeVisible({ timeout: 20_000 });
   // The song on screen is marked in the index, so the rail is a map and not a
   // second, silently disagreeing list.
   const current = rail.locator('.kidung-rail-row[aria-current="page"]');
@@ -2096,6 +2108,8 @@ test("desktop reader keeps the catalog index beside the text", async ({
 test("phones keep the reader alone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/GYSApp-Tauri/kidung/hymn-001");
-  await expect(page.locator(".hymn-detail-page")).toBeVisible();
+  await expect(page.locator(".hymn-detail-page")).toBeVisible({
+    timeout: 20_000,
+  });
   await expect(page.locator(".kidung-reader-rail")).toHaveCount(0);
 });

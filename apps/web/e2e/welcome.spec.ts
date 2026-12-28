@@ -10,6 +10,16 @@ async function openWelcome(page: import("@playwright/test").Page) {
   await page.route(/^https:\/\//, (route) => route.abort());
   await page.goto(ROOT);
   await expect(page.locator(".welcome-card")).toBeVisible();
+  await page.locator(".welcome-card").evaluate(async (element) => {
+    await Promise.all(
+      element
+        .getAnimations({ subtree: true })
+        .filter(
+          (animation) => animation.effect?.getTiming().iterations !== Infinity,
+        )
+        .map((animation) => animation.finished.catch(() => undefined)),
+    );
+  });
 }
 
 test("a first visit greets the reader in one heading and can skip", async ({

@@ -108,6 +108,9 @@ describe("BibleRepository", () => {
     expect(sanitizeBibleText("<pb/><f>ⓐ</f>Firman &amp; terang")).toBe(
       "Firman & terang",
     );
+    expect(sanitizeBibleText("kasih & setia")).toBe("kasih & setia");
+    expect(sanitizeBibleText("akhir &")).toBe("akhir &");
+    expect(sanitizeBibleText("a & b; c")).toBe("a & b; c");
     expect(
       (await repository.search('"begitu besar" kasih')).map(
         (verse) => verse.id,

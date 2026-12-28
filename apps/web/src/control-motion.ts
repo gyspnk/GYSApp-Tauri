@@ -1,13 +1,13 @@
 import { triggerElementRipple } from "./ripple.js";
 
 const RIPPLE_SELECTOR =
-  ".primary-button, .secondary-button, .quiet-button, .danger-button, .icon-button, .text-button, .home-portal, .more-library-link, .more-setting-row, .continue-item, .nav-item, .topbar-appearance-button, .account-button, .search-trigger, .accent-palette-item, .audio-setting-preview, .kidung-rail-row, .kidung-rail-toggle, .kidung-rail-expand-btn, .viewer-chrome-button, .hymn-action, .hymn-partitur-toggle, .hymn-more-actions-summary, .pdf-music-summary, .kidung-mode-cycle, .add-to-playlist-btn, .control-select-trigger, .control-select-option, .reader-context-button, .reader-context-book-picker, .lyrics-hdr-btn, .lyrics-ctrl-btn, .egys-provider, .pujian-title, .kidung-playlist-song, .kidung-queue-transport-btn, .kidung-queue-chip, .kidung-queue-quickadd-btn, .hamburger-item, .hamburger-drawer-close, .typography-step-btn, .faith-row-item, .literature-row, .suara-library-item";
+  ".primary-button, .secondary-button, .quiet-button, .danger-button, .icon-button, .text-button, .more-library-link, .more-setting-row, .continue-item, .nav-item, .topbar-appearance-button, .account-button, .search-trigger, .accent-palette-item, .audio-setting-preview, .kidung-rail-row, .kidung-rail-toggle, .kidung-rail-expand-btn, .viewer-chrome-button, .hymn-action, .hymn-partitur-toggle, .hymn-more-actions-summary, .pdf-music-summary, .kidung-mode-cycle, .add-to-playlist-btn, .control-select-trigger, .control-select-option, .reader-context-button, .reader-context-book-picker, .lyrics-hdr-btn, .lyrics-ctrl-btn, .egys-provider, .pujian-title, .kidung-playlist-song, .kidung-queue-transport-btn, .kidung-queue-chip, .kidung-queue-quickadd-btn, .hamburger-item, .hamburger-drawer-close, .typography-step-btn, .faith-row-item, .literature-row, .suara-library-item";
 
 const SURFACE_PRESS_SELECTOR =
-  ".home-portal, .more-library-link, .more-setting-row, .continue-item, .kidung-rail-row, .pujian-title, .literature-row, .suara-library-item, .faith-row-item, .kidung-playlist-song, .kidung-saved-playlist-row, .hamburger-item";
+  ".more-library-link, .more-setting-row, .continue-item, .kidung-rail-row, .pujian-title, .literature-row, .suara-library-item, .faith-row-item, .kidung-playlist-song, .kidung-saved-playlist-row, .hamburger-item";
 
 const SPOTLIGHT_SELECTOR =
-  ".home-portal, .more-library-link, .continue-item, .primary-button, .pujian-item, .kidung-playlist-list > li, .kidung-saved-playlist-row, .kidung-queue-hero, .more-setting-row, .literature-row, .suara-library-item, .faith-row-item, .hamburger-item";
+  ".more-library-link, .continue-item, .primary-button, .pujian-item, .kidung-playlist-list > li, .kidung-saved-playlist-row, .kidung-queue-hero, .more-setting-row, .literature-row, .suara-library-item, .faith-row-item, .hamburger-item";
 
 const DISMISSABLE_DETAILS_SELECTOR =
   ".hymn-more-actions[open], .hymn-reader-settings[open], .media-advanced-controls[open], .pdf-music-menu[open], .faith-pdf-sources[open], .kidung-row-menu[open]";
@@ -85,6 +85,16 @@ export function installControlMotion(): () => void {
     pressed.clear();
   };
 
+  let rectCache = new WeakMap<HTMLElement, { rect: DOMRect; ts: number }>();
+  const clearRectCache = () => {
+    rectCache = new WeakMap();
+  };
+  window.addEventListener("scroll", clearRectCache, {
+    capture: true,
+    passive: true,
+  });
+  window.addEventListener("resize", clearRectCache, { passive: true });
+
   const onPointerMove = (event: PointerEvent) => {
     if (
       reduced.matches ||
@@ -104,9 +114,17 @@ export function installControlMotion(): () => void {
       const item = pendingSpotlight;
       pendingSpotlight = null;
       if (!item || !item.el.isConnected) return;
-      const rect = item.el.getBoundingClientRect();
-      item.el.style.setProperty("--pointer-x", `${item.x - rect.left}px`);
-      item.el.style.setProperty("--pointer-y", `${item.y - rect.top}px`);
+      const now = performance.now();
+      let cached = rectCache.get(item.el);
+      if (!cached || now - cached.ts > 150) {
+        cached = { rect: item.el.getBoundingClientRect(), ts: now };
+        rectCache.set(item.el, cached);
+      }
+      item.el.style.setProperty(
+        "--pointer-x",
+        `${item.x - cached.rect.left}px`,
+      );
+      item.el.style.setProperty("--pointer-y", `${item.y - cached.rect.top}px`);
     });
   };
 
@@ -165,6 +183,8 @@ export function installControlMotion(): () => void {
   reduced.addEventListener("change", release);
 
   return () => {
+    window.removeEventListener("scroll", clearRectCache, { capture: true });
+    window.removeEventListener("resize", clearRectCache);
     if (spotlightRaf) window.cancelAnimationFrame(spotlightRaf);
     running.forEach((animation) => animation.cancel());
     document.documentElement.classList.remove("has-control-motion");

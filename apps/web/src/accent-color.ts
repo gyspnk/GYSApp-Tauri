@@ -255,4 +255,17 @@ if (typeof window !== "undefined") {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") syncNativeAccent();
   });
+  window.addEventListener("gys-cloud-sync-applied", () => {
+    const next = activeStorage.getItem(STORAGE_KEY) ?? DEFAULT_ACCENT_COLOR;
+    if (next === currentAccent) return;
+    currentAccent = next;
+    applyAccentToDocument(next);
+    for (const listener of listeners) {
+      try {
+        listener();
+      } catch {
+        // noop
+      }
+    }
+  });
 }

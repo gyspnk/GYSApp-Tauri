@@ -40,6 +40,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @gys/contracts build && pnpm --filter @gys/domain build
       - name: Synthesize Indonesian speech without an API key
         id: smoke
         run: pnpm tts:live

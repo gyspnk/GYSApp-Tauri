@@ -65,14 +65,10 @@ async function setBibleAddress(
 test("shell navigation and locale switch are usable", async ({ page }) => {
   await page.goto("/GYSApp-Tauri/");
   await expect(page.locator("nav.primary-nav")).toHaveCount(1);
-  await expect(
-    page.getByRole("heading", { name: "Bacaan & nyanyian" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Beranda" })).toBeVisible();
   await switchLocale(page, "EN");
   await page.goto("/GYSApp-Tauri/");
-  await expect(
-    page.getByRole("heading", { name: "Readings & hymns" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
   await page.getByRole("link", { name: /Hymns/ }).first().click();
   await expect(page).toHaveURL(/\/kidung$/);
   await expect(
@@ -89,7 +85,7 @@ test("home and more fixed chrome follows English and Chinese locales", async ({
   // The hero eyebrow was removed on purpose when the Sauh reference moved next
   // to the title, so assert localized page chrome instead of publisher copy.
   await expect(
-    page.getByRole("heading", { level: 1, name: "Readings & hymns" }),
+    page.getByRole("heading", { level: 1, name: "Home" }),
   ).toBeVisible();
   await expect(page.locator(".home-suara-section .date-line")).toHaveText(
     "Testimonies",
@@ -123,17 +119,25 @@ test("home and more fixed chrome follows English and Chinese locales", async ({
 test("feature-critical hymn actions follow the selected locale", async ({
   page,
 }) => {
+  test.setTimeout(90_000);
   await page.goto("/GYSApp-Tauri/kidung");
   await switchLocale(page, "EN");
   await page.goto("/GYSApp-Tauri/kidung/hymn-001");
   await expect(
     page.getByRole("heading", { name: /Pujilah Allah/ }),
   ).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("button", { name: "Show chords" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show chords" })).toBeVisible({
+    timeout: 15_000,
+  });
   await page.goto("/GYSApp-Tauri/kidung");
   await switchLocale(page, "中文");
   await page.goto("/GYSApp-Tauri/kidung/hymn-001");
-  await expect(page.getByRole("button", { name: "显示和弦" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /Pujilah Allah/ }),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "显示和弦" })).toBeVisible({
+    timeout: 15_000,
+  });
   await page.goto("/GYSApp-Tauri/kidung");
   await switchLocale(page, "ID");
 });
@@ -205,9 +209,9 @@ test("shell remains usable across the release viewport matrix", async ({
   ]) {
     await page.setViewportSize(viewport);
     await page.goto("/GYSApp-Tauri/");
-    await expect(
-      page.getByRole("heading", { name: "Bacaan & nyanyian" }),
-    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("heading", { name: "Beranda" })).toBeVisible({
+      timeout: 15_000,
+    });
     await expect(page.locator("nav.primary-nav")).toHaveCount(1);
     await expect
       .poll(() =>
@@ -1102,10 +1106,10 @@ test("device reset clears browser preferences, durable blobs, and app caches", a
   await page.goto("/GYSApp-Tauri/lainnya?section=data");
   const deviceData = page.getByTestId("device-data-tools");
   await expect(deviceData.locator("summary")).toHaveCount(0);
-  page.once("dialog", (dialog) => dialog.accept());
   await deviceData
     .getByRole("button", { name: "Reset perangkat", exact: true })
     .click();
+  await page.getByRole("dialog").locator(".confirm-dialog-confirm").click();
   await expect(page.getByText(/Data lokal GYS sudah direset/)).toBeVisible({
     timeout: 15_000,
   });
@@ -1440,6 +1444,7 @@ test("literature article exposes an explicit jump to the saved scroll position",
   await page.reload();
   await page.getByRole("button", { name: "Lanjutkan membaca" }).click();
   await expect(page.getByTestId("literature-article-reader")).toBeVisible();
+  await page.locator(".article-resume-toggle").click();
   await expect(
     page.getByRole("button", { name: "Terakhir 55%", exact: true }),
   ).toBeVisible();

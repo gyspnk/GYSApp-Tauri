@@ -101,6 +101,7 @@ export function EgysGoogleButton({
           ref={host}
           className="egys-google-button"
           inert={status !== "ready"}
+          aria-hidden={status !== "ready"}
         />
         {status !== "ready" && (
           // Never inert: a press while the script is still loading restarts the

@@ -2212,7 +2212,6 @@ details[open] > .device-data-summary > svg:last-child {
 
 :root[data-ui-density="comfortable"]
   :is(
-    .home-portal,
     .continue-item,
     .faith-row,
     .more-setting-row,
@@ -2254,8 +2253,7 @@ details[open] > .device-data-summary > svg:last-child {
 }
 
 /* ── Bible Reader Header Controls, Drawer Items & Speech Card ── */
-.reader-context-actions,
-.reader-context-settings {
+.reader-context-actions {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2628,7 +2626,6 @@ details[open] > .device-data-summary > svg:last-child {
   align-items: center;
   gap: 8px;
 }
-.theme-select,
 .version-select {
   min-width: 0;
 }

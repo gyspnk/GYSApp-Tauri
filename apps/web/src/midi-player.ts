@@ -382,6 +382,7 @@ export class BrowserMidiPlayer {
   private workerReady: Promise<void> | undefined;
   private workerReadyReject: ((reason?: unknown) => void) | undefined;
   private workerReadyTimer: number | undefined;
+  private idleWorkerTimer: number | undefined;
   private soundfont: Uint8Array | undefined;
   private soundfontName = BUNDLED_SOUNDFONT;
   private soundfontLoad: Promise<void> | undefined;
@@ -505,6 +506,7 @@ export class BrowserMidiPlayer {
       keepPlaying?: boolean;
     } = {},
   ): Promise<boolean> {
+    this.clearIdleWorkerTimer();
     const generation = this.operationGate.next();
     this.cancelPreloads();
     const keepPlaying = options.keepPlaying && this.crossfadeMs > 0;
@@ -515,37 +517,46 @@ export class BrowserMidiPlayer {
     // opened must survive the first load; every other song starts at its own
     // detected values.
     const saved = this.songOverrides[songId];
-    let restoredTempo = false;
-    let restoredTranspose = false;
+    let restoredTempo: number | undefined;
+    let restoredTranspose: number | undefined;
     if (!this.state.songId && saved?.tempo !== undefined) {
-      this.state.tempo = saved.tempo;
+      restoredTempo = saved.tempo;
       this.tempoOverride = true;
-      restoredTempo = true;
     }
     if (!this.state.songId && saved?.transpose !== undefined) {
-      this.state.transpose = saved.transpose;
+      restoredTranspose = saved.transpose;
       this.transposeOverride = true;
-      restoredTranspose = true;
     }
     if (
       options.tempo !== undefined &&
-      !restoredTempo &&
+      restoredTempo === undefined &&
       this.state.songId !== songId
     )
       this.tempoOverride = false;
     if (
       options.transpose !== undefined &&
-      !restoredTranspose &&
+      restoredTranspose === undefined &&
       this.state.songId !== songId
     )
       this.transposeOverride = false;
-    const tempo = this.tempoOverride
-      ? this.state.tempo
-      : options.tempo !== undefined
-        ? clampTempo(options.tempo)
-        : savedMidiPreferences.tempo === undefined && !this.state.songId
-          ? Math.round(midi.tempo)
-          : this.state.tempo;
+    const tempo =
+      restoredTempo !== undefined
+        ? restoredTempo
+        : this.tempoOverride
+          ? this.state.tempo
+          : options.tempo !== undefined
+            ? clampTempo(options.tempo)
+            : savedMidiPreferences.tempo === undefined && !this.state.songId
+              ? Math.round(midi.tempo)
+              : this.state.tempo;
+    const transpose =
+      restoredTranspose !== undefined
+        ? restoredTranspose
+        : this.transposeOverride
+          ? this.state.transpose
+          : options.transpose !== undefined
+            ? clampTranspose(options.transpose)
+            : this.state.transpose;
     this.current = midi;
     this.rawMidi = options.rawMidi?.slice();
     this.sourceHash = options.sourceHash ?? "";
@@ -563,10 +574,12 @@ export class BrowserMidiPlayer {
       title,
       duration,
       position: 0,
-      tempo,
-      transpose: this.transposeOverride
-        ? this.state.transpose
-        : (options.transpose ?? this.state.transpose),
+      ...(restoredTempo !== undefined || tempo !== this.state.tempo
+        ? { tempo }
+        : {}),
+      ...(restoredTranspose !== undefined || transpose !== this.state.transpose
+        ? { transpose }
+        : {}),
       backend: "idle",
       loadingProgress: 0,
       error: undefined,
@@ -688,6 +701,7 @@ export class BrowserMidiPlayer {
   public async play(): Promise<void> {
     if (!this.current || !this.state.songId)
       throw new Error("MIDI is not loaded");
+    this.clearIdleWorkerTimer();
     const generation = this.operationGate.next();
     const audio = this.ensureAudio();
     // Publish playback intent before resuming the context. Concurrent PDF
@@ -759,6 +773,7 @@ export class BrowserMidiPlayer {
     this.cancelPreloads();
     this.stopAudio();
     if (this.state.songId) this.patch({ status: "stopped", position: 0 });
+    this.scheduleIdleWorkerRelease();
   }
 
   /** Close the MIDI session, including in-flight playback, without dropping PCM caches. */
@@ -919,6 +934,7 @@ export class BrowserMidiPlayer {
   }
 
   public destroy(): void {
+    this.clearIdleWorkerTimer();
     this.operationGate.next();
     this.cancelPreloads();
     this.cancelWorker(new Error("MIDI player destroyed"));
@@ -942,6 +958,7 @@ export class BrowserMidiPlayer {
       request.rawMidi.byteLength === 0
     )
       return false;
+    this.clearIdleWorkerTimer();
     const generation = this.preloadGeneration;
     await this.prepareSoundfont();
     if (generation !== this.preloadGeneration) return false;
@@ -1019,7 +1036,30 @@ export class BrowserMidiPlayer {
     this.cancelWorker(new StaleMidiOperation());
   }
 
+  private clearIdleWorkerTimer(): void {
+    if (this.idleWorkerTimer !== undefined) {
+      window.clearTimeout(this.idleWorkerTimer);
+      this.idleWorkerTimer = undefined;
+    }
+  }
+
+  private scheduleIdleWorkerRelease(): void {
+    if (typeof window === "undefined" || !this.worker) return;
+    this.clearIdleWorkerTimer();
+    this.idleWorkerTimer = window.setTimeout(() => {
+      this.idleWorkerTimer = undefined;
+      if (
+        this.state.status === "playing" ||
+        this.state.status === "loading" ||
+        this.pending.size > 0
+      )
+        return;
+      this.cancelWorker(new StaleMidiOperation());
+    }, 30_000);
+  }
+
   private cancelWorker(reason: Error): void {
+    this.clearIdleWorkerTimer();
     const worker = this.worker;
     this.worker = undefined;
     if (this.workerReadyTimer !== undefined)
@@ -1419,6 +1459,7 @@ export class BrowserMidiPlayer {
       // A previous deck can finish while the next song is still rendering.
       if (this.state.status !== "playing") return;
       this.patch({ status: "stopped", position: 0 });
+      this.scheduleIdleWorkerRelease();
       for (const listener of this.endedListeners) listener();
     };
     source.start(0, safePosition);
@@ -1464,6 +1505,7 @@ export class BrowserMidiPlayer {
       ) {
         this.stopAudio();
         this.patch({ status: "stopped", position: 0 });
+        this.scheduleIdleWorkerRelease();
         for (const listener of this.endedListeners) listener();
       }
     }, 250);

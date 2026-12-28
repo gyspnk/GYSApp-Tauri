@@ -1,5 +1,4 @@
 import { LoadingProgress } from "./loading-progress.js";
-import { prefetchOnIdle } from "./idle-prefetch.js";
 import { useReadinessMarker } from "./readiness.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -103,28 +102,6 @@ export function HomePage({ locale }: { locale: Locale }) {
       }),
     [],
   );
-  // Suara is one tap away and its snapshot is a 22 KB gzip; warming it while
-  // the reader looks at the verse keeps the first Suara visit out of the cold
-  // fetch. The helper skips data-saver and 2G links on purpose.
-  useEffect(() => {
-    const connection = (
-      navigator as Navigator & {
-        connection?: { saveData?: boolean; effectiveType?: string };
-      }
-    ).connection;
-    const cancelSuara = prefetchOnIdle(
-      `${import.meta.env.BASE_URL}offline/suara-sejati.json`,
-      connection ? { connection } : {},
-    );
-    const cancelLiterature = prefetchOnIdle(
-      `${import.meta.env.BASE_URL}offline/literature.json`,
-      connection ? { connection } : {},
-    );
-    return () => {
-      cancelSuara();
-      cancelLiterature();
-    };
-  }, []);
   const hasActivity = Boolean(activity.bible || activity.hymn);
   // An outdated snapshot must not trigger an endless revalidation loop
   // (forced re-fetch -> setSauh -> effect -> fetch again): throttle at most
@@ -292,40 +269,6 @@ export function HomePage({ locale }: { locale: Locale }) {
             <h1 className="home-heading">{translate(locale, "nav.home")}</h1>
           </div>
         </section>
-        <nav
-          className="home-portals"
-          aria-label={translate(locale, "home.overview")}
-        >
-          {(
-            [
-              ["/bible", "bible", "home.bibleVersion"],
-              ["/kidung", "kidung", "home.hymnLabel"],
-              ["/iman", "iman", "home.reading"],
-            ] as const
-          ).map(([path, key, subKey]) => (
-            <Link className="home-portal" to={path} key={path}>
-              <span className="home-portal-badge" aria-hidden="true">
-                <Icon
-                  name={
-                    key === "kidung"
-                      ? "music"
-                      : key === "iman"
-                        ? "faith"
-                        : "bible"
-                  }
-                  size={24}
-                />
-              </span>
-              <span className="portal-copy">
-                <strong>{translate(locale, `nav.${key}`)}</strong>
-                <small>{translate(locale, subKey)}</small>
-              </span>
-              <span className="home-portal-arrow" aria-hidden="true">
-                <Icon name="chevronRight" size={16} />
-              </span>
-            </Link>
-          ))}
-        </nav>
       </header>
       <section
         className="home-grid"

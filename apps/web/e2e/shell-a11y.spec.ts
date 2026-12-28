@@ -367,9 +367,9 @@ for (const viewport of [
     await prepareHome(page);
     await page.setViewportSize(viewport);
     await page.goto("/GYSApp-Tauri/");
-    await expect(
-      page.getByRole("heading", { name: "Bacaan & nyanyian" }),
-    ).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "Beranda" })).toBeVisible({
+      timeout: 30_000,
+    });
     await expect(page.locator(".verse-panel .sauh-card-body")).toBeVisible();
     await expect(
       page.locator(".home-suara-section .suara-library-item").first(),
@@ -706,7 +706,7 @@ test("the collection chip's aria-controls resolves to its listbox", async ({
 // sometimes ran during the view transition, when the outgoing document was
 // already gone and axe reported a page with no h1.
 const THEME_ROUTES = [
-  { name: "beranda", path: "/", ready: ".home-portals" },
+  { name: "beranda", path: "/", ready: ".home-grid" },
   {
     name: "alkitab",
     path: "/bible?book=kejadian&chapter=1",

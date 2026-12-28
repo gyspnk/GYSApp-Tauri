@@ -3,6 +3,7 @@ import {
   isCustomHighlightColor,
 } from "./bible-highlights.js";
 import {
+  memo,
   useEffect,
   useMemo,
   useRef,
@@ -18,7 +19,7 @@ import type { BibleVerse } from "@gys/domain";
 import { translate, type Locale } from "./i18n.js";
 import { BibleVerseText } from "./bible-verse-text.js";
 
-export function ChapterPane({
+export const ChapterPane = memo(function ChapterPane({
   locale,
   book,
   chapter,
@@ -88,6 +89,15 @@ export function ChapterPane({
     y?: number;
     long?: boolean;
   }>({ timer: undefined });
+  useEffect(
+    () => () => {
+      if (press.current.timer !== undefined) {
+        window.clearTimeout(press.current.timer);
+        press.current.timer = undefined;
+      }
+    },
+    [],
+  );
   const mountedChapterRef = useRef<string | undefined>(undefined);
   useEffect(() => {
     const currentKey = `${book.id}:${chapter}`;
@@ -435,4 +445,4 @@ export function ChapterPane({
       </div>
     </section>
   );
-}
+});

@@ -62,9 +62,9 @@
       "kind": "pack",
       "source": "local",
       "path": "offline/faith.json",
-      "version": "8f8ef9a7c4113425660b4d90b673ce2c5bcf93855d3b731d677a7a41f1ea2f98",
-      "sha256": "8f8ef9a7c4113425660b4d90b673ce2c5bcf93855d3b731d677a7a41f1ea2f98",
-      "bytes": 8326,
+      "version": "3ff26fa896dc4f2b813683530c9e35d98b652a9b84602e4b3108b08285524db8",
+      "sha256": "3ff26fa896dc4f2b813683530c9e35d98b652a9b84602e4b3108b08285524db8",
+      "bytes": 8376,
       "status": "available",
       "lastUpdated": "2026-10-11T14:44:32.743Z"
     },

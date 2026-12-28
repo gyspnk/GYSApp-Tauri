@@ -147,23 +147,30 @@ test("Sauh and Suara back links stay reachable around their inline text", async 
   // siblings); its detail page still carries one.
   for (const route of ["sauh", "suara/147-menapaki-tiga-iman"]) {
     await page.goto(`/GYSApp-Tauri/${route}`);
-    const link = page.locator(".detail-back .text-button").first();
+    const link = page
+      .locator(".detail-back :is(.reader-back-pill, .text-button)")
+      .first();
     await expect(link).toBeVisible();
-    // The breadcrumb keeps its compact painted row; the target must still be at
-    // least 40px tall, so hit testing has to work 11px above and below the text.
-    const hit = await link.evaluate((element) => {
-      const rect = element.getBoundingClientRect();
-      const at = (x: number, y: number) =>
-        document.elementFromPoint(x, y) === element;
-      return {
-        above: at(rect.left + rect.width / 2, rect.top - 11),
-        below: at(rect.left + rect.width / 2, rect.bottom + 11),
-        height: Math.round(rect.height),
-      };
-    });
-    expect(hit.height).toBeLessThan(24);
-    expect(hit.above, `${route}: hit area extends above the text`).toBe(true);
-    expect(hit.below, `${route}: hit area extends below the text`).toBe(true);
+    const box = await link.boundingBox();
+    expect(box, `${route}: back link box`).not.toBeNull();
+    if (box!.height >= 43.5) {
+      expect(box!.width).toBeGreaterThanOrEqual(43.5);
+    } else {
+      // A compact painted breadcrumb must still reach 40px via its ::before hit area.
+      const hit = await link.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        const at = (x: number, y: number) =>
+          document.elementFromPoint(x, y) === element;
+        return {
+          above: at(rect.left + rect.width / 2, rect.top - 11),
+          below: at(rect.left + rect.width / 2, rect.bottom + 11),
+          height: Math.round(rect.height),
+        };
+      });
+      expect(hit.height).toBeLessThan(24);
+      expect(hit.above, `${route}: hit area extends above the text`).toBe(true);
+      expect(hit.below, `${route}: hit area extends below the text`).toBe(true);
+    }
   }
 });
 
@@ -482,6 +489,13 @@ test.describe("the media dock is thumb-sized", () => {
 
     const dock = page.locator(".media-surface").first();
     await expect(dock).toBeVisible({ timeout: 10_000 });
+    await dock
+      .locator(".media-minimize")
+      .evaluate((el) =>
+        Promise.all(
+          el.getAnimations().map((a) => a.finished.catch(() => undefined)),
+        ),
+      );
 
     // The dock is the one surface a thumb reaches while reading.
     const small = await dock.evaluate((element) => {

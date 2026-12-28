@@ -177,3 +177,4 @@ export * from "./midi.js";
 export * from "./midi-playlist.js";
 export * from "./midi-parser.js";
 export * from "./midi-loader.js";
+export * from "./edge-ms-gec.js";

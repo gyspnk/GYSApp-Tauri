@@ -14,6 +14,7 @@ import { useSearchParams } from "react-router-dom";
 import { translate, type Locale } from "./i18n.js";
 import { Icon } from "./icons.js";
 import { isTauriShell } from "./native-platform.js";
+import { bffPdfUrl } from "./pdf-source.js";
 import { installReadingZoom } from "./reading-zoom.js";
 import {
   getCachedFaithPack,
@@ -207,10 +208,16 @@ export function FaithPage({ locale }: { locale: Locale }) {
 
   const closeModal = () => {
     if (isModalClosing) return;
-    setIsModalClosing(true);
     if (modalCloseTimerRef.current !== undefined) {
       window.clearTimeout(modalCloseTimerRef.current);
+      modalCloseTimerRef.current = undefined;
     }
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setSelected("");
+      setIsModalClosing(false);
+      return;
+    }
+    setIsModalClosing(true);
     modalCloseTimerRef.current = window.setTimeout(() => {
       setSelected("");
       setIsModalClosing(false);
@@ -220,10 +227,16 @@ export function FaithPage({ locale }: { locale: Locale }) {
 
   const closeNote = () => {
     if (isNoteClosing) return;
-    setIsNoteClosing(true);
     if (noteCloseTimerRef.current !== undefined) {
       window.clearTimeout(noteCloseTimerRef.current);
+      noteCloseTimerRef.current = undefined;
     }
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setNotePopupOpen(false);
+      setIsNoteClosing(false);
+      return;
+    }
+    setIsNoteClosing(true);
     noteCloseTimerRef.current = window.setTimeout(() => {
       setNotePopupOpen(false);
       setIsNoteClosing(false);
@@ -269,18 +282,24 @@ export function FaithPage({ locale }: { locale: Locale }) {
     : undefined;
 
   const noteKey = (number: string) => `gys-faith-note-${number}`;
+  const readNote = (number: string) => {
+    try {
+      return localStorage.getItem(noteKey(number)) ?? "";
+    } catch {
+      return "";
+    }
+  };
   const savedNotes = useMemo(
     () =>
       items
         .map((item) => ({
           item,
-          text: localStorage.getItem(noteKey(item.number)) ?? "",
+          text: readNote(item.number),
         }))
         .filter((entry) => Boolean(entry.text.trim())),
     [items, noteRevision],
   );
-  const hasNote = (number: string) =>
-    Boolean(localStorage.getItem(noteKey(number))?.trim());
+  const hasNote = (number: string) => Boolean(readNote(number).trim());
 
   // Klik pokok yang sama lagi → deselect (persis pola ayat di Alkitab).
   const toggleSelected = (number: string) => {
@@ -321,25 +340,33 @@ export function FaithPage({ locale }: { locale: Locale }) {
 
   const openNote = () => {
     if (!active) return;
-    setNoteDraft(localStorage.getItem(noteKey(active.number)) ?? "");
+    setNoteDraft(readNote(active.number));
     setNotePopupOpen(true);
   };
   const saveNote = () => {
     if (!active) return;
-    localStorage.setItem(noteKey(active.number), noteDraft.trim());
+    try {
+      localStorage.setItem(noteKey(active.number), noteDraft.trim());
+    } catch {
+      // Storage may be unavailable or full.
+    }
     setNoteRevision((revision) => revision + 1);
     flash(translate(locale, "faith.noteSaved"));
     closeNote();
   };
   const deleteNote = (number: string) => {
-    localStorage.removeItem(noteKey(number));
+    try {
+      localStorage.removeItem(noteKey(number));
+    } catch {
+      // Storage may be unavailable.
+    }
     setNoteRevision((revision) => revision + 1);
     if (active?.number === number) setNoteDraft("");
   };
   const openOtherNote = (number: string) => {
     setSelected(number);
     const item = items.find((candidate) => candidate.number === number);
-    setNoteDraft(localStorage.getItem(noteKey(number)) ?? "");
+    setNoteDraft(readNote(number));
     if (item) setNotePopupOpen(true);
   };
 
@@ -855,6 +882,9 @@ export function FaithPage({ locale }: { locale: Locale }) {
                 >
                   <FaithPdfReader
                     src={faithPdfUrl(pdfRead.url)}
+                    {...(isTauriShell()
+                      ? { fallbackSrc: bffPdfUrl(pdfRead.url) }
+                      : {})}
                     initialPage={pdfProgress?.page ?? 1}
                     locale={locale}
                     title={pdfRead.title}

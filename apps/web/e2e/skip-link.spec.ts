@@ -25,7 +25,7 @@ test.describe("skip link", () => {
     }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/GYSApp-Tauri/");
-      await expect(page.locator(".home-portals")).toBeVisible({
+      await expect(page.locator(".home-grid")).toBeVisible({
         timeout: 30_000,
       });
 

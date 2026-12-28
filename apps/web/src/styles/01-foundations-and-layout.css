@@ -324,7 +324,7 @@ img {
   min-width: 0;
   max-width: 100%;
   min-height: 0;
-  transition: grid-template-columns var(--motion-slow) var(--ease-out);
+  transition: grid-template-columns 220ms var(--ease-out);
 }
 .workspace.is-sidebar-collapsed {
   grid-template-columns: var(--sidebar-collapsed-width) minmax(0, 1fr);

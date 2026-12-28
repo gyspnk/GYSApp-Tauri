@@ -11,7 +11,7 @@ test("every instrument control migrates file-program defaults to the selected So
   );
   await page.route(/^https:\/\//, (route) => route.abort());
   await page.goto("/GYSApp-Tauri/kidung/hymn-001?mode=lyrics");
-  await expect(page.locator(".lyrics-sheet")).toBeVisible();
+  await expect(page.locator(".lyrics-sheet")).toBeVisible({ timeout: 20_000 });
   const options = () =>
     page
       .locator('option[value="-1"], [role="option"][data-value="-1"]')

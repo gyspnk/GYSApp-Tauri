@@ -29,7 +29,7 @@ test.describe("document language", () => {
         );
       }, locale);
       await page.goto("/GYSApp-Tauri/");
-      await expect(page.locator(".home-portals")).toBeVisible({
+      await expect(page.locator(".home-grid")).toBeVisible({
         timeout: 30_000,
       });
       await expect(page.locator("html")).toHaveAttribute("lang", lang);
@@ -49,7 +49,7 @@ test.describe("document language", () => {
       );
     });
     await page.goto("/GYSApp-Tauri/");
-    await expect(page.locator(".home-portals")).toBeVisible({
+    await expect(page.locator(".home-grid")).toBeVisible({
       timeout: 30_000,
     });
     await expect(page.locator("html")).toHaveAttribute("lang", "id");

@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 // without a guard would pass all of them. This walks every route and asks the
 // browser which animations are actually running.
 const SURFACES = [
-  { path: "/", ready: ".home-portals" },
+  { path: "/", ready: ".home-grid" },
   { path: "/kidung", ready: ".pujian-list > li" },
   { path: "/kidung/hymn-001", ready: ".hymn-text-title h1" },
   { path: "/bible?book=kejadian&chapter=1", ready: ".verse-content" },

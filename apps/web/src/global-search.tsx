@@ -42,6 +42,7 @@ type SearchEntry = {
   title: string;
   detail: string;
   searchText: string;
+  searchTextLower: string;
   href?: string;
   external?: boolean;
 };
@@ -79,14 +80,18 @@ function faithEntries(value: unknown): SearchEntry[] {
   if (!Array.isArray(faith)) return [];
   return faith.flatMap((group) =>
     Array.isArray(group.content)
-      ? group.content.map((item) => ({
-          id: `${group.language}-${item.number}`,
-          kind: "faith" as const,
-          title: `Pokok ${item.number}`,
-          detail: group.language,
-          searchText: `${item.number} ${item.text}`,
-          href: `/iman?item=${encodeURIComponent(item.number)}`,
-        }))
+      ? group.content.map((item) => {
+          const searchText = `${item.number} ${item.text}`;
+          return {
+            id: `${group.language}-${item.number}`,
+            kind: "faith" as const,
+            title: item.number,
+            detail: group.language,
+            searchText,
+            searchTextLower: searchText.toLowerCase(),
+            href: `/iman?item=${encodeURIComponent(item.number)}`,
+          };
+        })
       : [],
   );
 }
@@ -100,43 +105,51 @@ function createIndex(
 ): SearchEntry[] {
   const entries: SearchEntry[] = [];
   for (const hymn of hymns) {
+    const searchText = `${hymn.number} ${hymn.title} ${hymn.lyrics}`;
     entries.push({
       id: hymn.id,
       kind: "hymn",
       title: `${String(hymn.number).padStart(3, "0")} · ${hymn.title}`,
-      detail: `Kidung · ${hymn.book}`,
-      searchText: `${hymn.number} ${hymn.title} ${hymn.lyrics}`,
+      detail: hymn.book,
+      searchText,
+      searchTextLower: searchText.toLowerCase(),
       href: `/kidung/${hymn.id}`,
     });
   }
   for (const item of literature.items) {
+    const searchText = `${item.title} ${item.description} ${item.category}`;
     entries.push({
       id: item.id,
       kind: "literature",
       title: item.title,
-      detail: `Literatur · ${item.category}`,
-      searchText: `${item.title} ${item.description} ${item.category}`,
+      detail: item.category,
+      searchText,
+      searchTextLower: searchText.toLowerCase(),
       href: `/literatur/${encodeURIComponent(item.id)}`,
     });
   }
   entries.push(...faithEntries(faith));
   for (const item of sauh) {
+    const searchText = `${item.title} ${item.reference ?? ""} ${item.verse ?? ""} ${item.body}`;
     entries.push({
       id: item.id,
       kind: "sauh",
       title: item.title,
       detail: `Sauh Bagi Jiwa${item.reference ? ` · ${item.reference}` : ""}`,
-      searchText: `${item.title} ${item.reference ?? ""} ${item.verse ?? ""} ${item.body}`,
+      searchText,
+      searchTextLower: searchText.toLowerCase(),
       href: "/sauh",
     });
   }
   for (const item of suara.items) {
+    const searchText = `${item.title} ${item.excerpt}`;
     entries.push({
       id: item.id,
       kind: "suara",
       title: item.title,
       detail: "Suara Sejati · tjc.org",
-      searchText: `${item.title} ${item.excerpt}`,
+      searchText,
+      searchTextLower: searchText.toLowerCase(),
       href: `/suara/${encodeURIComponent(item.id)}`,
     });
   }
@@ -407,14 +420,12 @@ export function GlobalSearch({
   );
 
   const results = useMemo(() => {
-    const normalized = deferredQuery.trim().toLocaleLowerCase(locale);
+    const normalized = deferredQuery.trim().toLowerCase();
     if (normalized.length < 2) return [];
     return entries
-      .filter((entry) =>
-        entry.searchText.toLocaleLowerCase(locale).includes(normalized),
-      )
+      .filter((entry) => entry.searchTextLower.includes(normalized))
       .slice(0, 30);
-  }, [deferredQuery, entries, locale]);
+  }, [deferredQuery, entries]);
 
   // Curated title matches stay first; verse-level Bible matches are appended
   // so the existing hymn-first navigation contract keeps its behavior.
@@ -525,7 +536,15 @@ export function GlobalSearch({
             <button
               className="quiet-button"
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={() => {
+                setStatus("loading");
+                void ensureIndex()
+                  .then((value) => {
+                    setEntries(value);
+                    setStatus("ready");
+                  })
+                  .catch(() => setStatus("error"));
+              }}
             >
               {translate(locale, "search.reload")}
             </button>
@@ -555,7 +574,13 @@ export function GlobalSearch({
                           })
                         : entry.title}
                     </strong>
-                    <small>{entry.detail}</small>
+                    <small>
+                      {entry.kind === "hymn"
+                        ? `${translate(locale, "nav.kidung")} · ${entry.detail}`
+                        : entry.kind === "literature"
+                          ? `${translate(locale, "literature.title")} · ${entry.detail}`
+                          : entry.detail}
+                    </small>
                   </span>
                   <Icon name="chevronRight" size={18} />
                 </button>

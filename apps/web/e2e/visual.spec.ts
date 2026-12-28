@@ -148,6 +148,15 @@ async function prepare(page: Page): Promise<void> {
   await page.route("https://tjcorguploads.s3.amazonaws.com/**", (route) =>
     route.fulfill({ body: transparentArtwork, contentType: "image/png" }),
   );
+  // The About row displays the build's content hash from offline-shell-assets.json;
+  // pin it so JS/CSS edits that do not change layout never invalidate baselines.
+  await page.route("**/offline-shell-assets.json", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ buildId: "e2e-visual-build" }),
+    }),
+  );
   await preparePinnedReaderAssets(page);
 }
 
@@ -206,7 +215,7 @@ for (const surface of surfaces) {
       if (viewport.width <= 390) {
         const undersizedTargets = await page
           .locator(
-            ".search-trigger, .account-button, .topbar-appearance-button, .navigation-shell .nav-item, .more-cat-btn, .primary-button, .quiet-button",
+            ".search-trigger, .account-button, .topbar-appearance-button, .navigation-shell .nav-item, .primary-button, .quiet-button",
           )
           .evaluateAll((elements) =>
             elements.flatMap((element) => {

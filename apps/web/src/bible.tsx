@@ -30,27 +30,23 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
-  type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type TouchEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import {
-  SpeechEnginePreferenceSchema,
-  type BibleBook,
-  type BibleCrossReference,
-  type BibleReaderPack,
+import type {
+  BibleBook,
+  BibleCrossReference,
+  BibleReaderPack,
 } from "@gys/contracts";
 import { sanitizeBibleText, type BibleVerse } from "@gys/domain";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { translate, type Locale } from "./i18n.js";
 import {
-  bibleBookNames,
   parseBibleDeepLink,
   resolveBibleDeepLink,
 } from "./global-bible-search.js";
-import { Select } from "./select.js";
 import { setBibleActivity } from "./history.js";
 import { speechPlayer } from "./speech-player.js";
 import { bibleSpeechLanguage } from "./bible-language.js";
@@ -74,9 +70,6 @@ import { hapticTick } from "./haptics.js";
 import {
   BiblePickerModal,
   BibleQuickNavOverlay,
-  scrubBookIndex,
-  scrubChapterNumber,
-  scrubVerseNumber,
   type QuickNavDragState,
 } from "./bible-quick-nav.js";
 import {
@@ -153,6 +146,7 @@ function findNextTarget(
 
 const EMPTY_BOOKMARKS = new Set<string>();
 const EMPTY_HIGHLIGHTS: Record<string, string> = {};
+const EMPTY_VERSE_MAP = new Map<string, BibleVerse>();
 
 // Fixed overlays belong inside the app's main landmark: axe's `region` rule
 // reports page content that sits outside every landmark, and a body portal is
@@ -160,6 +154,76 @@ const EMPTY_HIGHLIGHTS: Record<string, string> = {};
 // layers; the body fallback keeps standalone renders working.
 function fixedOverlayRoot(): HTMLElement {
   return document.getElementById("main-content") ?? document.body;
+}
+
+function safeSetStorage(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Private browsing or quota errors must not break reading.
+  }
+}
+
+type PackIndex = {
+  byChapter: Map<string, BibleVerse[]>;
+  byId: Map<string, BibleVerse>;
+  sortedByNumericId: Array<{ num: number; verse: BibleVerse }>;
+};
+
+function numericVerseId(verse: BibleVerse): number {
+  return Number(verse.book) * 1_000_000 + verse.chapter * 1_000 + verse.verse;
+}
+
+function buildPackIndex(pack: BibleReaderPack): PackIndex {
+  const byChapter = new Map<string, BibleVerse[]>();
+  const byId = new Map<string, BibleVerse>();
+  const sortedByNumericId: Array<{ num: number; verse: BibleVerse }> = [];
+  for (const verse of pack.verses) {
+    const key = `${verse.book}:${verse.chapter}`;
+    let list = byChapter.get(key);
+    if (!list) {
+      list = [];
+      byChapter.set(key, list);
+    }
+    list.push(verse);
+    byId.set(verse.id, verse);
+    sortedByNumericId.push({ num: numericVerseId(verse), verse });
+  }
+  sortedByNumericId.sort((a, b) => a.num - b.num);
+  return { byChapter, byId, sortedByNumericId };
+}
+
+function buildChapterIndex(pack: BibleReaderPack): Map<string, BibleVerse[]> {
+  const byChapter = new Map<string, BibleVerse[]>();
+  for (const verse of pack.verses) {
+    const key = `${verse.book}:${verse.chapter}`;
+    let list = byChapter.get(key);
+    if (!list) {
+      list = [];
+      byChapter.set(key, list);
+    }
+    list.push(verse);
+  }
+  return byChapter;
+}
+
+function sliceVersesByNumericRange(
+  sorted: ReadonlyArray<{ num: number; verse: BibleVerse }>,
+  startId: number,
+  endId: number,
+): BibleVerse[] {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (sorted[mid]!.num < startId) lo = mid + 1;
+    else hi = mid;
+  }
+  const result: BibleVerse[] = [];
+  for (let i = lo; i < sorted.length && sorted[i]!.num <= endId; i += 1) {
+    result.push(sorted[i]!.verse);
+  }
+  return result;
 }
 
 export function BiblePage({ locale }: { locale: Locale }) {
@@ -199,6 +263,36 @@ export function BiblePage({ locale }: { locale: Locale }) {
   const [customHighlightColors, setCustomHighlightColors] = useState(
     readCustomHighlightColors,
   );
+  useEffect(() => {
+    const onCloudSyncApplied = () => {
+      setBookmarks(readStringSet(BOOKMARKS_KEY));
+      setNotes(readBibleNotes());
+      setHighlights(readBibleHighlights());
+      setCustomHighlightColors(readCustomHighlightColors());
+    };
+    window.addEventListener("gys-cloud-sync-applied", onCloudSyncApplied);
+    return () =>
+      window.removeEventListener("gys-cloud-sync-applied", onCloudSyncApplied);
+  }, []);
+  const quickNavSuppressTimerRef = useRef<number | undefined>(undefined);
+  const copiedTimerRef = useRef<number | undefined>(undefined);
+  const noteFocusTimerRef = useRef<number | undefined>(undefined);
+  const scrollIntoViewTimerRef = useRef<number | undefined>(undefined);
+  const bookRef = useRef<BibleBook | undefined>(undefined);
+  const booksRef = useRef<BibleBook[]>([]);
+  const chapterRef = useRef(1);
+  useEffect(() => {
+    return () => {
+      if (quickNavSuppressTimerRef.current !== undefined)
+        window.clearTimeout(quickNavSuppressTimerRef.current);
+      if (copiedTimerRef.current !== undefined)
+        window.clearTimeout(copiedTimerRef.current);
+      if (noteFocusTimerRef.current !== undefined)
+        window.clearTimeout(noteFocusTimerRef.current);
+      if (scrollIntoViewTimerRef.current !== undefined)
+        window.clearTimeout(scrollIntoViewTimerRef.current);
+    };
+  }, []);
   const [selectedVerseId, setSelectedVerseId] = useState<string>();
   const [multiVerseIds, setMultiVerseIds] = useState<string[]>([]);
   const multiAnchorRef = useRef<string | undefined>(undefined);
@@ -211,7 +305,6 @@ export function BiblePage({ locale }: { locale: Locale }) {
   const [speechControlsOpen, setSpeechControlsOpen] = useState(
     () => searchParams.get("settings") === "audio",
   );
-  const [readerActionsOpen, setReaderActionsOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [selectionToolbar, setSelectionToolbar] = useState<
     SelectionToolbarState | undefined
@@ -366,13 +459,14 @@ export function BiblePage({ locale }: { locale: Locale }) {
     };
   }, []);
 
-  const startQuickNav = (event: ReactPointerEvent<HTMLElement>) => {
+  const startQuickNav = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     pickerTriggerRef.current = event.currentTarget;
     event.preventDefault();
     event.currentTarget.setPointerCapture?.(event.pointerId);
     suppressQuickNavClickRef.current = false;
-    const bookId = book?.id ?? selectedBook;
+    const bookId = bookRef.current?.id ?? selectedBookRef.current;
+    const currentChapter = chapterRef.current;
     quickNavRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -384,29 +478,35 @@ export function BiblePage({ locale }: { locale: Locale }) {
       activeColumn: "book",
       initialBookIndex: Math.max(
         0,
-        books.findIndex((candidate) => candidate.id === bookId),
+        booksRef.current.findIndex((candidate) => candidate.id === bookId),
       ),
-      initialChapter: chapter,
+      initialChapter: currentChapter,
       initialVerse: 1,
       currentBookId: bookId,
-      currentChapter: chapter,
+      currentChapter,
       currentVerse: 1,
     };
-  };
+  }, []);
 
-  const quickNavKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
-    if (!book) return;
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      openPickerModal(event.currentTarget);
-    } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
-      event.preventDefault();
-      setSelectedChapter((value) => Math.max(1, value - 1));
-    } else if (event.key === "ArrowDown" || event.key === "ArrowRight") {
-      event.preventDefault();
-      setSelectedChapter((value) => Math.min(book.chapters, value + 1));
-    }
-  };
+  const quickNavKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLElement>) => {
+      const currentBook = bookRef.current;
+      if (!currentBook) return;
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openPickerModal(event.currentTarget);
+      } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+        event.preventDefault();
+        setSelectedChapter((value) => Math.max(1, value - 1));
+      } else if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+        event.preventDefault();
+        setSelectedChapter((value) =>
+          Math.min(currentBook.chapters, value + 1),
+        );
+      }
+    },
+    [openPickerModal],
+  );
 
   const syncPaneByVerseAnchor = (
     source: HTMLDivElement,
@@ -501,7 +601,7 @@ export function BiblePage({ locale }: { locale: Locale }) {
         setPackState({ status: "loading" });
         setSelectedVerseId(undefined);
         setSelectedVersionCode(deepLink.version);
-        localStorage.setItem(VERSION_KEY, deepLink.version);
+        safeSetStorage(VERSION_KEY, deepLink.version);
         return;
       }
     }
@@ -525,6 +625,8 @@ export function BiblePage({ locale }: { locale: Locale }) {
 
   useEffect(() => {
     const controller = new AbortController();
+    let idleId: number | undefined;
+    let fallbackTimer: number | undefined;
     const cached =
       selectedVersionCode === "b_tb" ? getCachedBundledBiblePack() : undefined;
     setPackState(
@@ -566,9 +668,11 @@ export function BiblePage({ locale }: { locale: Locale }) {
     const startFullPackWhenIdle = () => {
       if (controller.signal.aborted || request) return;
       if (typeof window.requestIdleCallback === "function") {
-        window.requestIdleCallback(() => startFullPack(), { timeout: 1_500 });
+        idleId = window.requestIdleCallback(() => startFullPack(), {
+          timeout: 1_500,
+        });
       } else {
-        window.setTimeout(startFullPack, 600);
+        fallbackTimer = window.setTimeout(startFullPack, 600);
       }
     };
     progressivePackRef.current = undefined;
@@ -599,7 +703,18 @@ export function BiblePage({ locale }: { locale: Locale }) {
           startFullPack();
         });
     }
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (
+        idleId !== undefined &&
+        typeof window.cancelIdleCallback === "function"
+      ) {
+        window.cancelIdleCallback(idleId);
+      }
+      if (fallbackTimer !== undefined) {
+        window.clearTimeout(fallbackTimer);
+      }
+    };
   }, [packAttempt, selectedVersionCode]);
 
   // While the full pack is still arriving, opening another book loads just
@@ -614,7 +729,7 @@ export function BiblePage({ locale }: { locale: Locale }) {
   }, [selectedBook]);
 
   useEffect(() => {
-    localStorage.setItem("gys-bible-secondary-version", secondaryVersionCode);
+    safeSetStorage("gys-bible-secondary-version", secondaryVersionCode);
   }, [secondaryVersionCode]);
 
   useEffect(() => {
@@ -637,10 +752,6 @@ export function BiblePage({ locale }: { locale: Locale }) {
           );
     void request
       .then((pack) => {
-        // eslint-disable-next-line no-console
-        console.log(
-          `[bible secondary] loaded pack ${pack.translation} pericopes ${(pack as unknown as { pericopes?: unknown[] }).pericopes?.length ?? 0}`,
-        );
         if (!controller.signal.aborted)
           setSecondaryPackState({ status: "ready", pack });
       })
@@ -664,35 +775,55 @@ export function BiblePage({ locale }: { locale: Locale }) {
     secondaryPackAttempt,
   ]);
 
-  const books = packState.status === "ready" ? packState.pack.books : [];
-  const bibleVersionOptions = [
-    { value: "b_tb", label: "Terjemahan Baru", shortLabel: "TB" },
-    ...bibleAssets
-      .filter(
-        (asset) =>
-          asset.code !== "b_tb" &&
-          (asset.state === "installed" || asset.state === "update"),
-      )
-      .map((asset) => {
-        const raw = asset.code.replace(/^b_/, "").toUpperCase();
-        const short =
-          raw === "TB" || asset.title.toLowerCase().includes("terjemahan baru")
-            ? "TB"
-            : raw === "KJV" || asset.title.toLowerCase().includes("king james")
-              ? "KJV"
-              : raw === "CUV" ||
-                  asset.title.toLowerCase().includes("chinese union")
-                ? "CUV"
-                : raw === "AYT"
-                  ? "AYT"
-                  : raw === "BBE"
-                    ? "BBE"
-                    : raw.length <= 5
-                      ? raw
-                      : asset.title.slice(0, 4).toUpperCase();
-        return { value: asset.code, label: asset.title, shortLabel: short };
-      }),
-  ];
+  const books = useMemo(
+    () => (packState.status === "ready" ? packState.pack.books : []),
+    [packState],
+  );
+  const packIndex = useMemo(
+    () =>
+      packState.status === "ready" ? buildPackIndex(packState.pack) : undefined,
+    [packState],
+  );
+  const secondaryByChapter = useMemo(
+    () =>
+      secondaryPackState.status === "ready"
+        ? buildChapterIndex(secondaryPackState.pack)
+        : undefined,
+    [secondaryPackState],
+  );
+  const bibleVersionOptions = useMemo(
+    () => [
+      { value: "b_tb", label: "Terjemahan Baru", shortLabel: "TB" },
+      ...bibleAssets
+        .filter(
+          (asset) =>
+            asset.code !== "b_tb" &&
+            (asset.state === "installed" || asset.state === "update"),
+        )
+        .map((asset) => {
+          const raw = asset.code.replace(/^b_/, "").toUpperCase();
+          const short =
+            raw === "TB" ||
+            asset.title.toLowerCase().includes("terjemahan baru")
+              ? "TB"
+              : raw === "KJV" ||
+                  asset.title.toLowerCase().includes("king james")
+                ? "KJV"
+                : raw === "CUV" ||
+                    asset.title.toLowerCase().includes("chinese union")
+                  ? "CUV"
+                  : raw === "AYT"
+                    ? "AYT"
+                    : raw === "BBE"
+                      ? "BBE"
+                      : raw.length <= 5
+                        ? raw
+                        : asset.title.slice(0, 4).toUpperCase();
+          return { value: asset.code, label: asset.title, shortLabel: short };
+        }),
+    ],
+    [bibleAssets],
+  );
   useEffect(() => {
     if (!assetCatalogReady || selectedVersionCode === "b_tb") return;
     if (
@@ -700,11 +831,14 @@ export function BiblePage({ locale }: { locale: Locale }) {
     )
       return;
     setSelectedVersionCode("b_tb");
-    localStorage.setItem(VERSION_KEY, "b_tb");
+    safeSetStorage(VERSION_KEY, "b_tb");
   }, [assetCatalogReady, bibleVersionOptions, selectedVersionCode]);
   const book =
     books.find((candidate) => candidate.id === selectedBook) ?? books[0];
   const chapter = Math.min(selectedChapter, book?.chapters ?? selectedChapter);
+  bookRef.current = book;
+  booksRef.current = books;
+  chapterRef.current = chapter;
   // Each held level advances after two seconds; only releasing on Ayat commits.
   const quickNavLevel = quickNavDrag?.activeColumn;
   const quickNavHeldValue = quickNavDrag
@@ -837,14 +971,11 @@ export function BiblePage({ locale }: { locale: Locale }) {
         nextChapter = Math.min(currentB.chapters, pointedValue);
         nextVerse = 1;
       }
-      const totalVerses =
-        packState.status === "ready"
-          ? packState.pack.verses.filter(
-              (verse) =>
-                verse.book === String(nextBookId) &&
-                verse.chapter === nextChapter,
-            ).length || 1
-          : 30;
+      const totalVerses = packIndex
+        ? (packIndex.byChapter.get(`${nextBookId}:${nextChapter}`)?.length ??
+            0) ||
+          1
+        : 30;
       if (active.activeColumn === "verse") {
         nextVerse = Math.min(totalVerses, pointedValue);
       }
@@ -890,7 +1021,10 @@ export function BiblePage({ locale }: { locale: Locale }) {
         );
         quickNavRef.current = undefined;
         setQuickNavDrag(undefined);
-        window.setTimeout(() => {
+        if (quickNavSuppressTimerRef.current !== undefined)
+          window.clearTimeout(quickNavSuppressTimerRef.current);
+        quickNavSuppressTimerRef.current = window.setTimeout(() => {
+          quickNavSuppressTimerRef.current = undefined;
           suppressQuickNavClickRef.current = false;
         }, 750);
       } else {
@@ -908,14 +1042,12 @@ export function BiblePage({ locale }: { locale: Locale }) {
       window.removeEventListener("pointerup", end);
       window.removeEventListener("pointercancel", end);
     };
-  }, [book, books, packState]);
+  }, [book, books, packIndex]);
 
   const chapterVerses = useMemo(() => {
-    if (packState.status !== "ready" || !book) return [];
-    return packState.pack.verses.filter(
-      (verse) => verse.book === String(book.id) && verse.chapter === chapter,
-    );
-  }, [book, chapter, packState]);
+    if (!packIndex || !book) return [];
+    return packIndex.byChapter.get(`${book.id}:${chapter}`) ?? [];
+  }, [book, chapter, packIndex]);
   useReadinessMarker(
     "gys-bible-chapter-ready",
     packState.status === "ready" && chapterVerses.length > 0,
@@ -924,16 +1056,13 @@ export function BiblePage({ locale }: { locale: Locale }) {
     () => (book ? findNextTarget(books, book, chapter, 1) : undefined),
     [books, book, chapter],
   );
-  const nextVerses = useMemo(() => {
-    if (packState.status !== "ready" || !nextTarget) return [];
-    return packState.pack.verses.filter(
-      (verse) =>
-        verse.book === String(nextTarget.book.id) &&
-        verse.chapter === nextTarget.chapter,
-    );
-  }, [nextTarget, packState]);
   const secondaryChapter = useMemo(() => {
-    if (!splitView || secondaryPackState.status !== "ready" || !book)
+    if (
+      !splitView ||
+      secondaryPackState.status !== "ready" ||
+      !secondaryByChapter ||
+      !book
+    )
       return undefined;
     const pack = secondaryPackState.pack;
     const secondaryBook =
@@ -944,12 +1073,16 @@ export function BiblePage({ locale }: { locale: Locale }) {
       book;
     return {
       book: secondaryBook,
-      verses: pack.verses.filter(
-        (verse) =>
-          verse.book === String(secondaryBook.id) && verse.chapter === chapter,
-      ),
+      verses: secondaryByChapter.get(`${secondaryBook.id}:${chapter}`) ?? [],
     };
-  }, [splitView, secondaryPackState, selectedBook, book, chapter]);
+  }, [
+    splitView,
+    secondaryPackState,
+    secondaryByChapter,
+    selectedBook,
+    book,
+    chapter,
+  ]);
   const selectedVerse = selectedVerseId
     ? chapterVerses.find((verse) => verse.id === selectedVerseId)
     : undefined;
@@ -976,6 +1109,12 @@ export function BiblePage({ locale }: { locale: Locale }) {
   }, []);
 
   useEffect(() => {
+    return () => {
+      if (exitTimerRef.current) clearTimeout(exitTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
     setMultiVerseIds([]);
   }, [selectedBook, selectedChapter]);
 
@@ -991,15 +1130,12 @@ export function BiblePage({ locale }: { locale: Locale }) {
     }
   }, [selectedVerseId]);
 
-  const multiSelectedVerses = (() => {
-    if (!multiVerseIds.length || packState.status !== "ready") return [];
-    const byId = new Map(
-      packState.pack.verses.map((verse) => [verse.id, verse]),
-    );
+  const multiSelectedVerses = useMemo(() => {
+    if (!multiVerseIds.length || !packIndex) return [];
     return multiVerseIds
-      .map((id) => byId.get(id))
+      .map((id) => packIndex.byId.get(id))
       .filter((verse): verse is BibleVerse => Boolean(verse));
-  })();
+  }, [multiVerseIds, packIndex]);
   const multiMode = multiVerseIds.length > 0;
   const toolbarVerse =
     (multiMode ? multiSelectedVerses[0] : selectedVerse) ??
@@ -1045,13 +1181,11 @@ export function BiblePage({ locale }: { locale: Locale }) {
     speechPlayer.snapshot,
     speechPlayer.snapshot,
   );
+  useEffect(() => {
+    speechPlayer.warm();
+  }, []);
   const speechAvailable =
     typeof window !== "undefined" && speechSnapshot.available;
-  // Both Edge and local voices are selectable on "auto"/"edge"; only the
-  // explicit "local" engine hides remote voices.
-  const availableSpeechVoices = speechSnapshot.voices.filter((voice) =>
-    speechSnapshot.engine === "local" ? voice.local : true,
-  );
   const bibleLanguageTag = bibleSpeechLanguage(selectedVersionCode);
   const speakingVerseId = useMemo(
     () =>
@@ -1079,9 +1213,9 @@ export function BiblePage({ locale }: { locale: Locale }) {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    localStorage.setItem(BOOK_KEY, String(selectedBook));
-    localStorage.setItem(CHAPTER_KEY, String(chapter));
-    localStorage.setItem(
+    safeSetStorage(BOOK_KEY, String(selectedBook));
+    safeSetStorage(CHAPTER_KEY, String(chapter));
+    safeSetStorage(
       "gys-bible-last-reading",
       JSON.stringify({ book: book?.name, chapter }),
     );
@@ -1089,16 +1223,16 @@ export function BiblePage({ locale }: { locale: Locale }) {
   }, [book, chapter, selectedBook]);
 
   useEffect(() => {
-    localStorage.setItem(BOOKMARKS_KEY, JSON.stringify([...bookmarks]));
+    safeSetStorage(BOOKMARKS_KEY, JSON.stringify([...bookmarks]));
   }, [bookmarks]);
   useEffect(() => {
-    localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
+    safeSetStorage(NOTES_KEY, JSON.stringify(notes));
   }, [notes]);
   useEffect(() => {
-    localStorage.setItem(HIGHLIGHTS_KEY, JSON.stringify(highlights));
+    safeSetStorage(HIGHLIGHTS_KEY, JSON.stringify(highlights));
   }, [highlights]);
   useEffect(() => {
-    localStorage.setItem(
+    safeSetStorage(
       HIGHLIGHT_PALETTE_KEY,
       JSON.stringify(customHighlightColors),
     );
@@ -1116,7 +1250,10 @@ export function BiblePage({ locale }: { locale: Locale }) {
     if (selectedNote?.id !== selectedNoteIdRef.current)
       setSelectedNoteId(selectedNote?.id);
     setNoteDraft(selectedNote?.text ?? "");
-    window.setTimeout(() => {
+    if (scrollIntoViewTimerRef.current !== undefined)
+      window.clearTimeout(scrollIntoViewTimerRef.current);
+    scrollIntoViewTimerRef.current = window.setTimeout(() => {
+      scrollIntoViewTimerRef.current = undefined;
       document
         .getElementById(`bible-verse-${selectedVerseId}`)
         ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -1279,9 +1416,6 @@ export function BiblePage({ locale }: { locale: Locale }) {
       )
       .finally(() => setSpeaking(false));
   };
-  const speakChapter = () => {
-    speakVerses(chapterVerses);
-  };
 
   const copyText = async (
     text: string,
@@ -1290,7 +1424,12 @@ export function BiblePage({ locale }: { locale: Locale }) {
     try {
       await navigator.clipboard?.writeText(text);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
+      if (copiedTimerRef.current !== undefined)
+        window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = undefined;
+        setCopied(false);
+      }, 1600);
       return message;
     } catch {
       setCopied(false);
@@ -1323,7 +1462,7 @@ export function BiblePage({ locale }: { locale: Locale }) {
       versionOptions: bibleVersionOptions,
       onSelectVersion: (value) => {
         setSelectedVersionCode(value);
-        localStorage.setItem(VERSION_KEY, value);
+        safeSetStorage(VERSION_KEY, value);
         setSelectedVerseId(undefined);
       },
       onOpenPicker: (trigger) => {
@@ -1478,7 +1617,10 @@ export function BiblePage({ locale }: { locale: Locale }) {
         })
         .catch(() => undefined);
     } else {
-      await copyText(selectionToolbar.text, "Teks tersalin");
+      await copyText(
+        selectionToolbar.text,
+        translate(locale, "bible.textCopied"),
+      );
     }
     window.getSelection()?.removeAllRanges();
     setSelectionToolbar(undefined);
@@ -1547,15 +1689,6 @@ export function BiblePage({ locale }: { locale: Locale }) {
     setNoteDraft("");
   };
 
-  const setVerseHighlight = (verseId: string, color: string) => {
-    setHighlights((current) => {
-      const next = { ...current };
-      if (next[verseId] === color) delete next[verseId];
-      else next[verseId] = color;
-      return next;
-    });
-  };
-
   const focusSelectedVerseNote = () => {
     const targets = actionVerses.map((verse) => verse.id);
     setNoteTargetIds(targets);
@@ -1564,7 +1697,10 @@ export function BiblePage({ locale }: { locale: Locale }) {
     setNoteDraft("");
     setNotesPopupOpen(true);
     // focus after popup mounts
-    window.setTimeout(() => {
+    if (noteFocusTimerRef.current !== undefined)
+      window.clearTimeout(noteFocusTimerRef.current);
+    noteFocusTimerRef.current = window.setTimeout(() => {
+      noteFocusTimerRef.current = undefined;
       const note = document.querySelector<HTMLTextAreaElement>(
         ".bible-note-field textarea",
       );
@@ -1599,16 +1735,7 @@ export function BiblePage({ locale }: { locale: Locale }) {
     if (delta !== undefined) navigateBy(delta);
   };
 
-  const hasSavedNotes = Object.keys(notes).length > 0;
-  const verseById = useMemo(
-    () =>
-      new Map(
-        hasSavedNotes && packState.status === "ready"
-          ? packState.pack.verses.map((verse) => [verse.id, verse] as const)
-          : [],
-      ),
-    [packState, hasSavedNotes],
-  );
+  const verseById = packIndex?.byId ?? EMPTY_VERSE_MAP;
   const noteRange = sortByVerseNumber(
     multiSelectedVerses.filter((verse) => noteTargetIds.includes(verse.id)),
   );
@@ -1887,7 +2014,7 @@ export function BiblePage({ locale }: { locale: Locale }) {
                 dragState={quickNavDrag}
                 locale={locale}
               />,
-              document.body,
+              fixedOverlayRoot(),
             )}
           {quickNavDrag &&
             createPortal(
@@ -2214,12 +2341,12 @@ export function BiblePage({ locale }: { locale: Locale }) {
                         : undefined;
                   const bookName =
                     pack?.books.find((b) => String(b.id) === ref.book)?.name ??
-                    `Kitab ${ref.book}`;
+                    translate(locale, "bible.bookFallback", { book: ref.book });
                   const endBook = ref.endBook ?? ref.book;
                   const endChapter = ref.endChapter ?? ref.chapter;
                   const endBookName =
                     pack?.books.find((b) => String(b.id) === endBook)?.name ??
-                    `Kitab ${endBook}`;
+                    translate(locale, "bible.bookFallback", { book: endBook });
                   const label = `${bookName} ${ref.chapter}:${ref.verse}${ref.endVerse ? (endBook === ref.book && endChapter === ref.chapter ? `-${ref.endVerse}` : ` – ${endBookName} ${endChapter}:${ref.endVerse}`) : ""}`;
                   const startId =
                     Number(ref.book) * 1_000_000 +
@@ -2230,15 +2357,19 @@ export function BiblePage({ locale }: { locale: Locale }) {
                       endChapter * 1000 +
                       ref.endVerse
                     : startId;
-                  const snippet = pack?.verses
-                    .filter((verse) => {
-                      const id =
-                        Number(verse.book) * 1_000_000 +
-                        verse.chapter * 1000 +
-                        verse.verse;
-                      return id >= startId && id <= endId;
-                    })
-                    .map((verse) => `${verse.verse}. ${cleanVerse(verse)}`)
+                  const rangeVerses =
+                    packState.status === "ready" && packIndex
+                      ? sliceVersesByNumericRange(
+                          packIndex.sortedByNumericId,
+                          startId,
+                          endId,
+                        )
+                      : pack?.verses.filter((verse) => {
+                          const id = numericVerseId(verse);
+                          return id >= startId && id <= endId;
+                        });
+                  const snippet = rangeVerses
+                    ?.map((verse) => `${verse.verse}. ${cleanVerse(verse)}`)
                     .join(" ");
                   return (
                     <button

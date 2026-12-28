@@ -287,8 +287,8 @@ test("an optional hymnal persists offline and can be removed and reinstalled", a
   const hymneRow = page.locator(".distributed-asset-row", {
     hasText: "Hymne (English Version)",
   });
-  page.once("dialog", (dialog) => dialog.accept());
   await hymneRow.getByRole("button", { name: "Hapus", exact: true }).click();
+  await page.getByRole("dialog").locator(".confirm-dialog-confirm").click();
   await expect(hymneRow).toContainText("Belum diunduh");
 
   await page.goto("/GYSApp-Tauri/lainnya?section=data");

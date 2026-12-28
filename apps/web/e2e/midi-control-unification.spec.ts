@@ -166,6 +166,9 @@ for (const { width, touch } of [
       await tap(player.locator(".media-tempo-toggle"));
       const tempoPopover = page.locator(".media-tempo-popover");
       await expect(tempoPopover).toBeVisible();
+      await tempoPopover.evaluate((el) =>
+        Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)),
+      );
       const dockTempo = await measureControls(page, ".media-tempo-popover");
       expectDockGeometry(dockTempo, touch ? 44 : 32, `${width} dock tempo`);
 
@@ -251,6 +254,10 @@ test("a saved transpose survives a cold reload", async ({ page }) => {
     const advanced = player.locator(".media-advanced-controls");
     if (!(await advanced.evaluate((el) => (el as HTMLDetailsElement).open)))
       await advanced.locator("summary").click();
+    await expect(player.locator(".media-advanced-panel")).toBeVisible();
+    await expect(player.locator(".media-transpose strong")).toHaveText(
+      /^[+-]?\d+$/,
+    );
     return player;
   };
   await page.goto("/GYSApp-Tauri/kidung/hymn-001?mode=lyrics");

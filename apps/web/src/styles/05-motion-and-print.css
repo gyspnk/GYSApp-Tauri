@@ -308,7 +308,6 @@
       var(--motion-ease-entrance) backwards;
   }
 
-  .home-page .home-portal,
   .home-page .verse-panel,
   .home-page .continue-panel,
   .home-page .home-suara-section,
@@ -316,11 +315,9 @@
     animation: home-surface-in var(--motion-entrance)
       var(--motion-ease-entrance) backwards;
   }
-  .home-page .home-portal:nth-child(2),
   .home-page .verse-panel {
     animation-delay: 40ms;
   }
-  .home-page .home-portal:nth-child(3),
   .home-page .continue-panel {
     animation-delay: 80ms;
   }
@@ -331,7 +328,6 @@
     animation-delay: 160ms;
   }
 
-  .home-portal svg,
   .nav-item svg,
   .search-trigger svg,
   .topbar-appearance-button svg,
@@ -356,7 +352,7 @@
       background-color 180ms var(--ease-out),
       color 180ms var(--ease-out);
   }
-  :is(.home-portal, .search-trigger, .topbar-appearance-button):hover svg,
+  :is(.search-trigger, .topbar-appearance-button):hover svg,
   .account-button:hover .account-button-avatar,
   .more-library-link:hover .more-library-icon,
   .continue-item:hover .item-icon,
@@ -478,7 +474,6 @@
   .account-button,
   .topbar-appearance-button,
   .search-trigger,
-  .home-portal,
   .more-library-link,
   .more-setting-row,
   .continue-item,
@@ -524,7 +519,6 @@
       .account-button,
       .topbar-appearance-button,
       .search-trigger,
-      .home-portal,
       .more-library-link,
       .more-setting-row,
       .continue-item,
@@ -548,14 +542,12 @@
 
   /* Tactile hover depth, subtle accent glow & fine-pointer specular spotlight */
   @media (hover: hover) and (pointer: fine) {
-    .home-portal,
     .more-library-link,
     .continue-item,
     .primary-button {
       position: relative;
       overflow: hidden;
     }
-    .home-portal::after,
     .more-library-link::after,
     .continue-item::after,
     .primary-button::after {
@@ -572,23 +564,17 @@
       );
       transition: opacity 220ms var(--ease-out);
     }
-    .home-portal:hover::after,
     .more-library-link:hover::after,
     .continue-item:hover::after,
     .primary-button:hover:not(:disabled)::after {
       opacity: 1;
-    }
-    .home-portal:hover {
-      transform: translate3d(0, var(--motion-lift), 0);
-      box-shadow: var(--shadow-sm);
     }
     .primary-button:hover:not(:disabled) {
       transform: translate3d(0, -1px, 0);
       box-shadow: var(--shadow-sm);
     }
     .secondary-button:hover:not(:disabled),
-    .quiet-button:hover:not(:disabled),
-    .egys-provider:hover:not(:disabled) {
+    .quiet-button:hover:not(:disabled) {
       transform: translate3d(0, -1px, 0);
     }
     .kidung-rail-row:hover {
@@ -808,6 +794,9 @@
   }
   .media-advanced-controls:not([open]) > :not(summary) {
     display: none;
+  }
+  .media-advanced-controls::details-content {
+    transition: none;
   }
   details:not([open]) > :not(summary) {
     pointer-events: none;
@@ -1140,10 +1129,6 @@
   border: 1px solid color-mix(in srgb, var(--blue) 20%, var(--line));
   box-shadow: var(--shadow-float);
 }
-.media-surface.is-kidung-media:not(.is-minimized) {
-  padding: 10px 14px;
-  gap: 6px 10px;
-}
 .media-surface.persistent-media[data-playing="true"]:not(.is-minimized) {
   border-color: color-mix(in srgb, var(--blue) 42%, var(--line));
 }
@@ -1151,7 +1136,6 @@
   :is(.media-secondary-control, .media-minimize, .media-close-button) {
   border-color: transparent;
   background: transparent;
-  border-radius: 999px;
   color: var(--ink-soft);
 }
 .persistent-media:not(.is-minimized)
@@ -1348,7 +1332,7 @@ html.is-tab-hidden .gys-ambient-backdrop * {
     var(--surface) 58%
   );
 }
-.verse-panel::before {
+.verse-panel:not(:has(.sauh-skeleton))::before {
   content: "";
   position: absolute;
   inset: 0 auto 0 0;
@@ -1503,7 +1487,8 @@ html.has-custom-scrollbar *::-webkit-scrollbar {
   content-visibility: auto;
   contain-intrinsic-size: auto 44px;
 }
-.pujian-list:not(.is-staggering) > .pujian-item {
+.pujian-list:not(.is-staggering) > .pujian-item,
+.pujian-list > .pujian-item:nth-child(n + 61) {
   content-visibility: auto;
   contain-intrinsic-size: auto 56px;
 }
@@ -1563,7 +1548,7 @@ body,
 .more-page .more-account-section .member-card,
 .member-card {
   margin-top: 0;
-  padding: 0;
+  padding: 0 0 16px;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -1652,7 +1637,7 @@ body,
   border-radius: 999px;
   background: var(--blue-soft);
   color: var(--blue);
-  font-size: var(--type-caption);
+  font-size: var(--type-meta);
   font-weight: 700;
 }
 /* ── Visible Translucent Official GYS Dove & 10 Sanctuary Light Motes ── */
@@ -1756,7 +1741,6 @@ body,
 
 /* ── Literature Pages UI Polish & Rendering Optimization ── */
 .literature-category-chip {
-  border-color: var(--line);
   transition:
     background-color 180ms var(--ease-out),
     border-color 180ms var(--ease-out),
@@ -1881,8 +1865,6 @@ body,
 }
 .literature-shelf-item:hover {
   border-color: color-mix(in srgb, var(--blue) 35%, var(--line));
-  box-shadow: var(--shadow-sm);
-  transform: translate3d(0, -2px, 0);
 }
 .literature-shelf-item strong {
   display: -webkit-box;

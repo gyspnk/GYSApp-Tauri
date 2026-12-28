@@ -705,6 +705,19 @@
     z-index: calc(var(--z-modal) - 1);
     width: auto;
   }
+  .kidung-saved-playlist-row:has(.kidung-row-menu[open]) {
+    position: relative;
+    z-index: calc(var(--z-modal) - 1);
+  }
+  .kidung-saved-playlist-row .kidung-row-menu-panel {
+    position: absolute;
+    top: calc(100% + 6px);
+    bottom: auto;
+    left: 0;
+    right: auto;
+    width: min(260px, calc(100vw - 48px));
+    z-index: calc(var(--z-modal) - 1);
+  }
 }
 .kidung-row-menu-panel > .text-button {
   min-height: 44px;
@@ -1964,7 +1977,15 @@
   white-space: nowrap;
 }
 @media (max-width: 599px) {
+  .hymn-pdf-viewer-chrome {
+    gap: 4px;
+    padding-inline: 8px;
+  }
+  .hymn-pdf-viewer-title {
+    padding-inline: 0;
+  }
   .hymn-pdf-viewer-title strong {
+    flex: 1 1 auto;
     font-size: var(--type-body);
     line-height: 1.25;
   }
@@ -2714,7 +2735,8 @@
   .persistent-media.is-rail-player.is-minimized > .media-control {
     grid-column: 2;
   }
-  .media-surface.persistent-media.is-minimized > .media-minimize,
+  .media-surface.persistent-media.is-minimized:not(.is-edge-player)
+    > .media-minimize,
   .persistent-media.is-rail-player.is-minimized > .media-minimize {
     grid-column: 3;
   }
@@ -2753,6 +2775,7 @@
   display: none !important;
 }
 .media-surface.is-edge-player.is-minimized > .media-drag-handle {
+  grid-column: 1;
   position: relative;
   width: 44px;
   height: 60px;

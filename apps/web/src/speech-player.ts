@@ -74,6 +74,25 @@ const initial: SpeechSnapshot = {
   context: undefined,
 };
 
+function initialSpeechState(): SpeechSnapshot {
+  if (typeof window === "undefined" || typeof localStorage === "undefined") {
+    return { ...initial };
+  }
+  try {
+    const saved = readSpeechSettings(localStorage);
+    return {
+      ...initial,
+      engine: saved.engine,
+      rate: saved.rate,
+      pitch: saved.pitch,
+      volume: saved.volume,
+      ...(saved.voiceId ? { voiceId: saved.voiceId } : {}),
+    };
+  } catch {
+    return { ...initial };
+  }
+}
+
 class BrowserSpeechSession {
   private readonly browserProvider = new BrowserSpeechProvider();
   private readonly localSpeechProvider = new BrowserSpeechProvider(true);
@@ -86,7 +105,7 @@ class BrowserSpeechSession {
   private queue: SpeechQueueItem[] = [];
   private abortController: AbortController | undefined;
   private playbackGeneration = 0;
-  private state: SpeechSnapshot = { ...initial };
+  private state: SpeechSnapshot = initialSpeechState();
   private readonly listeners = new Set<() => void>();
   private warmed = false;
 
@@ -189,6 +208,7 @@ class BrowserSpeechSession {
     } = {},
   ): Promise<void> {
     if (!queue.length) return;
+    if (!this.state.voices.length) await this.loadVoices();
     await midiPlayer.pause().catch(() => undefined);
     await this.stop(false);
     this.orchestrator = new SpeechOrchestrator(
@@ -533,4 +553,3 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 export const speechPlayer = new BrowserSpeechSession();
-if (typeof window !== "undefined") void speechPlayer.loadVoices();

@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 // what makes the contract cheap to keep.
 
 const ROUTES = [
-  { name: "beranda", path: "/", ready: ".home-portals" },
+  { name: "beranda", path: "/", ready: ".home-grid" },
   {
     name: "alkitab",
     path: "/bible?book=kejadian&chapter=1",

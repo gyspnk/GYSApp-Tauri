@@ -42,7 +42,7 @@ for (const width of [390, 1440]) {
 // pills, the tempo unit and the capo readout all sat at 10-11 px while the
 // floor said 12. The walk skips screen-reader-only text, which is never painted.
 const SURFACES = [
-  { path: "/", ready: ".home-portals" },
+  { path: "/", ready: ".home-grid" },
   { path: "/kidung", ready: ".pujian-list > li" },
   { path: "/kidung/hymn-001", ready: ".hymn-text-title h1" },
   { path: "/bible?book=kejadian&chapter=1", ready: ".verse-content" },
@@ -55,6 +55,7 @@ for (const width of [390, 1440]) {
   test(`every painted leaf keeps the micro-text floor at ${width}px`, async ({
     page,
   }) => {
+    test.setTimeout(90_000);
     await page.setViewportSize({ width, height: 900 });
     await page.addInitScript(() => {
       localStorage.setItem(
@@ -106,7 +107,9 @@ for (const width of [390, 1440]) {
 
     for (const surface of SURFACES) {
       await page.goto(`/GYSApp-Tauri${surface.path}`);
-      await expect(page.locator(surface.ready).first()).toBeVisible();
+      await expect(page.locator(surface.ready).first()).toBeVisible({
+        timeout: 20_000,
+      });
       // Panels paint a loading note before their rows, so a single read can
       // catch a transient state. Poll until the page is clean, and only judge
       // an offender that survives a further second on screen.

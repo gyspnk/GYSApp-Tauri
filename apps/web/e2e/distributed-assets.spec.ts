@@ -411,13 +411,13 @@ test.describe("distributed Bible lifecycle", () => {
     });
 
     await page.goto("/GYSApp-Tauri/lainnya?section=data");
-    page.once("dialog", (dialog) => dialog.accept());
     await page
       .locator(".distributed-asset-row", {
         hasText: "King James Version",
       })
       .getByRole("button", { name: "Hapus", exact: true })
       .click();
+    await page.getByRole("dialog").locator(".confirm-dialog-confirm").click();
     await expect(
       page.locator(".distributed-asset-row", {
         hasText: "King James Version",

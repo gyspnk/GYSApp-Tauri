@@ -6,32 +6,35 @@ import { pickSmallCandidate } from "./srcset.js";
 const BROKEN_KEY = "gys-broken-images-v1";
 const BROKEN_TTL_MS = 7 * 24 * 60 * 60_000;
 
-export function readBrokenImages(now = Date.now()): Set<string> {
+function readBrokenImageEntries(
+  now = Date.now(),
+): Array<{ u: string; t: number }> {
   try {
     const raw = localStorage.getItem(BROKEN_KEY);
     const entries: unknown = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(entries)) return new Set();
-    return new Set(
-      entries
-        .filter(
-          (entry): entry is { u: string; t: number } =>
-            Boolean(entry) &&
-            typeof entry === "object" &&
-            typeof (entry as { u?: unknown }).u === "string" &&
-            typeof (entry as { t?: unknown }).t === "number",
-        )
-        .filter((entry) => now - entry.t < BROKEN_TTL_MS)
-        .map((entry) => entry.u),
-    );
+    if (!Array.isArray(entries)) return [];
+    return entries
+      .filter(
+        (entry): entry is { u: string; t: number } =>
+          Boolean(entry) &&
+          typeof entry === "object" &&
+          typeof (entry as { u?: unknown }).u === "string" &&
+          typeof (entry as { t?: unknown }).t === "number",
+      )
+      .filter((entry) => now - entry.t < BROKEN_TTL_MS);
   } catch {
-    return new Set();
+    return [];
   }
+}
+
+export function readBrokenImages(now = Date.now()): Set<string> {
+  return new Set(readBrokenImageEntries(now).map((entry) => entry.u));
 }
 
 export function rememberBrokenImage(url: string): void {
   try {
     const now = Date.now();
-    const entries = [...readBrokenImages(now)].map((u) => ({ u, t: now }));
+    const entries = readBrokenImageEntries(now);
     if (entries.some((entry) => entry.u === url)) return;
     entries.push({ u: url, t: now });
     localStorage.setItem(BROKEN_KEY, JSON.stringify(entries.slice(-60)));
@@ -148,9 +151,7 @@ function ImageContent({
   preferSmall?: boolean | undefined;
 }) {
   const smallest = preferSmall ? pickSmallCandidate(imageSrcSet) : undefined;
-  const primary = smallest
-    ? (resolveProxiedImageUrl(smallest) ?? smallest)
-    : src;
+  const primary = smallest ?? src;
   const candidates = [
     ...new Set(
       [

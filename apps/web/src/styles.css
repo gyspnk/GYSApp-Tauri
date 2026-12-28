@@ -32,19 +32,6 @@
   transform-origin: 292px 92px;
 }
 
-@keyframes gys-ambient-wing-near-flap {
-  0%,
-  100% {
-    transform: rotate(0deg) scaleY(1);
-  }
-  32% {
-    transform: rotate(-6deg) scaleY(0.96);
-  }
-  62% {
-    transform: rotate(4deg) scaleY(1.01);
-  }
-}
-
 /* Top-most pointer-events-none interaction layer for tap/click halos & hover aura */
 .gys-interaction-overlay {
   position: fixed;
@@ -72,22 +59,6 @@
 /* Prevent 512px PdfDetailLayer tile canvases from inheriting page-frame outline on mobile */
 .is-pdf-viewer .gys-pdf-overlay .pdf-page-frame .pdf-detail-layer > canvas {
   outline: none;
-}
-
-/* Disable native ::details-content transition on Settings accordions so WAAPI expand/collapse runs once smoothly */
-@supports selector(::details-content) {
-  .more-setting-section::details-content {
-    transition: none !important;
-    opacity: 1 !important;
-    overflow: visible !important;
-  }
-  .more-setting-section[open]::details-content {
-    block-size: auto !important;
-    content-visibility: visible !important;
-  }
-  .more-setting-section:not([open])::details-content {
-    block-size: 0 !important;
-  }
 }
 
 /* Keep Kidung, Suara Sejati, and Literatur search/filter toolbars persistent while scrolling */
@@ -132,7 +103,7 @@
 }
 
 .reader-context-book-picker {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 14px;
   border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line));
   border-radius: 999px;
@@ -153,7 +124,7 @@
 }
 
 .reader-version-select-wrap .control-select-trigger {
-  min-height: 40px;
+  min-height: 44px;
   border: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
   border-radius: 999px;
   background: color-mix(in srgb, var(--surface) 84%, var(--surface-soft));
@@ -166,10 +137,10 @@
 
 .reader-context-actions .reader-context-button,
 .reader-context-actions .reader-hamburger-btn {
-  width: 40px;
-  min-width: 40px;
-  height: 40px;
-  min-height: 40px;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
   border: 1px solid color-mix(in srgb, var(--line) 76%, transparent);
   border-radius: 999px;
   background: color-mix(in srgb, var(--surface) 84%, var(--surface-soft));
@@ -269,6 +240,14 @@
     border-color var(--motion-fast) var(--ease-out),
     background-color var(--motion-fast) var(--ease-out),
     color var(--motion-fast) var(--ease-out);
+}
+@media (pointer: coarse) {
+  .hamburger-drawer-close {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 .hamburger-drawer-body {
@@ -372,7 +351,7 @@
 
 .drawer-speech-select,
 .drawer-speech-input {
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 12px;
   border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
   border-radius: var(--radius-control);
@@ -382,7 +361,7 @@
 }
 
 .drawer-speech-range {
-  min-height: 32px;
+  min-height: 44px;
 }
 
 .drawer-speech-link {
@@ -393,7 +372,7 @@
 .drawer-speech-link a {
   display: inline-flex;
   align-items: center;
-  min-height: 36px;
+  min-height: 44px;
   padding: 6px 12px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--blue-soft) 60%, transparent);
@@ -451,11 +430,6 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   user-select: none;
-}
-
-/* ── Home: hide redundant Alkitab/Kidung/Iman portal cards already in primary nav ── */
-.home-page .home-portals {
-  display: none;
 }
 
 .home-page .home-welcome {
@@ -564,36 +538,16 @@
   color: var(--ink);
 }
 .cloud-sync-account small {
-  font-size: var(--type-caption);
+  font-size: var(--type-meta);
   color: var(--muted);
   overflow-wrap: anywhere;
 }
 .cloud-sync-status {
-  font-size: var(--type-caption);
+  font-size: var(--type-meta);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-}
-@keyframes setting-reveal {
-  from {
-    opacity: 0;
-    transform: translate3d(0, -6px, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-.more-setting-section[open] > .more-settings-content,
-.more-setting-section[open] > .appearance-card {
-  animation: setting-reveal var(--motion-normal) var(--ease-out);
 }
 .more-page .primary-button:active:not(:disabled),
 .more-page :is(.quiet-button, .secondary-button):active:not(:disabled) {
   transform: scale(0.98);
-}
-@media (prefers-reduced-motion: reduce) {
-  .more-setting-section[open] > .more-settings-content,
-  .more-setting-section[open] > .appearance-card {
-    animation: none;
-  }
 }

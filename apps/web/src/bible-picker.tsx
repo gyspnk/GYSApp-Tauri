@@ -29,6 +29,16 @@ type Option = {
   text?: string;
 };
 
+type CachedVerse = {
+  verse: BibleVerse;
+  bookId: number;
+  text: string;
+  textLower: string;
+};
+
+const EMPTY_VERSES: BibleVerse[] = [];
+const sanitizedVerseCache = new WeakMap<readonly BibleVerse[], CachedVerse[]>();
+
 /** Navigation is a draft until the explicit open action. No mobile keyboard
  * appears for chapter/verse entry: first tap edits, second tap opens the list. */
 export function BiblePickerModal({
@@ -176,20 +186,38 @@ export function BiblePickerModal({
     if (!search) return result;
     const names = new Map(books.map((item) => [String(item.id), item.name]));
     const terms = search.split(/\s+/);
+    let cached = sanitizedVerseCache.get(allVerses ?? EMPTY_VERSES);
+    if (!cached && allVerses) {
+      cached = allVerses.map((verse) => {
+        const text = sanitizeBibleText(verse.text);
+        return {
+          verse,
+          bookId: Number(verse.book),
+          text,
+          textLower: text.toLowerCase(),
+        };
+      });
+      sanitizedVerseCache.set(allVerses, cached);
+    }
     let matches = 0;
-    for (const verse of allVerses ?? []) {
-      if (!inScope(Number(verse.book))) continue;
+    for (const item of cached ?? []) {
+      if (!inScope(item.bookId)) continue;
+      const { verse, text, textLower } = item;
       const name =
         names.get(verse.book) ??
         translate(locale, "bible.pickerBookFallback", { book: verse.book });
-      const text = sanitizeBibleText(verse.text);
       const label = `${name} ${verse.chapter}:${verse.verse}`;
-      const searchable = `${label} ${text}`.toLowerCase();
-      if (!terms.every((term) => searchable.includes(term))) continue;
+      const labelLower = label.toLowerCase();
+      if (
+        !terms.every(
+          (term) => labelLower.includes(term) || textLower.includes(term),
+        )
+      )
+        continue;
       result.push({
         label,
         text,
-        bookId: Number(verse.book),
+        bookId: item.bookId,
         chapter: verse.chapter,
         verse: verse.verse,
       });

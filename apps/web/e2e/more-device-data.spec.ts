@@ -25,26 +25,25 @@ test("reset is secondary, guarded, and cancel-safe", async ({ page }) => {
   await expect(advanced).toBeVisible();
   await expect(page.locator(".more-setting-section details")).toHaveCount(0);
 
-  const reset = page.getByRole("button", { name: /reset perangkat/i });
+  const reset = advanced.getByRole("button", { name: /reset perangkat/i });
   await expect(reset).toBeVisible();
 
-  page.once("dialog", async (dialog) => {
-    expect(dialog.type()).toBe("confirm");
-    expect(dialog.message()).toMatch(/hapus.*data.*perangkat/i);
-    await dialog.dismiss();
-  });
   await reset.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(/hapus.*data.*perangkat/i);
+  await dialog.getByRole("button", { name: /batal/i }).click();
+  await expect(dialog).toBeHidden();
   await expect
     .poll(() =>
       page.evaluate(() => localStorage.getItem("gys-test-reset-guard")),
     )
     .toBe("preserve-me");
 
-  page.once("dialog", async (dialog) => {
-    expect(dialog.type()).toBe("confirm");
-    await dialog.accept();
-  });
   await reset.click();
+  await expect(dialog).toBeVisible();
+  await dialog.locator(".confirm-dialog-confirm").click();
+  await expect(dialog).toBeHidden();
   await expect
     .poll(() =>
       page.evaluate(() => localStorage.getItem("gys-test-reset-guard")),

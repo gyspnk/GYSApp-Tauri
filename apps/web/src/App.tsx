@@ -192,6 +192,31 @@ function useAppSettings() {
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = settings.theme;
   }, [settings.theme]);
+  useEffect(() => {
+    const onCloudSync = () => {
+      const next = readShellSettings(storage);
+      let localeChanged = false;
+      setSettings((current) => {
+        if (
+          current.locale === next.locale &&
+          current.theme === next.theme &&
+          current.onboarded === next.onboarded
+        ) {
+          return current;
+        }
+        localeChanged = current.locale !== next.locale;
+        return next;
+      });
+      if (localeChanged) {
+        void loadLocaleMessages(next.locale)
+          .catch(() => undefined)
+          .then(() => setSettings((current) => ({ ...current })));
+      }
+    };
+    window.addEventListener("gys-cloud-sync-applied", onCloudSync);
+    return () =>
+      window.removeEventListener("gys-cloud-sync-applied", onCloudSync);
+  }, [storage]);
   const setLocale = useCallback((locale: Locale) => {
     // Persist first: a reload right after the click must keep the choice even
     // while the table chunk is still coming. The second update re-renders once
@@ -255,7 +280,9 @@ function Navigation({ locale }: { locale: Locale }) {
         // competes with the render the click is waiting for.
         const preload = () =>
           void import("./route-preload.js")
-            .then((module) => module.preloadRoute(destination.path))
+            .then((module) =>
+              module.preloadRoute(destination.path, { data: false }),
+            )
             .catch(() => undefined);
         return (
           <Link
@@ -354,16 +381,9 @@ function Header({
         }
       >
         <BibleHeader
-          {...{
-            locale,
-            setLocale,
-            theme,
-            setTheme,
-            onOpenSearch,
-            searchTriggerRef,
-            pathname,
-            onFocusPageSearch,
-          }}
+          locale={locale}
+          setLocale={setLocale}
+          pathname={pathname}
         />
       </Suspense>
     );
@@ -514,7 +534,7 @@ function Shell({
     if (previous !== scrollKey && seenKeys.current.has(previous)) {
       scrollOffsets.current.set(
         previous,
-        lastNonZeroRef.current || lastScrollRef.current,
+        lastNonZeroRef.current || lastScrollRef.current || window.scrollY,
       );
     }
     if (previous !== scrollKey) {
@@ -626,12 +646,20 @@ function Shell({
     const main = document.getElementById("main-content");
     if (!main) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let focusFrame: number | undefined;
+    let focusRetryTimer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
     let observer: MutationObserver | null = null;
     const stop = () => {
+      stopped = true;
       observer?.disconnect();
       observer = null;
       if (timer !== undefined) clearTimeout(timer);
       timer = undefined;
+      if (focusFrame !== undefined) cancelAnimationFrame(focusFrame);
+      focusFrame = undefined;
+      if (focusRetryTimer !== undefined) clearTimeout(focusRetryTimer);
+      focusRetryTimer = undefined;
     };
     const apply = () => {
       const heading = main.querySelector("h1");
@@ -660,11 +688,18 @@ function Shell({
       // route view is keyed by path, so the heading element is replaced once
       // more on mount and would otherwise drop the focus we just moved.
       const focusWhenStable = (attempt = 0) => {
-        requestAnimationFrame(() => {
-          if (overlayHoldsFocus()) return;
+        if (stopped) return;
+        focusFrame = requestAnimationFrame(() => {
+          focusFrame = undefined;
+          if (stopped || overlayHoldsFocus()) return;
           const focused = focusRouteHeading(main);
           if (!focused || document.activeElement === focused) return;
-          if (attempt < 6) setTimeout(() => focusWhenStable(attempt + 1), 80);
+          if (attempt < 6) {
+            focusRetryTimer = setTimeout(() => {
+              focusRetryTimer = undefined;
+              focusWhenStable(attempt + 1);
+            }, 80);
+          }
         });
       };
       focusWhenStable();
@@ -734,9 +769,14 @@ function Shell({
       }
       if (
         event.key === "/" &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
         !["INPUT", "TEXTAREA", "SELECT"].includes(
           (event.target as HTMLElement | null)?.tagName ?? "",
-        )
+        ) &&
+        !(event.target as HTMLElement | null)?.isContentEditable &&
+        !document.querySelector('[role="dialog"], [aria-modal="true"]')
       ) {
         event.preventDefault();
         setSearchOpen(true);
@@ -745,6 +785,10 @@ function Shell({
     window.addEventListener("keydown", onShortcut);
     return () => window.removeEventListener("keydown", onShortcut);
   }, []);
+  const outletContext = useMemo(
+    () => ({ locale, theme, setLocale, setTheme }),
+    [locale, theme, setLocale, setTheme],
+  );
   return (
     <div className={`app-frame${isReaderRoute ? " is-reader-route" : ""}`}>
       <a className="skip-link" href="#main-content">
@@ -802,14 +846,7 @@ function Shell({
                   />
                 }
               >
-                <Outlet
-                  context={{
-                    locale,
-                    theme,
-                    setLocale,
-                    setTheme,
-                  }}
-                />
+                <Outlet context={outletContext} />
               </Suspense>
             </RouteErrorBoundary>
           </div>
@@ -885,20 +922,24 @@ function RoutedApp() {
     )
       return;
     let idle: number | undefined;
+    let fallbackTimer: number | undefined;
     const timer = window.setTimeout(() => {
       const run = () => {
         void import("./chords.js")
           .then((module) => module.syncChordsOnStartup())
           .catch((error) => recordDiagnostic("info", "chord.sync", error));
       };
-      idle =
-        typeof window.requestIdleCallback === "function"
-          ? window.requestIdleCallback(run, { timeout: 3000 })
-          : window.setTimeout(run, 0);
+      if (typeof window.requestIdleCallback === "function") {
+        idle = window.requestIdleCallback(run, { timeout: 3000 });
+      } else {
+        fallbackTimer = window.setTimeout(run, 0);
+      }
     }, 500);
     return () => {
       window.clearTimeout(timer);
-      if (idle !== undefined) window.cancelIdleCallback(idle);
+      if (idle !== undefined && typeof window.cancelIdleCallback === "function")
+        window.cancelIdleCallback(idle);
+      if (fallbackTimer !== undefined) window.clearTimeout(fallbackTimer);
     };
   }, []);
   useEffect(() => installMidiQueueCoordinator(), []);

@@ -226,4 +226,92 @@ describe("Firestore live cloud sync helpers", () => {
       lastSyncedHash: "abcd1234",
     });
   });
+
+  it("enforces the byte budget incrementally including multibyte UTF-8 and quotes", () => {
+    const chunk = '🙏"\\'.repeat(2_000);
+    const input: Record<string, string> = {};
+    for (let index = 0; index < 30; index += 1) {
+      input[`gys-faith-note-${index}`] = chunk;
+    }
+    const result = sanitizeSettingsForCloud(input);
+    const actualBytes = new TextEncoder().encode(
+      result.settingsJson,
+    ).byteLength;
+    expect(actualBytes).toBeLessThanOrEqual(262_144);
+    expect(result.settingsCount).toBeGreaterThan(0);
+    expect(result.settingsCount).toBeLessThan(30);
+  });
+
+  it("does not eagerly load the Firebase SDK on boot when signed out", async () => {
+    const viModule = await import("vitest");
+    viModule.vi.resetModules();
+    const firebaseLoader = viModule.vi.fn(() => {
+      throw new Error("Firebase SDK should not load while signed out");
+    });
+    viModule.vi.doMock("./firebase.js", () => {
+      firebaseLoader();
+      return {};
+    });
+    const mod = await import("./cloud-sync.js");
+    const stop = mod.startAutoCloudSync();
+    await Promise.resolve();
+    expect(firebaseLoader).not.toHaveBeenCalled();
+    stop();
+    viModule.vi.doUnmock("./firebase.js");
+    viModule.vi.resetModules();
+  });
+
+  it("strips user PII from Firestore error payloads", async () => {
+    const viModule = await import("vitest");
+    viModule.vi.resetModules();
+    const errorSpy = viModule.vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    viModule.vi.doMock("firebase/app", () => ({
+      getApp: () => ({}),
+      getApps: () => [{}],
+      initializeApp: () => ({}),
+    }));
+    viModule.vi.doMock("firebase/auth", () => ({
+      getAuth: () => ({
+        currentUser: {
+          uid: "secret-uid",
+          email: "user@example.com",
+          emailVerified: true,
+          providerData: [{ email: "user@example.com" }],
+        },
+      }),
+      GoogleAuthProvider: class {},
+    }));
+    viModule.vi.doMock("firebase/firestore", () => ({
+      getFirestore: () => ({}),
+    }));
+    try {
+      const fb = await import("./firebase.js");
+      expect(() =>
+        fb.handleFirestoreError(
+          new Error("permission-denied"),
+          fb.OperationType.GET,
+          "users/secret-uid/sync/state",
+        ),
+      ).toThrow();
+      const logged = String(errorSpy.mock.calls[0]?.[1] ?? "");
+      const parsed = JSON.parse(logged) as Record<string, unknown>;
+      expect(parsed).toEqual({
+        error: "permission-denied",
+        operationType: "get",
+        path: "users/secret-uid/sync/state",
+        signedIn: true,
+      });
+      expect(logged).not.toContain("user@example.com");
+      expect(logged).not.toContain("providerData");
+      expect(parsed).not.toHaveProperty("userId");
+    } finally {
+      errorSpy.mockRestore();
+      viModule.vi.doUnmock("firebase/app");
+      viModule.vi.doUnmock("firebase/auth");
+      viModule.vi.doUnmock("firebase/firestore");
+      viModule.vi.resetModules();
+    }
+  });
 });

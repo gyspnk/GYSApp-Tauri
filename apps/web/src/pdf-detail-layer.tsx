@@ -114,9 +114,14 @@ export function PdfDetailLayer({
               width: `${tileWidth}px`,
               height: `${tileHeight}px`,
             });
+            const tileContext = tile.getContext("2d");
+            if (!tileContext) {
+              release(tiles);
+              return;
+            }
             const task = pdfPage.render({
               canvas: tile,
-              canvasContext: tile.getContext("2d")!,
+              canvasContext: tileContext,
               viewport,
               transform: [dpr, 0, 0, dpr, -x * dpr, -y * dpr],
             });

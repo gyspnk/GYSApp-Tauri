@@ -17,13 +17,19 @@ use tauri_plugin_keyring_store::KeyringExt;
 use tauri_plugin_shell::ShellExt;
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+struct DatabaseState(std::sync::Mutex<Option<Connection>>);
 
 /// Defense-in-depth bounds on the native persistence boundary. The web layer
 /// only writes verified, bounded assets, but a corrupt or future frontend
 /// must not be able to grow app-data without limit through one command.
 const BLOB_PAYLOAD_MAX_BYTES: usize = 128 * 1024 * 1024; // 128 MB (verified media)
+const FILE_DIALOG_MAX_BYTES: usize = 64 * 1024 * 1024; // 64 MB (dialog import/export)
 const KV_VALUE_MAX_BYTES: usize = 8 * 1024 * 1024; // 8 MB (preferences)
 const DATABASE_VALUE_MAX_BYTES: usize = 8 * 1024 * 1024; // 8 MB (records)
+
+fn max_base64_len(max_decoded_bytes: usize) -> usize {
+    max_decoded_bytes.div_ceil(3) * 4
+}
 const EGYS_LOGIN_WINDOW_LABEL: &str = "egys-login";
 const EGYS_LOGIN_TOKEN_KEY: &str = "egys-live-v1-token";
 const EGYS_LOGIN_BRIDGE_SCRIPT: &str = r#"
@@ -230,6 +236,7 @@ fn platform_name() -> &'static str {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(DatabaseState(std::sync::Mutex::new(None)))
         .on_page_load(|webview, payload| {
             if webview.label() == "main" && matches!(payload.event(), PageLoadEvent::Finished) {
                 // Browser workers cannot reliably fetch the WebView2 custom protocol.
@@ -310,7 +317,13 @@ struct NativeFileToSave {
 
 fn secret_account(key: &str) -> Result<String, String> {
     let trimmed = key.trim();
-    if trimmed.is_empty() || trimmed.len() > 200 || trimmed.chars().any(char::is_control) {
+    if trimmed.is_empty()
+        || trimmed.len() > 128
+        || trimmed.contains("..")
+        || !trimmed
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+    {
         return Err("native secret key is invalid".to_owned());
     }
     Ok(format!("gysapp.{trimmed}"))
@@ -613,14 +626,28 @@ async fn file_dialog_open(
     let mut files = Vec::with_capacity(paths.len());
     for path in paths {
         let name = file_name(&path);
-        let bytes = app
-            .fs()
-            .read(path)
-            .map_err(|_| "native file could not be read".to_owned())?;
+        if let Some(local_path) = path.as_path() {
+            let meta = fs::metadata(local_path)
+                .map_err(|_| "native file metadata could not be read".to_owned())?;
+            if meta.len() > FILE_DIALOG_MAX_BYTES as u64 {
+                return Err("native file payload is too large".to_owned());
+            }
+        }
+        let app_for_read = app.clone();
+        let encoded = tauri::async_runtime::spawn_blocking(move || {
+            let bytes = app_for_read
+                .fs()
+                .read(path)
+                .map_err(|_| "native file could not be read".to_owned())?;
+            enforce_cap(FILE_DIALOG_MAX_BYTES, bytes.len(), "file")?;
+            Ok::<String, String>(BASE64.encode(bytes))
+        })
+        .await
+        .map_err(|_| "native file task failed".to_owned())??;
         files.push(NativeFile {
             name,
             mime_type: "application/octet-stream".to_owned(),
-            bytes: BASE64.encode(bytes),
+            bytes: encoded,
         });
     }
     Ok(Some(files))
@@ -638,12 +665,20 @@ async fn file_dialog_save(app: AppHandle, file: NativeFileToSave) -> Result<bool
     {
         return Err("native file name is invalid".to_owned());
     }
-    let bytes = BASE64
-        .decode(file.bytes)
-        .map_err(|_| "native file payload is invalid".to_owned())?;
-    if bytes.len() > 64 * 1024 * 1024 {
-        return Err("native file payload is too large".to_owned());
-    }
+    enforce_cap(
+        max_base64_len(FILE_DIALOG_MAX_BYTES),
+        file.bytes.len(),
+        "file",
+    )?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        let decoded = BASE64
+            .decode(file.bytes)
+            .map_err(|_| "native file payload is invalid".to_owned())?;
+        enforce_cap(FILE_DIALOG_MAX_BYTES, decoded.len(), "file")?;
+        Ok::<Vec<u8>, String>(decoded)
+    })
+    .await
+    .map_err(|_| "native file decode task failed".to_owned())??;
     let (sender, receiver) = tokio::sync::oneshot::channel();
     app.dialog()
         .file()
@@ -657,15 +692,20 @@ async fn file_dialog_save(app: AppHandle, file: NativeFileToSave) -> Result<bool
     else {
         return Ok(false);
     };
-    let mut open_options = OpenOptions::default();
-    open_options.write(true).create(true).truncate(true);
-    let mut output = app
-        .fs()
-        .open(path, open_options)
-        .map_err(|_| "native output file could not be opened".to_owned())?;
-    output
-        .write_all(&bytes)
-        .map_err(|_| "native output file could not be written".to_owned())?;
+    let app_for_write = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut open_options = OpenOptions::default();
+        open_options.write(true).create(true).truncate(true);
+        let mut output = app_for_write
+            .fs()
+            .open(path, open_options)
+            .map_err(|_| "native output file could not be opened".to_owned())?;
+        output
+            .write_all(&bytes)
+            .map_err(|_| "native output file could not be written".to_owned())
+    })
+    .await
+    .map_err(|_| "native file write task failed".to_owned())??;
     let _ = file.mime_type;
     Ok(true)
 }
@@ -684,16 +724,29 @@ fn app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|_| "native app-data directory is unavailable".to_owned())
 }
 
+fn fnv1a_64(bytes: &[u8], seed: u64) -> u64 {
+    let mut hash = seed;
+    for &byte in bytes {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
 fn safe_key(key: &str) -> String {
+    if key.is_empty() {
+        return "empty".to_owned();
+    }
+    if key.len() > 80 {
+        let a = fnv1a_64(key.as_bytes(), 0xcbf29ce484222325);
+        let b = fnv1a_64(key.as_bytes(), 0x84222325cbf29ce4);
+        return format!("h_{a:016x}{b:016x}");
+    }
     let mut encoded = String::with_capacity(key.len() * 2);
     for byte in key.as_bytes() {
         encoded.push_str(&format!("{byte:02x}"));
     }
-    if encoded.is_empty() {
-        "empty".to_owned()
-    } else {
-        encoded
-    }
+    encoded
 }
 
 fn ensure_directory(path: &Path) -> Result<(), String> {
@@ -743,6 +796,7 @@ fn open_database(app: &AppHandle) -> Result<Connection, String> {
     connection
         .execute_batch(
             "PRAGMA journal_mode = WAL;
+             PRAGMA busy_timeout = 5000;
              CREATE TABLE IF NOT EXISTS platform_kv (
                key TEXT PRIMARY KEY NOT NULL,
                value TEXT NOT NULL
@@ -752,127 +806,197 @@ fn open_database(app: &AppHandle) -> Result<Connection, String> {
     Ok(connection)
 }
 
-#[tauri::command]
-fn database_get(app: AppHandle, key: String) -> Result<Option<String>, String> {
-    let connection = open_database(&app)?;
-    connection
-        .query_row(
-            "SELECT value FROM platform_kv WHERE key = ?1",
-            params![key],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|_| "native database read failed".to_owned())
+fn with_database<T>(
+    app: &AppHandle,
+    operation: impl FnOnce(&mut Connection) -> Result<T, String>,
+) -> Result<T, String> {
+    let state = app.state::<DatabaseState>();
+    let mut guard = state
+        .0
+        .lock()
+        .map_err(|_| "native database lock poisoned".to_owned())?;
+    if guard.is_none() {
+        *guard = Some(open_database(app)?);
+    }
+    let connection = guard
+        .as_mut()
+        .ok_or_else(|| "native database is unavailable".to_owned())?;
+    operation(connection)
 }
 
 #[tauri::command]
-fn database_set(app: AppHandle, key: String, value: String) -> Result<(), String> {
+async fn database_get(app: AppHandle, key: String) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        with_database(&app, |connection| {
+            connection
+                .query_row(
+                    "SELECT value FROM platform_kv WHERE key = ?1",
+                    params![key],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|_| "native database read failed".to_owned())
+        })
+    })
+    .await
+    .map_err(|_| "native database task failed".to_owned())?
+}
+
+#[tauri::command]
+async fn database_set(app: AppHandle, key: String, value: String) -> Result<(), String> {
     enforce_cap(DATABASE_VALUE_MAX_BYTES, value.len(), "database")?;
-    let mut connection = open_database(&app)?;
-    let transaction = connection
-        .transaction()
-        .map_err(|_| "native database transaction failed".to_owned())?;
-    transaction
-        .execute(
-            "INSERT INTO platform_kv (key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![key, value],
-        )
-        .map_err(|_| "native database write failed".to_owned())?;
-    transaction
-        .commit()
-        .map_err(|_| "native database commit failed".to_owned())
+    tauri::async_runtime::spawn_blocking(move || {
+        with_database(&app, |connection| {
+            let transaction = connection
+                .transaction()
+                .map_err(|_| "native database transaction failed".to_owned())?;
+            transaction
+                .execute(
+                    "INSERT INTO platform_kv (key, value) VALUES (?1, ?2)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    params![key, value],
+                )
+                .map_err(|_| "native database write failed".to_owned())?;
+            transaction
+                .commit()
+                .map_err(|_| "native database commit failed".to_owned())
+        })
+    })
+    .await
+    .map_err(|_| "native database task failed".to_owned())?
 }
 
 #[tauri::command]
-fn database_remove(app: AppHandle, key: String) -> Result<(), String> {
-    let connection = open_database(&app)?;
-    connection
-        .execute("DELETE FROM platform_kv WHERE key = ?1", params![key])
-        .map(|_| ())
-        .map_err(|_| "native database remove failed".to_owned())
+async fn database_remove(app: AppHandle, key: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        with_database(&app, |connection| {
+            connection
+                .execute("DELETE FROM platform_kv WHERE key = ?1", params![key])
+                .map(|_| ())
+                .map_err(|_| "native database remove failed".to_owned())
+        })
+    })
+    .await
+    .map_err(|_| "native database task failed".to_owned())?
 }
 
 #[tauri::command]
-fn key_value_get(app: AppHandle, key: String) -> Result<Option<String>, String> {
-    let path = value_path(&app, &key)?;
-    match fs::read_to_string(path) {
-        Ok(value) => Ok(Some(value)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(_) => Err("native key-value read failed".to_owned()),
-    }
+async fn key_value_get(app: AppHandle, key: String) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = value_path(&app, &key)?;
+        match fs::read_to_string(path) {
+            Ok(value) => Ok(Some(value)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(_) => Err("native key-value read failed".to_owned()),
+        }
+    })
+    .await
+    .map_err(|_| "native key-value task failed".to_owned())?
 }
 
 #[tauri::command]
-fn key_value_set(app: AppHandle, key: String, value: String) -> Result<(), String> {
+async fn key_value_set(app: AppHandle, key: String, value: String) -> Result<(), String> {
     enforce_cap(KV_VALUE_MAX_BYTES, value.len(), "key-value")?;
-    let path = value_path(&app, &key)?;
-    atomic_write(&path, value.as_bytes())
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = value_path(&app, &key)?;
+        atomic_write(&path, value.as_bytes())
+    })
+    .await
+    .map_err(|_| "native key-value task failed".to_owned())?
 }
 
 #[tauri::command]
-fn key_value_remove(app: AppHandle, key: String) -> Result<(), String> {
-    let path = value_path(&app, &key)?;
-    match fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(_) => Err("native key-value remove failed".to_owned()),
-    }
+async fn key_value_remove(app: AppHandle, key: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = value_path(&app, &key)?;
+        match fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err("native key-value remove failed".to_owned()),
+        }
+    })
+    .await
+    .map_err(|_| "native key-value task failed".to_owned())?
 }
 
 #[tauri::command]
-fn blob_get(app: AppHandle, key: String) -> Result<Option<String>, String> {
-    let path = blob_path(&app, &key)?;
-    match fs::read(path) {
-        Ok(value) => Ok(Some(BASE64.encode(value))),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(_) => Err("native blob read failed".to_owned()),
-    }
+async fn blob_get(app: AppHandle, key: String) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = blob_path(&app, &key)?;
+        match fs::read(path) {
+            Ok(value) => Ok(Some(BASE64.encode(value))),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(_) => Err("native blob read failed".to_owned()),
+        }
+    })
+    .await
+    .map_err(|_| "native blob task failed".to_owned())?
 }
 
 #[tauri::command]
-fn blob_put_atomic(app: AppHandle, key: String, bytes: String) -> Result<(), String> {
-    let decoded = BASE64
-        .decode(bytes)
-        .map_err(|_| "native blob payload is invalid".to_owned())?;
-    enforce_cap(BLOB_PAYLOAD_MAX_BYTES, decoded.len(), "blob")?;
-    let path = blob_path(&app, &key)?;
-    atomic_write(&path, &decoded)
+async fn blob_put_atomic(app: AppHandle, key: String, bytes: String) -> Result<(), String> {
+    enforce_cap(max_base64_len(BLOB_PAYLOAD_MAX_BYTES), bytes.len(), "blob")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let decoded = BASE64
+            .decode(bytes)
+            .map_err(|_| "native blob payload is invalid".to_owned())?;
+        enforce_cap(BLOB_PAYLOAD_MAX_BYTES, decoded.len(), "blob")?;
+        let path = blob_path(&app, &key)?;
+        atomic_write(&path, &decoded)
+    })
+    .await
+    .map_err(|_| "native blob task failed".to_owned())?
 }
 
 #[tauri::command]
-fn blob_remove(app: AppHandle, key: String) -> Result<(), String> {
-    let path = blob_path(&app, &key)?;
-    match fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(_) => Err("native blob remove failed".to_owned()),
-    }
+async fn blob_remove(app: AppHandle, key: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = blob_path(&app, &key)?;
+        match fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err("native blob remove failed".to_owned()),
+        }
+    })
+    .await
+    .map_err(|_| "native blob task failed".to_owned())?
 }
 
 /// Reset only GYS-owned preferences and verified binary blobs. The parent
 /// app-data directory may contain future platform metadata, so remove the two
 /// versioned stores rather than recursively deleting the whole directory.
 #[tauri::command]
-fn platform_clear_data(app: AppHandle) -> Result<(), String> {
-    let root = app_data_dir(&app)?;
-    for directory in ["key-value", "blobs"] {
-        let path = root.join(directory);
-        match fs::remove_dir_all(path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => return Err("native app-data reset failed".to_owned()),
+async fn platform_clear_data(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        {
+            let state = app.state::<DatabaseState>();
+            let mut guard = state
+                .0
+                .lock()
+                .map_err(|_| "native database lock poisoned".to_owned())?;
+            *guard = None;
         }
-    }
-    for suffix in ["", "-wal", "-shm"] {
-        let path = root.join(format!("gysapp.sqlite3{suffix}"));
-        match fs::remove_file(path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => return Err("native app-data reset failed".to_owned()),
+        let root = app_data_dir(&app)?;
+        for directory in ["key-value", "blobs"] {
+            let path = root.join(directory);
+            match fs::remove_dir_all(path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => return Err("native app-data reset failed".to_owned()),
+            }
         }
-    }
-    Ok(())
+        for suffix in ["", "-wal", "-shm"] {
+            let path = root.join(format!("gysapp.sqlite3{suffix}"));
+            match fs::remove_file(path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => return Err("native app-data reset failed".to_owned()),
+            }
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|_| "native app-data reset task failed".to_owned())?
 }
 
 #[tauri::command]
@@ -891,8 +1015,9 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
 mod tests {
     use super::{
         atomic_write, egys_login_url, egys_popup_action, enforce_cap,
-        is_allowed_egys_external_link, safe_key, validate_egys_login_message, EgysPopup,
-        BLOB_PAYLOAD_MAX_BYTES, DATABASE_VALUE_MAX_BYTES, KV_VALUE_MAX_BYTES,
+        is_allowed_egys_external_link, max_base64_len, safe_key, secret_account,
+        validate_egys_login_message, EgysPopup, BLOB_PAYLOAD_MAX_BYTES, DATABASE_VALUE_MAX_BYTES,
+        FILE_DIALOG_MAX_BYTES, KV_VALUE_MAX_BYTES,
     };
     use serde_json::json;
     use std::fs;
@@ -934,6 +1059,10 @@ mod tests {
             "database"
         )
         .is_err());
+        assert_eq!(max_base64_len(1), 4);
+        assert_eq!(max_base64_len(3), 4);
+        assert_eq!(max_base64_len(4), 8);
+        assert!(max_base64_len(FILE_DIALOG_MAX_BYTES) > FILE_DIALOG_MAX_BYTES);
     }
 
     #[test]
@@ -941,6 +1070,26 @@ mod tests {
         assert_eq!(safe_key("../../secrets"), "2e2e2f2e2e2f73656372657473");
         assert_eq!(safe_key(""), "empty");
         assert!(!safe_key("a/b").contains('/'));
+        let long_a = format!("pref-{}", "a".repeat(120));
+        let long_b = format!("pref-{}", "b".repeat(120));
+        let hashed_a = safe_key(&long_a);
+        assert!(hashed_a.starts_with("h_"));
+        assert_eq!(hashed_a.len(), 34);
+        assert_eq!(hashed_a, safe_key(&long_a));
+        assert_ne!(hashed_a, safe_key(&long_b));
+    }
+
+    #[test]
+    fn secret_account_accepts_only_safe_identifiers() {
+        assert_eq!(
+            secret_account("egys-live-v1-token").expect("valid secret key"),
+            "gysapp.egys-live-v1-token"
+        );
+        assert!(secret_account("").is_err());
+        assert!(secret_account("bad..key").is_err());
+        assert!(secret_account("bad/key").is_err());
+        assert!(secret_account("bad key").is_err());
+        assert!(secret_account(&"a".repeat(129)).is_err());
     }
 
     #[test]

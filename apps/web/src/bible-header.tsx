@@ -1,15 +1,8 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type RefObject,
-} from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router-dom";
 import { SpeechEnginePreferenceSchema } from "@gys/contracts";
 import { translate, type Locale } from "./i18n.js";
-import type { ShellTheme as Theme } from "./settings.js";
 import { midiPlayer } from "./midi-player.js";
 import { speechPlayer } from "./speech-player.js";
 import { playMidiPlaylistItem } from "./midi-queue.js";
@@ -19,12 +12,12 @@ import {
   isEdgeSpeechConfigured,
   setCustomEdgeEndpoint,
 } from "./edge-speech.js";
-import { GM_INSTRUMENTS, midiInstrumentLabel } from "./midi-instruments.js";
 import { recordDiagnostic } from "./diagnostics.js";
 import { Select } from "./select.js";
 import { Icon } from "./icons.js";
 import { useBibleHeaderState } from "./bible-header-store.js";
 import { useMenuPresence } from "./use-menu-presence.js";
+import { useDialogFocus } from "./dialog-focus.js";
 import { createSnapshotSelector } from "./snapshot-selector.js";
 
 const readMidiHeaderState = createSnapshotSelector(
@@ -57,29 +50,27 @@ const readSpeechHeaderState = createSnapshotSelector(
 export function BibleHeader({
   locale,
   setLocale,
-  theme,
-  setTheme,
-  onOpenSearch,
-  searchTriggerRef,
   pathname,
-  onFocusPageSearch,
 }: {
   locale: Locale;
   setLocale: (value: Locale) => void;
-  theme: Theme;
-  setTheme: (value: Theme) => void;
-  onOpenSearch: () => void;
-  searchTriggerRef: RefObject<HTMLButtonElement | null>;
   pathname: string;
-  onFocusPageSearch: () => void;
 }) {
   const isBibleRoute = pathname === "/bible";
   const location = useLocation();
   const bibleHeader = useBibleHeaderState();
   const [hamburgerOpen, setHamburgerOpen] = useState(false);
   const hamburgerRef = useRef<HTMLDivElement>(null);
+  const hamburgerBtnRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
   const drawerPresent = useMenuPresence(hamburgerOpen, drawerRef);
+  useDialogFocus({
+    open: hamburgerOpen,
+    dialogRef: drawerRef,
+    openerRef: hamburgerBtnRef,
+    onClose: () => setHamburgerOpen(false),
+    initialFocusSelector: ".hamburger-drawer-close",
+  });
   const speechControlsRef = useRef<HTMLDivElement>(null);
   const speechControlsPresent = useMenuPresence(
     Boolean(bibleHeader?.speechControlsOpen),
@@ -126,18 +117,6 @@ export function BibleHeader({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [hamburgerOpen]);
 
-  // The drawer is a dialog: moving focus inside it is what makes Escape and the
-  // tab order reach it at all, since focus otherwise stays on the trigger.
-  useEffect(() => {
-    if (!hamburgerOpen) return;
-    const drawer = drawerRef.current;
-    if (!drawer) return;
-    const first = drawer.querySelector<HTMLElement>(
-      "button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled])",
-    );
-    (first ?? drawer).focus({ preventScroll: true });
-  }, [hamburgerOpen]);
-
   useEffect(() => {
     if (shouldOpenAudioSettings && bibleHeader) setHamburgerOpen(true);
   }, [bibleHeader, shouldOpenAudioSettings]);
@@ -168,8 +147,6 @@ export function BibleHeader({
                 }
                 onPointerDown={bibleHeader.startQuickNav}
                 onKeyDown={bibleHeader.quickNavKeyDown}
-                role="button"
-                tabIndex={0}
                 aria-label={translate(locale, "bible.bookPickerAria")}
                 title={translate(locale, "bible.pickBookChapter")}
               >
@@ -298,6 +275,7 @@ export function BibleHeader({
                 }}
               >
                 <button
+                  ref={hamburgerBtnRef}
                   className={`reader-context-button reader-hamburger-btn${hamburgerOpen ? " is-active" : ""}`}
                   type="button"
                   aria-expanded={hamburgerOpen}
@@ -328,6 +306,7 @@ export function BibleHeader({
                         inert={!hamburgerOpen}
                         aria-hidden={!hamburgerOpen}
                         role="dialog"
+                        aria-modal="true"
                         tabIndex={-1}
                         aria-label={translate(locale, "bible.menuTitle")}
                       >
@@ -435,6 +414,8 @@ export function BibleHeader({
                               <button
                                 className={`hamburger-item${bibleHeader.splitView ? " is-active" : ""}`}
                                 type="button"
+                                role="switch"
+                                aria-checked={bibleHeader.splitView}
                                 onClick={() => {
                                   bibleHeader.onToggleSplitView();
                                 }}
@@ -449,6 +430,7 @@ export function BibleHeader({
                                 </div>
                                 <div
                                   className={`hamburger-switch ${bibleHeader.splitView ? "is-on" : ""}`}
+                                  aria-hidden="true"
                                 >
                                   <span className="switch-thumb" />
                                 </div>
@@ -458,6 +440,8 @@ export function BibleHeader({
                                 <button
                                   className={`hamburger-item${bibleHeader.syncScroll ? " is-active" : ""}`}
                                   type="button"
+                                  role="switch"
+                                  aria-checked={bibleHeader.syncScroll}
                                   onClick={() =>
                                     bibleHeader.onToggleSyncScroll()
                                   }
@@ -472,6 +456,7 @@ export function BibleHeader({
                                   </div>
                                   <div
                                     className={`hamburger-switch ${bibleHeader.syncScroll ? "is-on" : ""}`}
+                                    aria-hidden="true"
                                   >
                                     <span className="switch-thumb" />
                                   </div>
@@ -744,60 +729,6 @@ export function BibleHeader({
             </>
           )}
         </div>
-
-        {!isBibleRoute && (
-          <div className="reader-context-settings">
-            <Select
-              value={locale}
-              onChange={setLocale}
-              className="topbar-select reader-context-select"
-              label={translate(locale, "shell.language")}
-              options={[
-                { value: "id", label: "ID" },
-                { value: "en", label: "EN" },
-                { value: "zh", label: "中文" },
-              ]}
-            />
-            <Select
-              value={theme}
-              onChange={setTheme}
-              className="topbar-select reader-context-select theme-select"
-              label={translate(locale, "shell.theme")}
-              options={[
-                {
-                  value: "system",
-                  label: translate(locale, "shell.themeSystem"),
-                  shortLabel: "",
-                  icon: "system",
-                },
-                {
-                  value: "light",
-                  label: translate(locale, "shell.themeLight"),
-                  shortLabel: "",
-                  icon: "sun",
-                },
-                {
-                  value: "dark",
-                  label: translate(locale, "shell.themeDark"),
-                  shortLabel: "",
-                  icon: "moon",
-                },
-                {
-                  value: "amoled",
-                  label: translate(locale, "shell.themeAmoled"),
-                  shortLabel: "",
-                  icon: "amoled",
-                },
-                {
-                  value: "sepia",
-                  label: translate(locale, "shell.themeSepia"),
-                  shortLabel: "",
-                  icon: "sepia",
-                },
-              ]}
-            />
-          </div>
-        )}
       </div>
     </header>
   );

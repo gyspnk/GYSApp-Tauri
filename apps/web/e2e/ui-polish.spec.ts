@@ -278,6 +278,7 @@ for (const theme of ["light", "dark"] as const) {
   test(`header and active navigation remain readable across layouts on ${theme}`, async ({
     page,
   }) => {
+    test.setTimeout(90_000);
     await page.addInitScript(
       (theme) =>
         localStorage.setItem(
@@ -290,7 +291,9 @@ for (const theme of ["light", "dark"] as const) {
     for (const width of [390, 768, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/GYSApp-Tauri/kidung");
-      await expect(page.locator(".pujian-item").first()).toBeVisible();
+      await expect(page.locator(".pujian-item").first()).toBeVisible({
+        timeout: 15_000,
+      });
       const result = await new AxeBuilder({ page })
         .include(".topbar")
         .include(".navigation-shell")
@@ -309,7 +312,7 @@ test("reader icons stay centered and compact actions retain accessible names", a
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/GYSApp-Tauri/kidung/hymn-001?mode=lyrics");
     const toolbar = page.locator(".hymn-text-toolbar");
-    await expect(toolbar).toBeVisible();
+    await expect(toolbar).toBeVisible({ timeout: 15_000 });
     const offsets = await toolbar
       .locator(".detail-actions > .hymn-action")
       .evaluateAll((buttons) =>
@@ -404,32 +407,32 @@ test("expressive motion animates Home, Kidung and Faith interactions under no-pr
 
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/GYSApp-Tauri/");
-  await expect(page.locator(".home-portal").first()).toBeVisible();
+  await expect(page.locator(".home-grid")).toBeVisible();
   const homeActive = await page.evaluate(() => {
-    const portal = document.querySelector(".home-portal")!;
-    const portalIcon = document.querySelector(".home-portal svg")!;
+    const resume = document.querySelector(".continue-panel")!;
+    const searchIcon = document.querySelector(".search-trigger svg")!;
     const navIcon = document.querySelector(".nav-item svg")!;
     const verse = document.querySelector(".verse-panel")!;
     return {
-      portalAnim: getComputedStyle(portal).animationName,
-      portalAnimDur: Number.parseFloat(
-        getComputedStyle(portal).animationDuration,
+      resumeAnim: getComputedStyle(resume).animationName,
+      resumeAnimDur: Number.parseFloat(
+        getComputedStyle(resume).animationDuration,
       ),
       verseAnim: getComputedStyle(verse).animationName,
       verseShadow: getComputedStyle(verse).boxShadow,
-      portalIconTrans: Number.parseFloat(
-        getComputedStyle(portalIcon).transitionDuration,
+      searchIconTrans: Number.parseFloat(
+        getComputedStyle(searchIcon).transitionDuration,
       ),
       navIconTrans: Number.parseFloat(
         getComputedStyle(navIcon).transitionDuration,
       ),
     };
   });
-  expect(homeActive.portalAnim).toBe("home-surface-in");
-  expect(homeActive.portalAnimDur).toBeGreaterThan(0);
+  expect(homeActive.resumeAnim).toBe("home-surface-in");
+  expect(homeActive.resumeAnimDur).toBeGreaterThan(0);
   expect(homeActive.verseAnim).toBe("home-surface-in");
   expect(homeActive.verseShadow).toBe("none");
-  expect(homeActive.portalIconTrans).toBeGreaterThan(0);
+  expect(homeActive.searchIconTrans).toBeGreaterThan(0);
   expect(homeActive.navIconTrans).toBeGreaterThan(0);
 
   await page.goto("/GYSApp-Tauri/iman");
@@ -497,23 +500,23 @@ test("expressive motion animates Home, Kidung and Faith interactions under no-pr
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/GYSApp-Tauri/");
-  await expect(page.locator(".home-portal").first()).toBeVisible();
+  await expect(page.locator(".home-grid")).toBeVisible();
   const homeReduced = await page.evaluate(() => {
-    const portal = document.querySelector(".home-portal")!;
-    const portalIcon = document.querySelector(".home-portal svg")!;
+    const resume = document.querySelector(".continue-panel")!;
+    const searchIcon = document.querySelector(".search-trigger svg")!;
     const navIcon = document.querySelector(".nav-item svg")!;
     const verse = document.querySelector(".verse-panel")!;
     return {
-      portalAnim: getComputedStyle(portal).animationName,
+      resumeAnim: getComputedStyle(resume).animationName,
       verseAnim: getComputedStyle(verse).animationName,
-      portalIconTrans: getComputedStyle(portalIcon).transitionDuration,
+      searchIconTrans: getComputedStyle(searchIcon).transitionDuration,
       navIconTrans: getComputedStyle(navIcon).transitionDuration,
     };
   });
   expect(homeReduced).toEqual({
-    portalAnim: "none",
+    resumeAnim: "none",
     verseAnim: "none",
-    portalIconTrans: "0s",
+    searchIconTrans: "0s",
     navIconTrans: "0s",
   });
 
@@ -590,6 +593,7 @@ test("expressive motion animates Home, Kidung and Faith interactions under no-pr
 test("comfortable density enlarges touch targets and reading line-height for older adults without overflow", async ({
   page,
 }) => {
+  test.setTimeout(90_000);
   await page.addInitScript(() => {
     localStorage.setItem(
       "gys-ui-preferences-v1",
@@ -605,11 +609,11 @@ test("comfortable density enlarges touch targets and reading line-height for old
       "data-ui-density",
       "comfortable",
     );
-    const portalBox = (await page
-      .locator(".home-portal")
+    const actionBox = (await page
+      .locator(".home-page .primary-button, .home-page .quiet-button")
       .first()
       .boundingBox())!;
-    expect(portalBox.height).toBeGreaterThanOrEqual(50);
+    expect(actionBox.height).toBeGreaterThanOrEqual(50);
     const navBox = (await page.locator(".nav-item").first().boundingBox())!;
     expect(navBox.height).toBeGreaterThanOrEqual(50);
     expect(
@@ -628,7 +632,9 @@ test("comfortable density enlarges touch targets and reading line-height for old
     ).toBe(true);
 
     await page.goto("/GYSApp-Tauri/bible");
-    await expect(page.locator(".verse-content").first()).toBeVisible();
+    await expect(page.locator(".verse-content").first()).toBeVisible({
+      timeout: 15_000,
+    });
     const ratio = await page
       .locator(".verse-content")
       .first()

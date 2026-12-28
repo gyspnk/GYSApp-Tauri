@@ -47,9 +47,9 @@ test("initial shell stays responsive and does not duplicate application modules"
     await page.evaluate(() => performance.clearResourceTimings());
     const started = Date.now();
     await page.goto("/GYSApp-Tauri/", { waitUntil: "domcontentloaded" });
-    await expect(
-      page.getByRole("heading", { name: "Bacaan & nyanyian" }),
-    ).toBeVisible({ timeout: 8_000 });
+    await expect(page.getByRole("heading", { name: "Beranda" })).toBeVisible({
+      timeout: 8_000,
+    });
     await page.waitForFunction(
       () =>
         (window as Window & { __gysShellReadyMs?: number })

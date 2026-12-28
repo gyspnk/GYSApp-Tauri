@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 // simulation; only the settings panel had a contract for it, and every other
 // surface was assumed to follow.
 const SURFACES = [
-  { path: "/", ready: ".home-portals" },
+  { path: "/", ready: ".home-grid" },
   { path: "/kidung", ready: ".pujian-list > li" },
   { path: "/kidung/hymn-001", ready: ".hymn-text-title h1" },
   { path: "/bible?book=kejadian&chapter=1", ready: ".verse-content" },
