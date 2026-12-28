@@ -1964,7 +1964,15 @@
   white-space: nowrap;
 }
 @media (max-width: 599px) {
+  .hymn-pdf-viewer-chrome {
+    gap: 4px;
+    padding-inline: 8px;
+  }
+  .hymn-pdf-viewer-title {
+    padding-inline: 0;
+  }
   .hymn-pdf-viewer-title strong {
+    flex: 1 1 auto;
     font-size: var(--type-body);
     line-height: 1.25;
   }

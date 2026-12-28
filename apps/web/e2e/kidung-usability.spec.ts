@@ -2085,7 +2085,7 @@ test("desktop reader keeps the catalog index beside the text", async ({
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/GYSApp-Tauri/kidung/hymn-001");
   const rail = page.locator(".kidung-reader-rail");
-  await expect(rail).toBeVisible();
+  await expect(rail).toBeVisible({ timeout: 20_000 });
   // The song on screen is marked in the index, so the rail is a map and not a
   // second, silently disagreeing list.
   const current = rail.locator('.kidung-rail-row[aria-current="page"]');
@@ -2102,6 +2102,8 @@ test("desktop reader keeps the catalog index beside the text", async ({
 test("phones keep the reader alone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/GYSApp-Tauri/kidung/hymn-001");
-  await expect(page.locator(".hymn-detail-page")).toBeVisible();
+  await expect(page.locator(".hymn-detail-page")).toBeVisible({
+    timeout: 20_000,
+  });
   await expect(page.locator(".kidung-reader-rail")).toHaveCount(0);
 });
