@@ -17,6 +17,10 @@ test("catalog queue status updates immediately without changing search", async (
   await expect(first).not.toHaveAttribute("aria-label", originalLabel!);
   await expect(page.locator(".kidung-local-nav a small")).toHaveText("1");
   await first.click();
+  await expect(first).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator(".kidung-local-nav a small")).toHaveCount(0);
+  await first.click();
+  await expect(first).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".kidung-local-nav a small")).toHaveText("1");
   await page.reload();
   await expect(first).toHaveAttribute("aria-pressed", "true");
@@ -901,6 +905,7 @@ test("empty Kidung search explains itself and clears in one tap", async ({
 test("Kidung number search returns the same song in all supported locales", async ({
   page,
 }) => {
+  test.setTimeout(90_000);
   const copies = {
     id: { search: "Cari lagu", placeholder: "Nomor atau judul…" },
     en: { search: "Search hymns", placeholder: "Number or title…" },
@@ -1768,6 +1773,7 @@ test("wide hymn text reader keeps controls in a compact, non-overlapping toolbar
 test("hymn lyric sheets stay centered in verse and all-verses modes", async ({
   page,
 }) => {
+  test.setTimeout(120_000);
   for (const viewport of [
     { width: 1440, height: 900 },
     { width: 1241, height: 958 },

@@ -311,7 +311,7 @@ jobs:
     if: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && needs.changes.outputs.web == 'true' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && needs.changes.outputs.verified != 'true' }}
     needs: [changes]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:

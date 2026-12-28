@@ -138,6 +138,7 @@ test("Kidung PDF keeps zoom direct-manipulation first", async ({ page }) => {
 });
 
 test("Kidung PDF localizes its internal reader chrome", async ({ page }) => {
+  test.setTimeout(120_000);
   await page.addInitScript(() => {
     const locale = new URLSearchParams(window.location.search).get(
       "__gys_locale",

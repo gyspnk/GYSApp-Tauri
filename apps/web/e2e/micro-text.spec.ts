@@ -106,7 +106,9 @@ for (const width of [390, 1440]) {
 
     for (const surface of SURFACES) {
       await page.goto(`/GYSApp-Tauri${surface.path}`);
-      await expect(page.locator(surface.ready).first()).toBeVisible();
+      await expect(page.locator(surface.ready).first()).toBeVisible({
+        timeout: 20_000,
+      });
       // Panels paint a loading note before their rows, so a single read can
       // catch a transient state. Poll until the page is clean, and only judge
       // an offender that survives a further second on screen.

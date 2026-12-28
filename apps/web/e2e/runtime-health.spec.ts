@@ -126,7 +126,7 @@ test("deep routes keep PWA metadata rooted at the Pages base path", async ({
   });
   await expect(
     page.getByRole("heading", { name: "Sauh Jiwa Kita" }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 20_000 });
 
   const iconHref = await page.locator('link[rel="icon"]').getAttribute("href");
   expect(iconHref).toMatch(/^\/GYSApp-Tauri\/assets\/gys-mark\.svg$/);

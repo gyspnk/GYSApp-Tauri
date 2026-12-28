@@ -199,7 +199,9 @@ test("the first paint has a branded dark loading state before the application bu
   const navigation = page.goto("/GYSApp-Tauri/", {
     waitUntil: "domcontentloaded",
   });
-  await expect(page.locator(".shell-startup img")).toBeVisible();
+  await expect(
+    page.locator(".shell-startup .shell-startup-dove"),
+  ).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   expect(
     await page.evaluate(

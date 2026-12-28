@@ -314,7 +314,7 @@
   border-radius: 999px;
   background: var(--blue);
   color: var(--on-accent);
-  font-size: var(--type-caption);
+  font-size: var(--type-meta);
   font-variant-numeric: tabular-nums;
 }
 .kidung-queue-hero-title {
@@ -1201,7 +1201,7 @@
   border-radius: 999px;
   background: var(--blue-soft);
   color: var(--blue);
-  font-size: var(--type-caption);
+  font-size: var(--type-meta);
   font-weight: 700;
   letter-spacing: 0.04em;
 }

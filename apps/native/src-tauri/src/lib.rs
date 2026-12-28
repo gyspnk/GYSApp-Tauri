@@ -935,11 +935,7 @@ async fn blob_get(app: AppHandle, key: String) -> Result<Option<String>, String>
 
 #[tauri::command]
 async fn blob_put_atomic(app: AppHandle, key: String, bytes: String) -> Result<(), String> {
-    enforce_cap(
-        max_base64_len(BLOB_PAYLOAD_MAX_BYTES),
-        bytes.len(),
-        "blob",
-    )?;
+    enforce_cap(max_base64_len(BLOB_PAYLOAD_MAX_BYTES), bytes.len(), "blob")?;
     tauri::async_runtime::spawn_blocking(move || {
         let decoded = BASE64
             .decode(bytes)
@@ -1020,8 +1016,8 @@ mod tests {
     use super::{
         atomic_write, egys_login_url, egys_popup_action, enforce_cap,
         is_allowed_egys_external_link, max_base64_len, safe_key, secret_account,
-        validate_egys_login_message, EgysPopup, BLOB_PAYLOAD_MAX_BYTES,
-        DATABASE_VALUE_MAX_BYTES, FILE_DIALOG_MAX_BYTES, KV_VALUE_MAX_BYTES,
+        validate_egys_login_message, EgysPopup, BLOB_PAYLOAD_MAX_BYTES, DATABASE_VALUE_MAX_BYTES,
+        FILE_DIALOG_MAX_BYTES, KV_VALUE_MAX_BYTES,
     };
     use serde_json::json;
     use std::fs;

@@ -196,7 +196,7 @@ test.describe("Quiet Sanctuary accessibility release gate", () => {
       page.getByRole("button", { name: "Close menu", exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "Split view", exact: true }),
+      page.getByRole("switch", { name: "Split view", exact: true }),
     ).toBeVisible();
     await expect(page.getByText("Menu Bacaan", { exact: true })).toHaveCount(0);
 

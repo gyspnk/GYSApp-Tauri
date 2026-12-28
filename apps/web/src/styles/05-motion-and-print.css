@@ -1638,7 +1638,7 @@ body,
   border-radius: 999px;
   background: var(--blue-soft);
   color: var(--blue);
-  font-size: var(--type-caption);
+  font-size: var(--type-meta);
   font-weight: 700;
 }
 /* ── Visible Translucent Official GYS Dove & 10 Sanctuary Light Motes ── */
@@ -1742,7 +1742,6 @@ body,
 
 /* ── Literature Pages UI Polish & Rendering Optimization ── */
 .literature-category-chip {
-  border-color: var(--line);
   transition:
     background-color 180ms var(--ease-out),
     border-color 180ms var(--ease-out),
