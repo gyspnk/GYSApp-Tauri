@@ -23,6 +23,9 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - name: Validate the explicit release request
         id: request
         run: |
@@ -44,7 +47,7 @@ jobs:
             fi
           fi
           base=$(node scripts/release-gate.mjs --base)
-          if [ -n "$base" ] && [ "$(printf '%s\n%s\n' "$base" "$GYS_RELEASE_TAG" | LC_ALL=C sort | head -n 1)" = "$GYS_RELEASE_TAG" ]; then
+          if [ -n "$base" ] && [ "$(printf '%s\n%s\n' "$base" "$GYS_RELEASE_TAG" | LC_ALL=C sort -V | head -n 1)" = "$GYS_RELEASE_TAG" ]; then
             echo "::notice::$GYS_RELEASE_TAG is not after the cadence's last release $base; the request is a no-op."
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0

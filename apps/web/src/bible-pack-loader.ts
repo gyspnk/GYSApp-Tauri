@@ -56,10 +56,13 @@ type PackHook = { __gysBiblePack?: Promise<Response | undefined> };
 async function fetchGzip(url: string): Promise<Response> {
   // The prerendered Bible shells start this request during parse and hand the
   // promise over, so the 1,7 MB transfer overlaps the entry chunk.
-  const hook = (globalThis as PackHook).__gysBiblePack;
+  const globalHook = globalThis as PackHook;
+  const hook = globalHook.__gysBiblePack;
   if (hook) {
+    delete globalHook.__gysBiblePack;
     const early = await hook;
     if (early?.ok) return early;
+    void early?.body?.cancel().catch(() => undefined);
   }
   return fetch(`${url}.gz`, { cache: "force-cache" });
 }
@@ -69,13 +72,16 @@ async function readPackJson(url: string): Promise<unknown> {
     try {
       const response = await fetchGzip(url);
       if (response.ok) return await readGzipOrJson(response);
+      void response.body?.cancel().catch(() => undefined);
     } catch {
       /* fall through to the plain pack */
     }
   }
   const response = await fetch(url, { cache: "force-cache" });
-  if (!response.ok)
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => undefined);
     throw new Error(`TB reader pack failed: ${response.status}`);
+  }
   return response.json();
 }
 
@@ -144,8 +150,10 @@ export function loadBibleBookPack(bookId: string): Promise<BibleBookPack> {
   if (cached) return cached;
   const pending = fetch(bibleBookPackUrl(bookId), { cache: "force-cache" })
     .then(async (response) => {
-      if (!response.ok)
+      if (!response.ok) {
+        void response.body?.cancel().catch(() => undefined);
         throw new Error(`Bible book pack failed: ${response.status}`);
+      }
       const parsed = await readGzipOrJson(response);
       if (!isBookPack(parsed)) throw new Error("Bible book pack is invalid");
       return parsed;

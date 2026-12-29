@@ -16,7 +16,7 @@ function redact(value: string): string {
   return value
     .replace(/Bearer\s+[A-Za-z0-9._~-]+/gi, "Bearer [redacted]")
     .replace(
-      /(authorization|idToken|id_token|access_token|refresh_token|token|api[_-]?key|code|cookie)=?[^&\s]+/gi,
+      /(authorization|idToken|id_token|access_token|refresh_token|token|api[_-]?key|code|cookie|password|secret|otp|referenceid|mobilephone)[=:]\s*[^&\s,"}]+/gi,
       "$1=[redacted]",
     )
     .replace(/\s+/g, " ")
@@ -46,21 +46,45 @@ function validEvent(value: unknown): value is DiagnosticEvent {
   );
 }
 
+let cachedEvents: DiagnosticEvent[] | undefined;
+let cachedRaw: string | null | undefined;
+let cachedStorage: Storage | undefined;
+
 function read(): DiagnosticEvent[] {
   if (typeof window === "undefined") return [];
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    const storage = localStorage;
+    const raw = storage.getItem(KEY);
+    if (cachedStorage === storage && cachedRaw === raw && cachedEvents) {
+      return cachedEvents;
+    }
+    const value: unknown = JSON.parse(raw ?? "[]");
     if (!Array.isArray(value)) return [];
-    return value.filter(validEvent);
+    const events = value.filter(validEvent);
+    cachedStorage = storage;
+    cachedRaw = raw;
+    cachedEvents = events;
+    return events;
   } catch {
     return [];
   }
 }
 
 function write(events: DiagnosticEvent[]): void {
-  if (typeof window === "undefined") return;
+  const bounded = events.slice(-MAX_EVENTS);
+  if (typeof window === "undefined") {
+    cachedEvents = bounded;
+    cachedRaw = undefined;
+    cachedStorage = undefined;
+    return;
+  }
   try {
-    localStorage.setItem(KEY, JSON.stringify(events.slice(-MAX_EVENTS)));
+    const storage = localStorage;
+    const serialized = JSON.stringify(bounded);
+    storage.setItem(KEY, serialized);
+    cachedStorage = storage;
+    cachedRaw = serialized;
+    cachedEvents = bounded;
   } catch {
     // Diagnostics must never break the application when storage is full.
   }
@@ -91,7 +115,7 @@ export function recordDiagnostic(
 }
 
 export function getDiagnostics(): DiagnosticEvent[] {
-  return read();
+  return [...read()];
 }
 
 export function clearDiagnostics(): void {

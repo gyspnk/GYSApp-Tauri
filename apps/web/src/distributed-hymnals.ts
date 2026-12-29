@@ -154,14 +154,9 @@ export async function loadInstalledDistributedHymnalPdf(
   if (new TextDecoder().decode(bytes.slice(0, 5)) !== "%PDF-") {
     throw new Error(`Hymnal asset is not a PDF: ${code}`);
   }
-  const src = URL.createObjectURL(
-    new Blob([bytes.slice().buffer as ArrayBuffer], {
-      type: "application/pdf",
-    }),
-  );
   return {
     bytes,
-    src,
+    src: "",
     initialPage: item.pdfPage ?? 1,
     ...(item.pdfPages ? { pageCount: item.pdfPages } : {}),
     sourceVersion: `${code}:${record.version}`,

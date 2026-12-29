@@ -62,6 +62,14 @@ describe("Edge relay", () => {
     frame.set(header, 2);
     frame.set(payload, 2 + header.length);
     expect(Array.from(edgeAudioChunk(frame)!)).toEqual([1, 2, 3, 4]);
+    const otherHeader = new TextEncoder().encode("Path:turn.start\r\n");
+    const otherFrame = new Uint8Array(2 + otherHeader.length + 2);
+    otherFrame.set([
+      (otherHeader.length >> 8) & 0xff,
+      otherHeader.length & 0xff,
+    ]);
+    otherFrame.set(otherHeader, 2);
+    expect(edgeAudioChunk(otherFrame)).toBeUndefined();
     expect(edgeAudioChunk(new Uint8Array([1]))).toBeUndefined();
   });
 

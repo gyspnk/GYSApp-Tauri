@@ -573,11 +573,16 @@ export function MorePage({
 
   useEffect(() => {
     if (!nativeShell) return;
-    return subscribeNativeEgysLogin(() => {
+    let mounted = true;
+    let activeController: AbortController | undefined;
+    const unsubscribe = subscribeNativeEgysLogin(() => {
+      activeController?.abort();
       const controller = new AbortController();
+      activeController = controller;
       setAuthBusy(true);
       void getEgysProfile(controller.signal)
         .then((profile) => {
+          if (!mounted || controller.signal.aborted) return;
           setAccountProfile(profile);
           setEgysUnavailable(false);
           if (profile) {
@@ -593,14 +598,20 @@ export function MorePage({
           );
         })
         .catch((error: unknown) => {
+          if (!mounted || controller.signal.aborted) return;
           recordDiagnostic("error", "egys.native-login.profile", error);
           show(translate(locale, "more.profileReadFailed"));
         })
         .finally(() => {
-          controller.abort();
-          setAuthBusy(false);
+          if (activeController === controller) activeController = undefined;
+          if (mounted) setAuthBusy(false);
         });
     });
+    return () => {
+      mounted = false;
+      activeController?.abort();
+      unsubscribe();
+    };
   }, [nativeShell]);
 
   useEffect(() => {

@@ -29,6 +29,7 @@ concurrency:
 jobs:
   package:
     runs-on: windows-latest
+    timeout-minutes: 45
     env:
       # The native bundle is not served from the BFF origin. Keep the public
       # Worker URL in a repository variable so the v1 profile adapter can

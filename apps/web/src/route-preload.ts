@@ -28,19 +28,36 @@ function loadRouteCode(id: RouteId): Promise<unknown> {
   return pending;
 }
 
+async function preloadKidungViewSafe(path: string): Promise<unknown> {
+  const m = await import("./kidung-page.js");
+  return m.preloadKidungView(path);
+}
+
+async function preloadPdfReaderSafe(): Promise<unknown> {
+  const m = await import("./pdf-reader-loader.js");
+  return m.preloadPdfReader();
+}
+
 async function loadRouteData(id: RouteId): Promise<void> {
-  if (id === "faith")
-    await import("./faith-payloads.js").then((m) => m.loadFaithPack());
+  if (id === "faith") {
+    const m = await import("./faith-payloads.js");
+    await m.loadFaithPack();
+  }
   if (id === "bible") await warmBibleFirstChapter();
-  if (id === "kidung")
-    await Promise.all([
-      import("./kidung-page.js").then((m) => m.preloadKidungCatalog()),
-      import("./hymn-payloads.js").then((m) => m.loadCoreHymnMetadata()),
+  if (id === "kidung") {
+    const [kidungPage, hymnPayloads] = await Promise.all([
+      import("./kidung-page.js"),
+      import("./hymn-payloads.js"),
     ]);
-  if (id === "literature")
-    await import("./literature-catalog.js").then((m) =>
-      m.fetchLiteratureCatalog(),
-    );
+    await Promise.all([
+      kidungPage.preloadKidungCatalog(),
+      hymnPayloads.loadCoreHymnMetadata(),
+    ]);
+  }
+  if (id === "literature") {
+    const m = await import("./literature-catalog.js");
+    await m.fetchLiteratureCatalog();
+  }
 }
 
 const warmRoutes = new Set<string>();
@@ -71,19 +88,11 @@ export function preloadRoute(
     return module;
   });
   const withView =
-    id === "kidung"
-      ? Promise.all([
-          route,
-          import("./kidung-page.js").then((m) => m.preloadKidungView(path)),
-        ])
-      : route;
+    id === "kidung" ? Promise.all([route, preloadKidungViewSafe(path)]) : route;
   const settles =
     (pathname.startsWith("/literatur/") && /[?&]read=1(?:&|$)/.test(path)) ||
     (pathname.startsWith("/kidung/") && /[?&]mode=pdf(?:&|$)/.test(path))
-      ? Promise.all([
-          withView,
-          import("./pdf-reader-loader.js").then((m) => m.preloadPdfReader()),
-        ])
+      ? Promise.all([withView, preloadPdfReaderSafe()])
       : withView;
   return settles.then((value) => {
     warmRoutes.add(warmKey(path, false));

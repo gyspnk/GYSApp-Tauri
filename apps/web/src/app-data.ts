@@ -10,7 +10,8 @@ export async function clearAppData() {
   let resetError: unknown;
   try {
     for (const key of Object.keys(localStorage)) {
-      if (key.startsWith("gys-")) localStorage.removeItem(key);
+      if (key.startsWith("gys-") || key.startsWith("gys_"))
+        localStorage.removeItem(key);
     }
   } catch (error) {
     resetError = error;

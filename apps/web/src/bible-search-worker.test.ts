@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const search = vi.hoisted(() => vi.fn(async () => []));
-vi.mock("@gys/domain", () => ({
+vi.mock("@gys/domain/bible", () => ({
   BibleRepository: class {
     search = search;
   },

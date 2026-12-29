@@ -902,8 +902,10 @@
   *::before,
   *::after {
     animation-duration: 0s !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0s !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
   .route-view,
@@ -1416,7 +1418,7 @@ html.has-custom-scrollbar *::-webkit-scrollbar {
   min-height: 36px;
   border-radius: 999px;
   background: var(--scrollbar-thumb);
-  will-change: transform, width, background-color;
+  will-change: transform;
   transition:
     width 160ms var(--ease-spring),
     background-color 180ms var(--ease-out),
@@ -2013,7 +2015,7 @@ body,
 .welcome-skip {
   border-color: transparent;
   background: var(--blue);
-  color: var(--on-accent);
+  color: var(--on-accent-strong, var(--on-accent));
   box-shadow: var(--shadow-xs);
   transition:
     background-color 180ms var(--ease-out),
@@ -2305,7 +2307,7 @@ body,
 }
 .quick-nav-item.is-selected {
   background: var(--blue);
-  color: var(--on-accent);
+  color: var(--on-accent-strong, var(--on-accent));
   font-weight: 700;
   box-shadow: 0 4px 12px -2px color-mix(in srgb, var(--blue) 42%, transparent);
   transform: scale(1.03);

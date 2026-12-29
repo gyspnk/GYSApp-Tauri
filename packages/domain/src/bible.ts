@@ -65,7 +65,35 @@ function decodeBibleEntity(value: string): string {
   );
 }
 
+function findBibleClosingTag(
+  lower: string,
+  name: string,
+  from: number,
+): number {
+  const needle = `</${name}`;
+  let searchFrom = from;
+  while (searchFrom < lower.length) {
+    const pos = lower.indexOf(needle, searchFrom);
+    if (pos < 0) return -1;
+    const after = lower[pos + needle.length];
+    if (
+      after === ">" ||
+      after === "/" ||
+      after === " " ||
+      after === "\t" ||
+      after === "\n" ||
+      after === "\r" ||
+      after === "\f"
+    ) {
+      return pos;
+    }
+    searchFrom = pos + needle.length;
+  }
+  return -1;
+}
+
 function removeBibleMarkup(value: string): string {
+  const lower = value.toLowerCase();
   let output = "";
   let skip: string | undefined;
   let index = 0;
@@ -82,12 +110,18 @@ function removeBibleMarkup(value: string): string {
       }
       const tag = value.slice(index + 1, end).trim();
       const closing = tag.startsWith("/");
+      const selfClosing = /\/\s*$/.test(tag);
       const name = tag.replace(/^\//, "").split(/\s|\//, 1)[0]?.toLowerCase();
       if (skip) {
         if (closing && name === skip) skip = undefined;
-      } else if (name && !closing && SKIPPED_HTML_TAGS.has(name)) {
+      } else if (
+        name &&
+        !closing &&
+        !selfClosing &&
+        SKIPPED_HTML_TAGS.has(name)
+      ) {
         skip = name;
-        const closingTag = value.toLowerCase().indexOf(`</${name}`, end + 1);
+        const closingTag = findBibleClosingTag(lower, name, end + 1);
         index = closingTag >= 0 ? closingTag : value.length;
         continue;
       } else if (name === "br" || name === "p") {
@@ -105,15 +139,16 @@ function removeBibleMarkup(value: string): string {
     if (end === index && value[index] === "&") {
       const semicolon = value.indexOf(";", index + 1);
       if (semicolon > index && semicolon - index <= 32) {
-        output += decodeBibleEntity(value.slice(index, semicolon + 1));
+        if (!skip)
+          output += decodeBibleEntity(value.slice(index, semicolon + 1));
         index = semicolon + 1;
         continue;
       }
-      output += "&";
+      if (!skip) output += "&";
       index += 1;
       continue;
     }
-    output += value.slice(index, end);
+    if (!skip) output += value.slice(index, end);
     index = end;
   }
   return output;
@@ -171,6 +206,8 @@ export class BibleRepository {
   >;
   private readonly bookNames: Readonly<Record<string, string>>;
   private readonly readingHistory: BibleReference[] = [];
+  private cachedBooks:
+    { book: string; bookOrder: number; chapters: number[] }[] | undefined;
   private last: BibleReference | undefined;
 
   public constructor(
@@ -196,25 +233,31 @@ export class BibleRepository {
   }
 
   public books(): { book: string; bookOrder: number; chapters: number[] }[] {
-    const byBook = new Map<
-      string,
-      { bookOrder: number; chapters: Set<number> }
-    >();
-    for (const verse of this.pack) {
-      const current = byBook.get(verse.book) ?? {
-        bookOrder: verse.bookOrder,
-        chapters: new Set<number>(),
-      };
-      current.chapters.add(verse.chapter);
-      byBook.set(verse.book, current);
+    if (!this.cachedBooks) {
+      const byBook = new Map<
+        string,
+        { bookOrder: number; chapters: Set<number> }
+      >();
+      for (const verse of this.pack) {
+        const current = byBook.get(verse.book) ?? {
+          bookOrder: verse.bookOrder,
+          chapters: new Set<number>(),
+        };
+        current.chapters.add(verse.chapter);
+        byBook.set(verse.book, current);
+      }
+      this.cachedBooks = [...byBook.entries()]
+        .map(([book, value]) => ({
+          book,
+          bookOrder: value.bookOrder,
+          chapters: [...value.chapters].sort((left, right) => left - right),
+        }))
+        .sort((left, right) => left.bookOrder - right.bookOrder);
     }
-    return [...byBook.entries()]
-      .map(([book, value]) => ({
-        book,
-        bookOrder: value.bookOrder,
-        chapters: [...value.chapters].sort((left, right) => left - right),
-      }))
-      .sort((left, right) => left.bookOrder - right.bookOrder);
+    return this.cachedBooks.map((entry) => ({
+      ...entry,
+      chapters: [...entry.chapters],
+    }));
   }
 
   public async getVerse(id: string): Promise<BibleVerse | undefined> {
@@ -240,13 +283,12 @@ export class BibleRepository {
     if (!terms.length && !phrases.length) return [];
     const typedReference =
       phrases.length === 0 ? parseTypedReference(query) : undefined;
+    const allowedBooks = searchOptions.books?.length
+      ? new Set(searchOptions.books)
+      : undefined;
     const passesSearchOptions = (verse: BibleVerse) => {
       if (searchOptions.book && verse.book !== searchOptions.book) return false;
-      if (
-        searchOptions.books?.length &&
-        !searchOptions.books.includes(verse.book)
-      )
-        return false;
+      if (allowedBooks && !allowedBooks.has(verse.book)) return false;
       if (
         searchOptions.testament === "old" &&
         verse.bookOrder > OLD_TESTAMENT_BOOKS
@@ -277,11 +319,15 @@ export class BibleRepository {
         );
       });
     }
+    const wholeWordTargets =
+      searchOptions.exactPhrase && phrases.length === 0
+        ? [normalized]
+        : [...terms, ...phrases];
     const wholeWordRegexes = searchOptions.wholeWord
-      ? terms.map(
-          (term) =>
+      ? wholeWordTargets.map(
+          (target) =>
             new RegExp(
-              `(?:^|[^\\p{L}\\p{N}])${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}\\p{N}])`,
+              `(?:^|[^\\p{L}\\p{N}])${target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}\\p{N}])`,
               "iu",
             ),
         )
@@ -295,26 +341,15 @@ export class BibleRepository {
           `${bookName ?? verse.book} ${verse.book} ${verse.chapter}:${verse.verse} ${verse.text}`,
         );
       this.normalizedText.set(verse.id, searchable);
-      if (
-        (searchOptions.exactPhrase &&
-          phrases.length === 0 &&
-          !searchable.includes(normalized)) ||
-        phrases.some((phrase) => !searchable.includes(phrase))
-      )
-        return false;
-      if (
-        !searchOptions.exactPhrase &&
-        phrases.length === 0 &&
-        !terms.every((term) => searchable.includes(term))
-      )
-        return false;
+      if (searchOptions.exactPhrase && phrases.length === 0) {
+        if (!searchable.includes(normalized)) return false;
+      } else {
+        if (phrases.some((phrase) => !searchable.includes(phrase)))
+          return false;
+        if (terms.some((term) => !searchable.includes(term))) return false;
+      }
       if (searchOptions.wholeWord) {
-        if (
-          !wholeWordRegexes.every((regex) => {
-            regex.lastIndex = 0;
-            return regex.test(searchable);
-          })
-        )
+        if (!wholeWordRegexes.every((regex) => regex.test(searchable)))
           return false;
       }
       return true;
@@ -323,8 +358,9 @@ export class BibleRepository {
     // verses that merely mention the word in their text, and reference hits
     // rank above plain text hits. The sort is stable, so canonical book order
     // is preserved inside each tier.
+    const rankingTerms = [...terms, ...phrases];
     return matches
-      .map((verse) => ({ verse, tier: this.searchTier(verse, terms) }))
+      .map((verse) => ({ verse, tier: this.searchTier(verse, rankingTerms) }))
       .sort((left, right) => left.tier - right.tier)
       .map(({ verse }) => verse);
   }
@@ -338,8 +374,19 @@ export class BibleRepository {
       this.normalizedBookNames.set(verse.book, name);
     }
     if (terms.some((term) => name.includes(term))) return 0;
-    const reference = `${verse.chapter}:${verse.verse}`;
-    if (terms.some((term) => reference.includes(term))) return 1;
+    const chapter = String(verse.chapter);
+    const verseNum = String(verse.verse);
+    const reference = `${chapter}:${verseNum}`;
+    if (
+      terms.some(
+        (term) =>
+          term === reference ||
+          term === chapter ||
+          term === verseNum ||
+          (term.includes(":") && reference === term),
+      )
+    )
+      return 1;
     return 2;
   }
 

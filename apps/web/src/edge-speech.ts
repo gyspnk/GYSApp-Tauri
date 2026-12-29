@@ -173,18 +173,17 @@ export class EdgeSpeechProvider implements SpeechProvider {
       return BUILTIN_EDGE_VOICES.map(remoteVoice);
     if (this.voicesExpiresAt > Date.now() && this.advertisedVoices.length > 0)
       return this.advertisedVoices.map(remoteVoice);
-    if (this.voicesRequest) return this.voicesRequest;
-
-    const request = this.fetchVoices(voicesEndpoint, signal);
-    this.voicesRequest = request;
-    try {
-      const fetched = await request;
-      return (fetched.length > 0 ? fetched : BUILTIN_EDGE_VOICES).map(
-        remoteVoice,
-      );
-    } finally {
-      if (this.voicesRequest === request) this.voicesRequest = undefined;
+    if (!this.voicesRequest) {
+      const request = this.fetchVoices(voicesEndpoint);
+      this.voicesRequest = request;
+      void request.finally(() => {
+        if (this.voicesRequest === request) this.voicesRequest = undefined;
+      });
     }
+    const fetched = await this.voicesRequest;
+    return (fetched.length > 0 ? fetched : BUILTIN_EDGE_VOICES).map(
+      remoteVoice,
+    );
   }
 
   public async speak(
@@ -247,31 +246,51 @@ export class EdgeSpeechProvider implements SpeechProvider {
     return `${parsed.voice}|${parsed.rate}|${parsed.pitch}|${parsed.text}`;
   }
 
+  private async waitWithAbort<T>(
+    promise: Promise<T>,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    if (!signal) return promise;
+    if (signal.aborted) throw abortError();
+    return new Promise<T>((resolve, reject) => {
+      const onAbort = () => reject(abortError());
+      signal.addEventListener("abort", onAbort, { once: true });
+      promise.then(
+        (value) => {
+          signal.removeEventListener("abort", onAbort);
+          resolve(value);
+        },
+        (error: unknown) => {
+          signal.removeEventListener("abort", onAbort);
+          reject(error);
+        },
+      );
+    });
+  }
+
   private async synthesizeCachedBlob(
     parsed: EdgeTtsRequest,
     signal?: AbortSignal,
   ): Promise<Blob> {
+    if (signal?.aborted) throw abortError();
     const key = this.audioCacheKey(parsed);
-    const existing = this.audioCache.get(key);
-    if (existing) {
+    let task = this.audioCache.get(key);
+    if (task) {
       // Refresh LRU recency
       this.audioCache.delete(key);
-      this.audioCache.set(key, existing);
-      const blob = await existing;
-      if (signal?.aborted) throw abortError();
-      return blob;
+      this.audioCache.set(key, task);
+      return this.waitWithAbort(task, signal);
     }
 
-    const task = (async () => {
+    task = (async () => {
       let blob: Blob;
       const endpoint = getEdgeEndpoint();
       if (endpoint) {
-        blob = await this.fetchGatewayAudio(endpoint, parsed, signal);
+        blob = await this.fetchGatewayAudio(endpoint, parsed);
       } else if (canUseNativeEdgeTransport()) {
         try {
-          blob = await synthesizeEdgeDirect(parsed, {}, signal);
+          blob = await synthesizeEdgeDirect(parsed);
         } catch (error) {
-          if (signal?.aborted) throw abortError();
           const failure =
             error instanceof Error
               ? error
@@ -300,7 +319,7 @@ export class EdgeSpeechProvider implements SpeechProvider {
     task.catch(() => {
       if (this.audioCache.get(key) === task) this.audioCache.delete(key);
     });
-    return task;
+    return this.waitWithAbort(task, signal);
   }
 
   public async pause(): Promise<void> {
@@ -326,19 +345,17 @@ export class EdgeSpeechProvider implements SpeechProvider {
   private async fetchGatewayAudio(
     endpoint: string,
     parsed: EdgeTtsRequest,
-    signal?: AbortSignal,
   ): Promise<Blob> {
     const requestInit: RequestInit = {
       method: "POST",
       headers: { accept: "audio/mpeg", "content-type": "application/json" },
       body: JSON.stringify(parsed),
+      signal: AbortSignal.timeout(25_000),
     };
-    if (signal) requestInit.signal = signal;
     let response: Response;
     try {
       response = await fetch(endpoint, requestInit);
     } catch (error) {
-      if (signal?.aborted) throw abortError();
       const failure =
         error instanceof Error
           ? error
@@ -350,10 +367,7 @@ export class EdgeSpeechProvider implements SpeechProvider {
       const failure = new Error(`Edge speech failed (${response.status})`);
       recordDiagnostic("error", "tts.edge.response", failure);
       if (response.status === 503) {
-        const body = (await response
-          .clone()
-          .json()
-          .catch(() => undefined)) as
+        const body = (await response.json().catch(() => undefined)) as
           { error?: { message?: string } } | undefined;
         const message = body?.error?.message ?? "";
         if (/not configured/i.test(message)) {
@@ -365,12 +379,15 @@ export class EdgeSpeechProvider implements SpeechProvider {
             this.capabilityReason,
           );
         }
+      } else {
+        await response.body?.cancel();
       }
       throw failure;
     }
     this.capabilityReason = undefined;
     const contentType = response.headers.get("content-type") ?? "";
     if (!contentType.startsWith("audio/")) {
+      await response.body?.cancel();
       const failure = new Error("Edge speech returned a non-audio response");
       recordDiagnostic("error", "tts.edge.response", failure);
       throw failure;

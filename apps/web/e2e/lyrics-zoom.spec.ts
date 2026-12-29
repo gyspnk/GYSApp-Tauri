@@ -72,6 +72,7 @@ for (const width of [390, 768, 1440]) {
     expect(overflow.width).toBeLessThanOrEqual(2);
     expect(overflow.page).toBeLessThanOrEqual(2);
     await page.reload();
+    await expect(sheet).toBeVisible({ timeout: 15_000 });
     await expect.poll(baseFontSize).toBe(56);
     await zoom(10000);
     await expect.poll(baseFontSize).toBe(16);

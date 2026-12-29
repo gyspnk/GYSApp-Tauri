@@ -197,7 +197,7 @@ jobs:
     # pushes build inside `e2e-selective` from the same cache instead, so the
     # browser tests no longer wait for a separate build job to upload.
     needs: changes
-    if: ${{ needs.changes.result == 'success' && (needs.changes.outputs.web == 'true' || inputs.full == true) && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.qa != true) || contains(github.event.pull_request.labels.*.name, 'full-ci')) }}
+    if: ${{ needs.changes.result == 'success' && (needs.changes.outputs.web == 'true' || inputs.full == true) && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.full == true || inputs.perf == true)) || contains(github.event.pull_request.labels.*.name, 'full-ci')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -214,7 +214,8 @@ jobs:
         name: Hash the source tree
         run: |
           hash=$(git ls-tree -r HEAD -- \
-            apps/web/src apps/web/index.html apps/web/vite.config.ts \
+            apps/web/src apps/web/public apps/web/scripts apps/web/tsconfig.json \
+            apps/web/index.html apps/web/vite.config.ts \
             apps/web/package.json apps/bff/src apps/bff/package.json \
             packages scripts pnpm-lock.yaml package.json pnpm-workspace.yaml \
             tsconfig.json | sha256sum | cut -d' ' -f1)
@@ -277,7 +278,8 @@ jobs:
         name: Hash the source tree
         run: |
           hash=$(git ls-tree -r HEAD -- \
-            apps/web/src apps/web/index.html apps/web/vite.config.ts \
+            apps/web/src apps/web/public apps/web/scripts apps/web/tsconfig.json \
+            apps/web/index.html apps/web/vite.config.ts \
             apps/web/package.json apps/bff/src apps/bff/package.json \
             packages scripts pnpm-lock.yaml package.json pnpm-workspace.yaml \
             tsconfig.json | sha256sum | cut -d' ' -f1)
@@ -328,7 +330,8 @@ jobs:
         name: Hash the source tree
         run: |
           hash=$(git ls-tree -r HEAD -- \
-            apps/web/src apps/web/index.html apps/web/vite.config.ts \
+            apps/web/src apps/web/public apps/web/scripts apps/web/tsconfig.json \
+            apps/web/index.html apps/web/vite.config.ts \
             apps/web/package.json apps/bff/src apps/bff/package.json \
             packages scripts pnpm-lock.yaml package.json pnpm-workspace.yaml \
             tsconfig.json | sha256sum | cut -d' ' -f1)
@@ -365,6 +368,11 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Cache pinned reader E2E fixtures
+        uses: actions/cache@v4
+        with:
+          path: /tmp/gysapp-pinned-reader-fixtures
+          key: pinned-reader-fixtures-${{ hashFiles('apps/web/public/offline/music-lock.json', 'apps/web/public/offline/fork-hymnal-manifest.json') }}
       - run: pnpm --filter @gys/web exec playwright install --only-shell chromium
       - name: Run the browser contracts this range can affect
         env:
@@ -373,7 +381,7 @@ jobs:
           # the `@nightly` tag and run in the scheduled shards.
           GYS_CI_ROUTINE: "1"
           GYS_CI_WORKERS: "3"
-          GYS_E2E_BASE: ${{ github.event_name == 'push' && github.event.before || github.event.pull_request.base.sha }}
+          GYS_E2E_BASE: ${{ github.event_name == 'push' && (github.event.before != '0000000000000000000000000000000000000000' && github.event.before || '') || github.event.pull_request.base.sha }}
           GYS_E2E_HEAD: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
         run: node scripts/test-e2e-selective.mjs --config=playwright.ci.config.ts
       - name: Upload selective browser diagnostics on failure
@@ -399,7 +407,7 @@ jobs:
     # `full=true` deliberately ignores the verified-tree marker: asking for the
     # whole suite on a tree that already passed is the only way to prove a
     # change that the selective path cannot reach.
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.full == true) || (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.qa != true && inputs.full != true && inputs.perf != true) || contains(github.event.pull_request.labels.*.name, 'full-ci')) && needs.changes.outputs.verified != 'true' }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.full == true) || ((github.event_name == 'schedule' || contains(github.event.pull_request.labels.*.name, 'full-ci')) && needs.changes.outputs.verified != 'true') }}
     needs: [changes, web-build]
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -432,6 +440,11 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Cache pinned reader E2E fixtures
+        uses: actions/cache@v4
+        with:
+          path: /tmp/gysapp-pinned-reader-fixtures
+          key: pinned-reader-fixtures-${{ hashFiles('apps/web/public/offline/music-lock.json', 'apps/web/public/offline/fork-hymnal-manifest.json') }}
       - run: pnpm --filter @gys/web exec playwright install --only-shell chromium
       - name: Run full browser shard ${{ matrix.shard }}/4
         env:
@@ -469,7 +482,11 @@ jobs:
             echo "QA-only dispatch: screenshots and audits, no browser suite."
             exit 0
           fi
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.qa }}" != "true" ] && [ "${{ inputs.full }}" != "true" ] && [ "${{ needs.update-visual-baselines.result }}" = "success" ]; then
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.qa }}" != "true" ] && [ "${{ inputs.full }}" != "true" ] && [ "${{ inputs.perf }}" != "true" ]; then
+            if [ "${{ needs.update-visual-baselines.result }}" != "success" ]; then
+              echo "Baseline regeneration failed (${{ needs.update-visual-baselines.result }})."
+              exit 1
+            fi
             echo "Baseline regeneration dispatch: the visual job is this run's verification."
             exit 0
           fi
@@ -668,7 +685,8 @@ jobs:
         run: |
           set -eu
           hash=$(git ls-tree -r HEAD -- \
-            apps/web/src apps/web/index.html apps/web/vite.config.ts \
+            apps/web/src apps/web/public apps/web/scripts apps/web/tsconfig.json \
+            apps/web/index.html apps/web/vite.config.ts \
             apps/web/package.json apps/bff/src apps/bff/package.json \
             packages scripts pnpm-lock.yaml package.json pnpm-workspace.yaml \
             tsconfig.json | sha256sum | cut -d' ' -f1)

@@ -42,11 +42,13 @@ function receivePlaylist(event: StorageEvent): void {
   }
 }
 
-function openBackupDb(mode: "readonly" | "readwrite"): Promise<IDBDatabase> {
+function openBackupDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(IDB_DB, 1);
     request.onupgradeneeded = () => {
-      request.result.createObjectStore(IDB_STORE);
+      if (!request.result.objectStoreNames.contains(IDB_STORE)) {
+        request.result.createObjectStore(IDB_STORE);
+      }
     };
     request.onsuccess = () => {
       const db = request.result;
@@ -57,25 +59,32 @@ function openBackupDb(mode: "readonly" | "readwrite"): Promise<IDBDatabase> {
         db.close();
         const retry = indexedDB.open(IDB_DB, (db.version || 1) + 1);
         retry.onupgradeneeded = () => {
-          retry.result.createObjectStore(IDB_STORE);
+          if (!retry.result.objectStoreNames.contains(IDB_STORE)) {
+            retry.result.createObjectStore(IDB_STORE);
+          }
         };
         retry.onsuccess = () => resolve(retry.result);
         retry.onerror = () => reject(retry.error);
+        retry.onblocked = () => reject(new Error("IndexedDB upgrade blocked"));
       }
     };
     request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(new Error("IndexedDB open blocked"));
   });
 }
 
 /** IndexedDB mirror (gyschordweb gys-playlist-backup): survives eviction. */
 function backupPlaylistToIDB(payload: unknown): void {
+  if (typeof indexedDB === "undefined") return;
   try {
-    void openBackupDb("readwrite").then(
+    void openBackupDb().then(
       (db) => {
         try {
           const tx = db.transaction(IDB_STORE, "readwrite");
           tx.objectStore(IDB_STORE).put(payload, IDB_KEY);
           tx.oncomplete = () => db.close();
+          tx.onerror = () => db.close();
+          tx.onabort = () => db.close();
         } catch {
           db.close();
         }
@@ -90,18 +99,25 @@ function backupPlaylistToIDB(payload: unknown): void {
 async function restorePlaylistFromIDB(): Promise<unknown> {
   if (typeof indexedDB === "undefined") return undefined;
   try {
-    const db = await openBackupDb("readonly");
+    const db = await openBackupDb();
     return new Promise((resolve) => {
-      const tx = db.transaction(IDB_STORE, "readonly");
-      const request = tx.objectStore(IDB_STORE).get(IDB_KEY);
-      request.onsuccess = () => {
+      let settled = false;
+      const finish = (value: unknown) => {
+        if (settled) return;
+        settled = true;
         db.close();
-        resolve(request.result);
+        resolve(value);
       };
-      request.onerror = () => {
-        db.close();
-        resolve(undefined);
-      };
+      try {
+        const tx = db.transaction(IDB_STORE, "readonly");
+        const request = tx.objectStore(IDB_STORE).get(IDB_KEY);
+        request.onsuccess = () => finish(request.result);
+        request.onerror = () => finish(undefined);
+        tx.onerror = () => finish(undefined);
+        tx.onabort = () => finish(undefined);
+      } catch {
+        finish(undefined);
+      }
     });
   } catch {
     return undefined;

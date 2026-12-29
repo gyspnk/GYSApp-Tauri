@@ -100,7 +100,18 @@ export class DistributedAssetManager {
   private catalog?: DistributedAssetCatalog;
   private initialCatalogRequest: Promise<DistributedAssetCatalog> | undefined;
   private catalogRefreshRequest: Promise<DistributedAssetCatalog> | undefined;
-  private readonly inFlight = new Map<string, Promise<void>>();
+  private readonly inFlight = new Map<
+    string,
+    {
+      promise: Promise<void>;
+      controller: AbortController;
+      consumers: number;
+      settled: boolean;
+      progress: Set<(received: number, total: number) => void>;
+      lastReceived: number;
+      lastTotal: number;
+    }
+  >();
 
   private notifyChanged(): void {
     if (typeof window !== "undefined") {
@@ -167,7 +178,7 @@ export class DistributedAssetManager {
     const items = new Map(catalog.items.map((item) => [item.code, item]));
     const records = new Map<string, InstalledDistributedAssetRecord>();
     for (const record of await this.store.listRecords()) {
-      if (await this.store.hasCachedPayload(record.code)) {
+      if (await this.store.hasCachedMetadata(record.code)) {
         records.set(record.code, record);
       } else {
         await this.store.remove(record.code);
@@ -195,14 +206,63 @@ export class DistributedAssetManager {
     code: string,
     options: DistributedAssetInstallOptions = {},
   ): Promise<void> {
-    const existing = this.inFlight.get(code);
-    if (existing) return existing;
-    const task = this.installInternal(code, options);
-    this.inFlight.set(code, task);
+    if (options.signal?.aborted) {
+      throw options.signal.reason ?? new DOMException("Aborted", "AbortError");
+    }
+    let entry = this.inFlight.get(code);
+    if (!entry) {
+      const controller = new AbortController();
+      const progress = new Set<(received: number, total: number) => void>();
+      const created = {
+        controller,
+        consumers: 0,
+        settled: false,
+        progress,
+        lastReceived: 0,
+        lastTotal: 0,
+        promise: undefined as unknown as Promise<void>,
+      };
+      created.promise = this.installInternal(code, {
+        signal: controller.signal,
+        onProgress: (received, total) => {
+          created.lastReceived = received;
+          created.lastTotal = total;
+          for (const listener of created.progress) listener(received, total);
+        },
+      }).finally(() => {
+        created.settled = true;
+        if (this.inFlight.get(code) === created) this.inFlight.delete(code);
+      });
+      this.inFlight.set(code, created);
+      entry = created;
+    }
+    entry.consumers += 1;
+    if (options.onProgress) {
+      entry.progress.add(options.onProgress);
+      if (entry.lastTotal > 0) {
+        options.onProgress(entry.lastReceived, entry.lastTotal);
+      }
+    }
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      if (options.onProgress) entry.progress.delete(options.onProgress);
+      entry.consumers -= 1;
+    };
+    const signal = options.signal;
+    const onAbort = () => {
+      release();
+      if (entry.consumers <= 0 && !entry.settled) {
+        entry.controller.abort(signal?.reason);
+      }
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
     try {
-      await task;
+      await entry.promise;
     } finally {
-      if (this.inFlight.get(code) === task) this.inFlight.delete(code);
+      signal?.removeEventListener("abort", onAbort);
+      release();
     }
   }
 

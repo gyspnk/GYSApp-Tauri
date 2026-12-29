@@ -294,12 +294,12 @@
 .kidung-mode-cycle[aria-pressed="true"] {
   background: var(--blue);
   border-color: var(--blue);
-  color: var(--on-accent);
+  color: var(--on-accent-strong, var(--on-accent));
 }
 .kidung-mode-cycle[aria-pressed="true"]:hover {
   background: var(--navy);
   border-color: var(--navy);
-  color: var(--on-accent);
+  color: var(--on-accent-strong, var(--on-accent));
 }
 @media (pointer: coarse) {
   .kidung-controls-field .kidung-local-nav a,
@@ -892,6 +892,11 @@
 :root[data-theme="dark"] .hymn-detail-page,
 :root[data-theme="amoled"] .hymn-detail-page {
   --kidung-accent: color-mix(in srgb, var(--accent, #8d6e3f) 80%, #ffffff);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] .hymn-detail-page {
+    --kidung-accent: color-mix(in srgb, var(--accent, #8d6e3f) 80%, #ffffff);
+  }
 }
 @media (pointer: coarse) {
   .hymn-detail-page {
@@ -1498,7 +1503,7 @@
 }
 .hymn-more-actions-panel .hymn-scope-pill-btn.is-active {
   background: var(--blue);
-  color: var(--on-accent);
+  color: var(--on-accent-strong, var(--on-accent));
   box-shadow: var(--shadow-xs);
 }
 @media (max-width: 700px) {
@@ -1841,7 +1846,7 @@
   border-radius: 50%;
   background: var(--blue);
   border-color: var(--blue);
-  color: var(--on-accent);
+  color: var(--on-accent-strong, var(--on-accent));
 }
 .lyrics-panel .lyrics-transport .lyrics-play-toggle:disabled {
   background: var(--surface-soft);
@@ -2679,7 +2684,7 @@
 .media-surface.is-kidung-media:not(.is-minimized) .media-primary-control {
   background: var(--blue);
   border-color: var(--blue);
-  color: var(--on-accent);
+  color: var(--on-accent-strong, var(--on-accent));
   border-radius: 50%;
 }
 .media-surface.is-minimized .media-main {
@@ -4122,7 +4127,7 @@ body:has(.hymn-detail-page.is-text-viewer)
 }
 .pdf-layout-toggle button.is-active {
   background: var(--blue);
-  color: var(--on-accent);
+  color: var(--on-accent-strong, var(--on-accent));
   border-color: var(--blue);
 }
 .pdf-music-action,

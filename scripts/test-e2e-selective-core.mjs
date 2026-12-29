@@ -363,7 +363,7 @@ export function resolveSelectiveTestArgs(changedFiles, userArgs) {
   // single-screen change); the global design files still justify the full set,
   // because they can move every screen at once.
   const globalLayout = changedFiles.some((file) =>
-    /(?:^|\/)(?:App\.tsx|icons\.tsx|styles\.css|styles\/0(?:0-tokens|1-foundations-and-layout|5-motion-and-print)\.css)$/.test(
+    /(?:^|\/)(?:App\.tsx|icons\.tsx|styles\.css|styles\/0(?:0-tokens|1-foundations-and-layout|5-motion-and-print|6-atmosphere-and-kidung)\.css)$/.test(
       file,
     ),
   );

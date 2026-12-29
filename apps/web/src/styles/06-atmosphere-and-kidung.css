@@ -269,7 +269,7 @@
 .pujian-item:hover .pujian-nomor,
 .pujian-item.is-now-playing .pujian-nomor {
   background: var(--blue);
-  color: var(--on-accent);
+  color: var(--on-accent-strong, var(--on-accent));
 }
 .pujian-nomor {
   transition:
@@ -313,7 +313,7 @@
   padding: 2px 6px;
   border-radius: 999px;
   background: var(--blue);
-  color: var(--on-accent);
+  color: var(--on-accent-strong, var(--on-accent));
   font-size: var(--type-meta);
   font-variant-numeric: tabular-nums;
 }
@@ -454,7 +454,7 @@
 .kidung-queue-quickadd-btn.is-added {
   border-color: var(--blue);
   background: var(--blue);
-  color: var(--on-accent);
+  color: var(--on-accent-strong, var(--on-accent));
 }
 .kidung-queue-notice {
   margin: 0;
@@ -470,8 +470,6 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   background-color: color-mix(in srgb, var(--surface) 86%, transparent);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
   transition:
     border-color 180ms var(--ease-out),
     background-color 180ms var(--ease-out),
@@ -843,8 +841,6 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-feature);
   background: color-mix(in srgb, var(--surface) 90%, transparent);
-  -webkit-backdrop-filter: blur(16px) saturate(1.25);
-  backdrop-filter: blur(16px) saturate(1.25);
   box-shadow: var(--shadow-sm);
 }
 .editorial-reader-card:not(.sauh-article) {
@@ -1018,7 +1014,7 @@
 .faith-row:hover .faith-number,
 .faith-row.is-selected .faith-number {
   background: var(--blue);
-  color: var(--on-accent);
+  color: var(--on-accent-strong, var(--on-accent));
 }
 .faith-modal-backdrop {
   -webkit-backdrop-filter: blur(10px) saturate(1.2);
@@ -1028,8 +1024,6 @@
   border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line));
   border-radius: var(--radius-feature);
   background: color-mix(in srgb, var(--surface-glass) 92%, var(--surface));
-  -webkit-backdrop-filter: blur(22px) saturate(1.45);
-  backdrop-filter: blur(22px) saturate(1.45);
   box-shadow: var(--shadow-float);
 }
 
@@ -1042,8 +1036,6 @@
   border: 1px solid color-mix(in srgb, var(--blue) 24%, var(--line));
   border-radius: var(--radius-feature);
   background: color-mix(in srgb, var(--surface-glass) 92%, var(--surface));
-  -webkit-backdrop-filter: blur(24px) saturate(1.5);
-  backdrop-filter: blur(24px) saturate(1.5);
   box-shadow: var(--shadow-float);
 }
 .global-search-result {
@@ -1332,8 +1324,6 @@
   border: 1px solid color-mix(in srgb, var(--blue) 20%, var(--line));
   border-radius: var(--radius-card);
   background: color-mix(in srgb, var(--surface-glass) 94%, var(--surface));
-  -webkit-backdrop-filter: blur(22px) saturate(1.45);
-  backdrop-filter: blur(22px) saturate(1.45);
   box-shadow: var(--shadow-float);
 }
 
@@ -1421,8 +1411,6 @@
 .confirm-dialog {
   border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line));
   background: color-mix(in srgb, var(--surface-glass) 94%, var(--surface));
-  -webkit-backdrop-filter: blur(24px) saturate(1.5);
-  backdrop-filter: blur(24px) saturate(1.5);
   box-shadow:
     var(--shadow-float),
     inset 0 1px 0 color-mix(in srgb, #ffffff 30%, transparent);
@@ -1465,7 +1453,7 @@
 
 .more-page .more-library-link:hover .more-library-icon {
   background: var(--blue);
-  color: var(--on-accent);
+  color: var(--on-accent-strong, var(--on-accent));
 }
 
 .more-page .more-settings-group {
@@ -1480,7 +1468,7 @@
 
 .more-page .more-setting-section[open] > .more-setting-row .more-setting-icon {
   background: var(--blue);
-  color: var(--on-accent);
+  color: var(--on-accent-strong, var(--on-accent));
 }
 
 .more-page .more-setting-summary-accent {
@@ -1604,7 +1592,7 @@
 
 .more-page .audio-setting-preview:hover:not(:disabled) {
   background: var(--blue);
-  color: var(--on-accent);
+  color: var(--on-accent-strong, var(--on-accent));
 }
 
 .more-page .audio-setting-link {

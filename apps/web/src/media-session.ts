@@ -54,29 +54,42 @@ function generateSilentWavUrl(seconds: number): string {
 
 export class MediaSessionBridge {
   private silentAudio: HTMLAudioElement | undefined;
+  private silentAudioUrl: string | undefined;
   private silentAudioPending = false;
   private wakeLockSentinel: WakeLockSentinel | undefined;
   private poll: number | undefined;
   private installed = false;
   private speechActive = false;
   private readonly registeredActions = new Set<MediaSessionAction>();
+  private readonly handleVisibilityChange = () => this.onVisibilityChange();
 
   public install(): void {
     if (this.installed) return;
     this.installed = true;
     this.syncActionHandlers();
     this.poll = window.setInterval(() => this.pollTick(), POLL_MS);
-    document.addEventListener("visibilitychange", () =>
-      this.onVisibilityChange(),
-    );
+    document.addEventListener("visibilitychange", this.handleVisibilityChange);
     this.sync();
   }
 
   public dispose(): void {
     if (this.poll !== undefined) window.clearInterval(this.poll);
     this.poll = undefined;
+    document.removeEventListener(
+      "visibilitychange",
+      this.handleVisibilityChange,
+    );
     this.releaseWakeLock();
     this.pauseSilentAudio();
+    if (this.silentAudio) {
+      this.silentAudio.removeAttribute("src");
+      this.silentAudio.remove();
+      this.silentAudio = undefined;
+    }
+    if (this.silentAudioUrl) {
+      URL.revokeObjectURL(this.silentAudioUrl);
+      this.silentAudioUrl = undefined;
+    }
     this.clearActionHandlers();
     this.installed = false;
   }
@@ -111,7 +124,9 @@ export class MediaSessionBridge {
 
   private ensureSilentAudio(): HTMLAudioElement {
     if (this.silentAudio) return this.silentAudio;
-    const audio = new Audio(generateSilentWavUrl(2));
+    const url = generateSilentWavUrl(2);
+    this.silentAudioUrl = url;
+    const audio = new Audio(url);
     audio.loop = true;
     audio.volume = 0.01;
     audio.setAttribute("playsinline", "");
@@ -146,11 +161,18 @@ export class MediaSessionBridge {
   }
 
   private async requestWakeLock(): Promise<void> {
-    if (!("wakeLock" in navigator) || this.wakeLockSentinel) return;
+    if (!this.installed || !("wakeLock" in navigator) || this.wakeLockSentinel)
+      return;
     try {
-      this.wakeLockSentinel = await navigator.wakeLock.request("screen");
-      this.wakeLockSentinel.addEventListener("release", () => {
-        this.wakeLockSentinel = undefined;
+      const sentinel = await navigator.wakeLock.request("screen");
+      if (!this.installed || !this.isActiveMediaPlaying()) {
+        void sentinel.release().catch(() => undefined);
+        return;
+      }
+      this.wakeLockSentinel = sentinel;
+      sentinel.addEventListener("release", () => {
+        if (this.wakeLockSentinel === sentinel)
+          this.wakeLockSentinel = undefined;
       });
     } catch {
       // Best-effort: fails while the page is not visible.

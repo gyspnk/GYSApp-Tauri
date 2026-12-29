@@ -118,7 +118,7 @@ export class TauriEdgeSocketAdapter implements EdgeSocket {
   }
 
   private emit(message: EdgeSocketMessage): void {
-    for (const listener of this.listeners) listener(message);
+    for (const listener of [...this.listeners]) listener(message);
   }
 }
 
@@ -131,6 +131,7 @@ const SEC_MS_GEC_VERSION = `${SEC_MS_GEC_VERSION_PREFIX}-158.0.4357.0`;
 const EDGE_WSS =
   "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1";
 const DEFAULT_TIMEOUT_MS = 25_000;
+const EDGE_DIRECT_MAX_BYTES = 16 * 1024 * 1024;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = [
   "Jan",
@@ -345,6 +346,7 @@ export async function synthesizeEdgeDirect(
 
   return await new Promise<Blob>((resolve, reject) => {
     const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
     let settled = false;
     let disconnected = false;
     const disconnect = async () => {
@@ -399,7 +401,14 @@ export async function synthesizeEdgeDirect(
       if (settled) return;
       if (message.type === "Binary") {
         const audio = parseEdgeAudioFrame(message.data);
-        if (audio?.byteLength) chunks.push(audio);
+        if (audio?.byteLength) {
+          totalBytes += audio.byteLength;
+          if (totalBytes > EDGE_DIRECT_MAX_BYTES) {
+            fail(new Error("Edge speech audio exceeded size limit"));
+            return;
+          }
+          chunks.push(audio);
+        }
         return;
       }
       if (message.type === "Text") {

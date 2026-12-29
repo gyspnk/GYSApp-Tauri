@@ -931,9 +931,13 @@ export function LiteratureDetailPage({ locale }: { locale: Locale }) {
     });
   }, [item]);
 
+  const noticeTimerRef = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(noticeTimerRef.current), []);
+
   const flash = (message: string) => {
+    window.clearTimeout(noticeTimerRef.current);
     setNotice(message);
-    window.setTimeout(() => setNotice(""), 2600);
+    noticeTimerRef.current = window.setTimeout(() => setNotice(""), 2600);
   };
 
   const updateProgress = useCallback(

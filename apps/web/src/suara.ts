@@ -240,6 +240,7 @@ async function requestPage(url: string, signal?: AbortSignal) {
       signal: controller.signal,
     });
     if (!response.ok) {
+      void response.body?.cancel().catch(() => undefined);
       if (
         response.status >= 500 &&
         url.includes("/api/v1/content/suara-sejati")
@@ -249,8 +250,10 @@ async function requestPage(url: string, signal?: AbortSignal) {
       throw new Error(`Suara Sejati request failed: ${response.status}`);
     }
     const contentType = response.headers.get("content-type");
-    if (contentType?.includes("text/html"))
+    if (contentType?.includes("text/html")) {
+      void response.body?.cancel().catch(() => undefined);
       throw new Error(`Expected JSON from ${url}, got HTML`);
+    }
     return {
       value: await response.json(),
       totalPages: Number(response.headers.get("x-wp-totalpages")),

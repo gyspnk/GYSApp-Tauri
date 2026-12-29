@@ -29,6 +29,7 @@ type Listener = (snapshot: MidiSnapshot) => void;
 
 export class MidiSession {
   private current: MidiSong | undefined;
+  private loadGeneration = 0;
   private state: MidiSnapshot = {
     status: "idle",
     duration: 0,
@@ -52,18 +53,24 @@ export class MidiSession {
   }
 
   public async load(song: MidiSong): Promise<void> {
+    const generation = ++this.loadGeneration;
     this.current = song;
+    const duration = Number.isFinite(song.duration)
+      ? Math.max(0, song.duration)
+      : 0;
     this.patch({
       status: "loading",
       songId: song.id,
-      duration: Math.max(0, song.duration),
+      duration,
       position: 0,
       error: undefined,
     });
     try {
       await this.backend.load(song);
+      if (this.loadGeneration !== generation) return;
       this.patch({ status: "ready" });
     } catch (error) {
+      if (this.loadGeneration !== generation) return;
       this.patch({
         status: "error",
         error: error instanceof Error ? error.message : "MIDI load failed",
@@ -94,18 +101,21 @@ export class MidiSession {
   }
 
   public async seek(position: number): Promise<void> {
+    if (!Number.isFinite(position)) return;
     const next = Math.max(0, Math.min(this.state.duration, position));
     await this.backend.seek(next);
     this.patch({ position: next });
   }
 
   public updatePosition(position: number): void {
+    if (!Number.isFinite(position)) return;
     this.patch({
       position: Math.max(0, Math.min(this.state.duration, position)),
     });
   }
 
   public async setVolume(volume: number): Promise<void> {
+    if (!Number.isFinite(volume)) return;
     const next = Math.max(0, Math.min(1, volume));
     await this.backend.setVolume(next);
     this.patch({ volume: next });
@@ -114,11 +124,13 @@ export class MidiSession {
     this.patch({ muted });
   }
   public async setTempo(tempo: number): Promise<void> {
+    if (!Number.isFinite(tempo)) return;
     const next = Math.max(30, Math.min(220, tempo));
     await this.backend.setTempo(next);
     this.patch({ tempo: next });
   }
   public async setTranspose(transpose: number): Promise<void> {
+    if (!Number.isFinite(transpose)) return;
     const next = Math.max(-24, Math.min(24, Math.trunc(transpose)));
     await this.backend.setTranspose(next);
     this.patch({ transpose: next });
@@ -134,35 +146,43 @@ export class MidiSession {
   }
 }
 
-type RenderEntry = { bytes: Uint8Array; pinned: boolean; lastAccess: number };
+type RenderEntry = { bytes: Uint8Array; pinned: boolean };
 
 export class RenderCache {
   private readonly entries = new Map<string, RenderEntry>();
   private bytes = 0;
-  private sequence = 0;
   public constructor(private readonly limitBytes = 96 * 1024 * 1024) {}
+
+  private touch(key: string, entry: RenderEntry): void {
+    this.entries.delete(key);
+    this.entries.set(key, entry);
+  }
 
   /** A presence check updates recency without copying a multi-megabyte render. */
   public has(key: string): boolean {
     const entry = this.entries.get(key);
     if (!entry) return false;
-    entry.lastAccess = ++this.sequence;
+    this.touch(key, entry);
     return true;
   }
 
   public async get(key: string): Promise<Uint8Array | undefined> {
     const entry = this.entries.get(key);
     if (!entry) return undefined;
-    entry.lastAccess = ++this.sequence;
+    this.touch(key, entry);
     return entry.bytes.slice();
   }
   public async put(key: string, bytes: Uint8Array): Promise<void> {
+    if (bytes.byteLength > this.limitBytes)
+      throw new Error("render exceeds cache limit");
     const previous = this.entries.get(key);
-    if (previous) this.bytes -= previous.bytes.byteLength;
+    if (previous) {
+      this.bytes -= previous.bytes.byteLength;
+      this.entries.delete(key);
+    }
     this.entries.set(key, {
       bytes: bytes.slice(),
       pinned: previous?.pinned ?? false,
-      lastAccess: ++this.sequence,
     });
     this.bytes += bytes.byteLength;
     await this.gc();
@@ -177,13 +197,12 @@ export class RenderCache {
     if (entry) entry.pinned = pinned;
   }
   public async gc(): Promise<void> {
-    while (this.bytes > this.limitBytes) {
-      const candidate = [...this.entries.entries()]
-        .filter(([, entry]) => !entry.pinned)
-        .sort(([, left], [, right]) => left.lastAccess - right.lastAccess)[0];
-      if (!candidate) break;
-      this.bytes -= candidate[1].bytes.byteLength;
-      this.entries.delete(candidate[0]);
+    if (this.bytes <= this.limitBytes) return;
+    for (const [key, entry] of this.entries) {
+      if (this.bytes <= this.limitBytes) break;
+      if (entry.pinned) continue;
+      this.bytes -= entry.bytes.byteLength;
+      this.entries.delete(key);
     }
   }
   public stats(): { bytes: number; entries: number; limit: number } {

@@ -82,3 +82,39 @@ it("cancelling the reader stops the image request without trying another mirror"
   await rejected;
   expect(fetcher).toHaveBeenCalledOnce();
 });
+
+it("rejects SVG responses and off-allowlist redirects while cancelling bodies", async () => {
+  const cancelSvg = vi.fn();
+  const cancelRedirect = vi.fn();
+  const svgStream = new ReadableStream<Uint8Array>({ cancel: cancelSvg });
+  const redirectStream = new ReadableStream<Uint8Array>({
+    cancel: cancelRedirect,
+  });
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      new Response(redirectStream, {
+        status: 302,
+        headers: { location: "https://evil.example/a.png" },
+      }),
+    )
+    .mockResolvedValueOnce(
+      new Response(svgStream, { headers: { "content-type": "image/svg+xml" } }),
+    )
+    .mockResolvedValueOnce(
+      new Response(new Uint8Array([1, 2]), {
+        headers: {
+          "content-type": "image/png",
+          "content-length": String(16 * 1024 * 1024),
+        },
+      }),
+    );
+  const result = await fetchOfficialImage(
+    url,
+    new AbortController().signal,
+    fetcher,
+  );
+  expect(result).toBeUndefined();
+  expect(cancelRedirect).toHaveBeenCalledOnce();
+  expect(cancelSvg).toHaveBeenCalledOnce();
+});

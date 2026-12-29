@@ -1286,7 +1286,7 @@
 .literature-category-chip[aria-pressed="true"] {
   border-color: var(--blue);
   background: var(--blue);
-  color: var(--on-accent);
+  color: var(--on-accent-strong, var(--on-accent));
 }
 .literature-recent,
 .literature-featured,

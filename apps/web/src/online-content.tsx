@@ -362,7 +362,7 @@ export function SauhPage({ locale }: { locale: Locale }) {
       <ArticleReaderToolbar
         locale={locale}
         backTo="/"
-        backLabel={translate(locale, "sauh.backHome")}
+        backLabel={translate(locale, "sauh.backHomePlain")}
         fontScale={fontScale}
         onFontScaleChange={setFontScale}
         readMinutes={

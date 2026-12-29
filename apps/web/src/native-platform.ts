@@ -176,8 +176,10 @@ class TauriFileDialogs implements PlatformFileDialogs {
     if (options.signal?.aborted)
       throw new DOMException("File dialog cancelled", "AbortError");
     const payload = await this.invoke("file_dialog_open", {
-      accept: options.accept,
-      multiple: options.multiple,
+      options: {
+        accept: options.accept,
+        multiple: options.multiple,
+      },
     });
     if (payload === null || payload === undefined) return undefined;
     if (!Array.isArray(payload))
@@ -204,9 +206,11 @@ class TauriFileDialogs implements PlatformFileDialogs {
 
   public async save(file: PlatformFile): Promise<boolean> {
     const saved = await this.invoke("file_dialog_save", {
-      name: file.name,
-      mimeType: file.mimeType,
-      bytes: encodeBase64(file.bytes),
+      file: {
+        name: file.name,
+        mimeType: file.mimeType,
+        bytes: encodeBase64(file.bytes),
+      },
     });
     if (typeof saved !== "boolean")
       throw nativeError("file dialog save response invalid");

@@ -135,6 +135,10 @@ function toHex([red, green, blue]: [number, number, number]): string {
 
 /** Recompute the composed accent foreground when the theme changes. */
 let themeWatcher: MutationObserver | null = null;
+let colorSchemeQuery: MediaQueryList | null = null;
+const onColorSchemeChange = () => {
+  applyAccentToDocument(currentAccent);
+};
 
 export function applyAccentToDocument(color: string): void {
   if (typeof document === "undefined") return;
@@ -150,6 +154,8 @@ export function applyAccentToDocument(color: string): void {
     root.style.removeProperty("--on-accent-strong");
     themeWatcher?.disconnect();
     themeWatcher = null;
+    colorSchemeQuery?.removeEventListener("change", onColorSchemeChange);
+    colorSchemeQuery = null;
   } else {
     root.style.setProperty("--accent", color);
     const foreground = getAccentForeground(color);
@@ -194,6 +200,14 @@ export function applyAccentToDocument(color: string): void {
         attributes: true,
         attributeFilter: ["data-theme"],
       });
+    }
+    if (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      !colorSchemeQuery
+    ) {
+      colorSchemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+      colorSchemeQuery.addEventListener("change", onColorSchemeChange);
     }
   }
 }

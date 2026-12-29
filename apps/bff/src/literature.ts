@@ -25,14 +25,18 @@ function decode(value: string) {
   return htmlToText(value).replace(/\s+/g, " ").trim();
 }
 
-function absolute(value: string, base = SOURCE) {
+function absolute(value: string, base = SOURCE): string | undefined {
   const cleaned = decode(value)
     .replace(/^http:\/\//i, "https://")
     .replace(/[\"\u0000]/g, "");
-  if (cleaned.startsWith("../")) {
-    return new URL(cleaned.slice(3), "https://tjc.org/id/").toString();
+  try {
+    if (cleaned.startsWith("../")) {
+      return new URL(cleaned.slice(3), "https://tjc.org/id/").toString();
+    }
+    return new URL(cleaned, base).toString();
+  } catch {
+    return undefined;
   }
-  return new URL(cleaned, base).toString();
 }
 
 function sourceDate(value: string | undefined) {
@@ -49,7 +53,13 @@ function sourceDate(value: string | undefined) {
 function isLiteratureUrl(value: string) {
   try {
     const url = new URL(value);
-    return url.protocol === "https:" && LITERATURE_HOSTS.has(url.hostname);
+    return (
+      url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      !url.port &&
+      LITERATURE_HOSTS.has(url.hostname.toLowerCase())
+    );
   } catch {
     return false;
   }
@@ -71,7 +81,7 @@ function itemFrom(
 ): LiteratureItem | undefined {
   const url = absolute(href, base);
   const title = decode(rawTitle);
-  if (!title || !isLiteratureUrl(url)) return undefined;
+  if (!url || !title || !isLiteratureUrl(url)) return undefined;
   return {
     id: `${category}-${encodeURIComponent(url).replace(/%/g, "-")}`,
     category,
@@ -148,14 +158,41 @@ function parseSection(
   return parsed;
 }
 
+const MAX_REDIRECTS = 3;
+
 async function readHtml(url: string) {
-  const response = await fetch(url, {
-    headers: { accept: "text/html" },
-    signal: AbortSignal.timeout(8000),
-  });
-  if (!response.ok)
-    throw new Error(`literature source returned ${response.status}`);
-  return response.text();
+  if (!isLiteratureUrl(url))
+    throw new Error("literature source is not allowlisted");
+  const signal = AbortSignal.timeout(8000);
+  let currentUrl = url;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    const response = await fetch(currentUrl, {
+      headers: { accept: "text/html" },
+      redirect: "manual",
+      signal,
+    });
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel();
+      const location = response.headers.get("location");
+      if (!location || hop === MAX_REDIRECTS)
+        throw new Error("literature source redirect limit exceeded");
+      const nextUrl = new URL(location, currentUrl).toString();
+      if (!isLiteratureUrl(nextUrl))
+        throw new Error("literature source redirected outside the allowlist");
+      currentUrl = nextUrl;
+      continue;
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error(`literature source returned ${response.status}`);
+    }
+    if (response.url && !isLiteratureUrl(response.url)) {
+      await response.body?.cancel();
+      throw new Error("literature source redirected outside the allowlist");
+    }
+    return response.text();
+  }
+  throw new Error("literature source redirect limit exceeded");
 }
 
 export async function fetchLiteratureCatalog(

@@ -168,7 +168,7 @@ export function stripHtml(value: string): string {
     document
       .querySelectorAll("p,h1,h2,h3,h4,h5,h6,li")
       .forEach((element) => element.append("\n"));
-    return decodeEntities(document.body.textContent ?? "")
+    return (document.body.textContent ?? "")
       .replace(/[ \t]+/g, " ")
       .replace(/\n\s+/g, "\n")
       .replace(/\n{3,}/g, "\n\n")
@@ -556,11 +556,31 @@ function loadStoredSauh(dayKey: string): SauhPost[] | undefined {
   return undefined;
 }
 
+const MAX_SAUH_DAYS = 7;
+
+function pruneStoredSauh(storage: Storage, currentDayKey: string): void {
+  const cutoffMs =
+    Date.parse(`${currentDayKey}T00:00:00Z`) - MAX_SAUH_DAYS * 86_400_000;
+  for (let index = storage.length - 1; index >= 0; index -= 1) {
+    const key = storage.key(index);
+    if (!key?.startsWith(STORAGE_KEY_PREFIX)) continue;
+    const day = key.slice(STORAGE_KEY_PREFIX.length);
+    const dayMs = Date.parse(`${day}T00:00:00Z`);
+    if (
+      !Number.isFinite(dayMs) ||
+      (Number.isFinite(cutoffMs) && dayMs < cutoffMs)
+    ) {
+      storage.removeItem(key);
+    }
+  }
+}
+
 function storeSauh(dayKey: string, items: SauhPost[]) {
   const [primary] = sauhStorageAreas();
   if (!primary) return;
   try {
     primary.setItem(`${STORAGE_KEY_PREFIX}${dayKey}`, JSON.stringify(items));
+    pruneStoredSauh(primary, dayKey);
   } catch {
     // ignore storage quota errors
   }

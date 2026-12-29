@@ -209,8 +209,32 @@ function extractSuaraTitle(html: string, fallback: string): string | undefined {
   return undefined;
 }
 
+function findClosingTag(lower: string, name: string, from: number): number {
+  const needle = `</${name}`;
+  let searchFrom = from;
+  while (searchFrom < lower.length) {
+    const pos = lower.indexOf(needle, searchFrom);
+    if (pos < 0) return -1;
+    const after = lower[pos + needle.length];
+    if (
+      after === ">" ||
+      after === "/" ||
+      after === " " ||
+      after === "\t" ||
+      after === "\n" ||
+      after === "\r" ||
+      after === "\f"
+    ) {
+      return pos;
+    }
+    searchFrom = pos + needle.length;
+  }
+  return -1;
+}
+
 /** Convert upstream HTML to plain text without exposing markup or scripts. */
 export function htmlToText(value: string): string {
+  const lower = value.toLowerCase();
   let output = "";
   let skip: string | undefined;
   let index = 0;
@@ -230,7 +254,7 @@ export function htmlToText(value: string): string {
       }
       if (!info.closing && SKIP_TAGS.has(info.name) && !info.selfClosing) {
         skip = info.name;
-        const closing = value.toLowerCase().indexOf(`</${info.name}`, end + 1);
+        const closing = findClosingTag(lower, info.name, end + 1);
         index = closing >= 0 ? closing : value.length;
         continue;
       } else if (BLOCK_TAGS.has(info.name)) {
@@ -248,12 +272,15 @@ export function htmlToText(value: string): string {
     if (end === index && value[index] === "&") {
       const semicolon = value.indexOf(";", index + 1);
       if (semicolon > index && semicolon - index <= 32) {
-        output += decodeEntity(value.slice(index, semicolon + 1));
+        if (!skip) output += decodeEntity(value.slice(index, semicolon + 1));
         index = semicolon + 1;
         continue;
       }
+      if (!skip) output += "&";
+      index += 1;
+      continue;
     }
-    output += value.slice(index, end);
+    if (!skip) output += value.slice(index, end);
     index = end;
   }
   return output
@@ -266,31 +293,91 @@ export function htmlToText(value: string): string {
     .trim();
 }
 
-function titleFrom(html: string, fallback: string): string {
+function titleFrom(html: string): string | undefined {
   const lower = html.toLowerCase();
   for (const tag of ["h1", "title"]) {
-    const opening = lower.indexOf(`<${tag}`);
-    if (opening < 0) continue;
-    const openingEnd = tagEnd(html, opening);
-    const close = lower.indexOf(`</${tag}>`, openingEnd + 1);
-    if (close > openingEnd) {
-      const title = htmlToText(html.slice(openingEnd + 1, close));
-      if (title) return title;
+    const needle = `<${tag}`;
+    let searchFrom = 0;
+    while (searchFrom < lower.length) {
+      const opening = lower.indexOf(needle, searchFrom);
+      if (opening < 0) break;
+      const after = lower[opening + needle.length];
+      if (
+        after !== ">" &&
+        after !== "/" &&
+        after !== " " &&
+        after !== "\t" &&
+        after !== "\n" &&
+        after !== "\r" &&
+        after !== "\f"
+      ) {
+        searchFrom = opening + needle.length;
+        continue;
+      }
+      const openingEnd = tagEnd(html, opening);
+      const close = findClosingTag(lower, tag, openingEnd + 1);
+      if (close > openingEnd) {
+        const title = htmlToText(html.slice(openingEnd + 1, close));
+        if (title) return title;
+      }
+      break;
     }
   }
-  return fallback;
+  return undefined;
 }
+
+const MAX_ARTICLE_BYTES = 2 * 1024 * 1024;
+const MAX_REDIRECTS = 3;
 
 function isAllowedArticleUrl(value: string): boolean {
   try {
     const parsed = new URL(value);
     return (
       parsed.protocol === "https:" &&
+      !parsed.username &&
+      !parsed.password &&
+      !parsed.port &&
       ["tjc.org", "www.tjc.org"].includes(parsed.hostname.toLowerCase())
     );
   } catch {
     return false;
   }
+}
+
+async function readBoundedText(
+  response: Response,
+  maxBytes: number,
+): Promise<string> {
+  const contentLength = Number(response.headers.get("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    await response.body?.cancel();
+    throw new Error("article source body exceeds size limit");
+  }
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error("article source body exceeds size limit");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(merged);
 }
 
 export function normalizeArticle(
@@ -315,9 +402,7 @@ export function normalizeArticle(
   return OnlineArticleSchema.parse({
     id: parsedUrl.pathname.replace(/^\/+|\/+$/g, "") || parsedUrl.hostname,
     title:
-      suaraTitle ??
-      titleFrom(container, fallbackTitle) ??
-      titleFrom(html, fallbackTitle),
+      suaraTitle ?? titleFrom(container) ?? titleFrom(html) ?? fallbackTitle,
     body,
     url: parsedUrl.toString(),
     source: "tjc.org",
@@ -329,15 +414,39 @@ export async function fetchArticle(
   url: string,
   signal?: AbortSignal,
 ): Promise<OnlineArticle> {
-  const response = await fetch(url, {
-    headers: { accept: "text/html,application/xhtml+xml" },
-    signal: signal
-      ? AbortSignal.any([signal, AbortSignal.timeout(8000)])
-      : AbortSignal.timeout(8000),
-  });
-  if (!response.ok)
-    throw new Error(`article source returned ${response.status}`);
-  if (response.url && !isAllowedArticleUrl(response.url))
-    throw new Error("article source redirected outside the allowlist");
-  return normalizeArticle(await response.text(), url);
+  if (!isAllowedArticleUrl(url))
+    throw new Error("article source is not allowlisted");
+  const requestSignal = signal
+    ? AbortSignal.any([signal, AbortSignal.timeout(8000)])
+    : AbortSignal.timeout(8000);
+  let currentUrl = url;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    const response = await fetch(currentUrl, {
+      headers: { accept: "text/html,application/xhtml+xml" },
+      redirect: "manual",
+      signal: requestSignal,
+    });
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel();
+      const location = response.headers.get("location");
+      if (!location || hop === MAX_REDIRECTS)
+        throw new Error("article source redirect limit exceeded");
+      const nextUrl = new URL(location, currentUrl).toString();
+      if (!isAllowedArticleUrl(nextUrl))
+        throw new Error("article source redirected outside the allowlist");
+      currentUrl = nextUrl;
+      continue;
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error(`article source returned ${response.status}`);
+    }
+    if (response.url && !isAllowedArticleUrl(response.url)) {
+      await response.body?.cancel();
+      throw new Error("article source redirected outside the allowlist");
+    }
+    const html = await readBoundedText(response, MAX_ARTICLE_BYTES);
+    return normalizeArticle(html, currentUrl);
+  }
+  throw new Error("article source redirect limit exceeded");
 }

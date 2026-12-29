@@ -106,4 +106,35 @@ describe("official PDF streaming", () => {
     ).rejects.toThrow();
     expect(fetcher).not.toHaveBeenCalled();
   });
+
+  it("rejects off-allowlist redirects and non-PDF content types", async () => {
+    const cancel = vi.fn();
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(new ReadableStream<Uint8Array>({ cancel }), {
+          status: 302,
+          headers: { location: "https://evil.example/file.pdf" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response("plain text", {
+          headers: { "content-type": "text/plain" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response("redirect", {
+          status: 301,
+          headers: { location: "http://tjc.org/insecure.pdf" },
+        }),
+      );
+    const result = await fetchOfficialPdf(
+      new URL("https://tjc.org/id/wp-content/uploads/file.pdf"),
+      undefined,
+      new AbortController().signal,
+      fetcher,
+    );
+    expect(result).toBeUndefined();
+    expect(cancel).toHaveBeenCalledOnce();
+  });
 });

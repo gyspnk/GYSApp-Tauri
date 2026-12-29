@@ -105,6 +105,9 @@ class BrowserSpeechSession {
   private queue: SpeechQueueItem[] = [];
   private abortController: AbortController | undefined;
   private playbackGeneration = 0;
+  private actionGeneration = 0;
+  private voiceLoadGeneration = 0;
+  private availabilityGeneration = 0;
   private state: SpeechSnapshot = initialSpeechState();
   private readonly listeners = new Set<() => void>();
   private warmed = false;
@@ -142,6 +145,7 @@ class BrowserSpeechSession {
 
   public async loadVoices(): Promise<void> {
     if (typeof window === "undefined") return;
+    const generation = ++this.voiceLoadGeneration;
     try {
       const saved = readSpeechSettings(localStorage);
       const engine: SpeechEnginePreference = saved.engine;
@@ -160,6 +164,7 @@ class BrowserSpeechSession {
         this.browserProvider.status(),
         this.localSpeechProvider.status(),
       ]);
+      if (generation !== this.voiceLoadGeneration) return;
       const edgeEffective = edgeStatus.available;
       // A voice the gateway cannot synthesize must not sit in the picker: the
       // reader would accept the choice and then speak with something else.
@@ -190,6 +195,7 @@ class BrowserSpeechSession {
         volume: saved.volume,
       });
     } catch (error) {
+      if (generation !== this.voiceLoadGeneration) return;
       // A browser can expose speechSynthesis but never publish its voices.
       recordDiagnostic("warn", "tts.voices", error);
       this.patch({ voices: [] });
@@ -208,9 +214,13 @@ class BrowserSpeechSession {
     } = {},
   ): Promise<void> {
     if (!queue.length) return;
+    const action = ++this.actionGeneration;
     if (!this.state.voices.length) await this.loadVoices();
+    if (action !== this.actionGeneration) return;
     await midiPlayer.pause().catch(() => undefined);
-    await this.stop(false);
+    if (action !== this.actionGeneration) return;
+    await this.stopInternal(false, action);
+    if (action !== this.actionGeneration) return;
     this.orchestrator = new SpeechOrchestrator(
       this.providersFor(this.state.engine),
     );
@@ -306,8 +316,11 @@ class BrowserSpeechSession {
     if (this.state.status === "paused") {
       return this.resume();
     }
+    const action = ++this.actionGeneration;
     await midiPlayer.pause().catch(() => undefined);
-    await this.stop(false);
+    if (action !== this.actionGeneration) return;
+    await this.stopInternal(false, action);
+    if (action !== this.actionGeneration) return;
     this.orchestrator = new SpeechOrchestrator(
       this.providersFor(this.state.engine),
     );
@@ -340,7 +353,9 @@ class BrowserSpeechSession {
       Math.min(this.queue.length - 1, this.state.currentIndex + delta),
     );
     if (target === this.state.currentIndex) return;
-    await this.stop(false);
+    const action = ++this.actionGeneration;
+    await this.stopInternal(false, action);
+    if (action !== this.actionGeneration) return;
     this.patch({
       status: "loading",
       currentIndex: target,
@@ -434,22 +449,35 @@ class BrowserSpeechSession {
 
   public async pause(): Promise<void> {
     if (this.state.status !== "speaking") return;
+    const generation = this.playbackGeneration;
     await this.orchestrator.pause();
+    if (generation !== this.playbackGeneration) return;
     this.patch({ status: "paused" });
   }
 
   public async resume(): Promise<void> {
     if (this.state.status !== "paused") return;
+    const generation = this.playbackGeneration;
     await this.orchestrator.resume();
+    if (generation !== this.playbackGeneration) return;
     this.patch({ status: "speaking" });
   }
 
   public async stop(clearQueue = true): Promise<void> {
+    const action = ++this.actionGeneration;
+    await this.stopInternal(clearQueue, action);
+  }
+
+  private async stopInternal(
+    clearQueue: boolean,
+    action: number,
+  ): Promise<void> {
     this.playbackGeneration += 1;
     this.abortController?.abort();
     this.abortController = undefined;
-    await this.orchestrator.stop();
     if (clearQueue) this.queue = [];
+    await this.orchestrator.stop();
+    if (action !== this.actionGeneration) return;
     this.patch({
       status: "idle",
       currentIndex: -1,
@@ -531,11 +559,17 @@ class BrowserSpeechSession {
   private async refreshAvailability(
     engine: SpeechEnginePreference,
   ): Promise<void> {
+    const generation = ++this.availabilityGeneration;
     const [edgeStatus, browserStatus, localStatus] = await Promise.all([
       this.edgeProvider.status(),
       this.browserProvider.status(),
       this.localSpeechProvider.status(),
     ]);
+    if (
+      generation !== this.availabilityGeneration ||
+      this.state.engine !== engine
+    )
+      return;
     const edgeEffective = edgeStatus.available;
     this.patch({
       available:

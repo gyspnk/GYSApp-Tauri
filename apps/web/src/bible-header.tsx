@@ -66,6 +66,7 @@ export function BibleHeader({
   const drawerPresent = useMenuPresence(hamburgerOpen, drawerRef);
   useDialogFocus({
     open: hamburgerOpen,
+    present: drawerPresent,
     dialogRef: drawerRef,
     openerRef: hamburgerBtnRef,
     onClose: () => setHamburgerOpen(false),

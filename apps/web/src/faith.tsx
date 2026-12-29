@@ -413,6 +413,7 @@ export function FaithPage({ locale }: { locale: Locale }) {
   // Only the topmost sheet stays armed so one Escape closes one layer.
   useDialogFocus({
     open: Boolean(active) && !notePopupOpen,
+    present: Boolean(active),
     dialogRef: faithModalRef,
     openerRef: faithOpenerRef,
     onClose: closeModal,

@@ -154,3 +154,69 @@ it("public article requests paint stale content, refresh once through waitUntil,
   expect(changed.headers.get("etag")).not.toBe(etag);
   expect(JSON.stringify(await changed.json())).toContain("Refreshed");
 });
+
+it("sanitizes cached /content/image CORS headers and issues fresh request ids", async () => {
+  const store = new Map<string, Response>();
+  vi.stubGlobal("caches", {
+    default: {
+      match: async (request: Request) => store.get(request.url)?.clone(),
+      put: async (request: Request, response: Response) => {
+        store.set(request.url, response.clone());
+      },
+    },
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(
+      async () =>
+        new Response("img", {
+          status: 200,
+          headers: { "content-type": "image/png" },
+        }),
+    ),
+  );
+  const app = createApp({
+    allowedOrigins: ["http://localhost:5173"],
+    chordManifest: manifest,
+    content: [],
+  });
+  const path = `/api/v1/content/image?url=${encodeURIComponent("https://tjc.org/id/wp-content/uploads/cover.png")}`;
+  const first = await app.request(path, {
+    headers: { Origin: "http://localhost:5173", "x-request-id": "req-1" },
+  });
+  const second = await app.request(path, {
+    headers: { Origin: "http://localhost:5173", "x-request-id": "req-2" },
+  });
+  expect(first.headers.get("access-control-allow-origin")).toBe("*");
+  expect(first.headers.get("access-control-allow-credentials")).toBeNull();
+  expect(first.headers.get("vary")).toBeNull();
+  expect(first.headers.get("x-request-id")).toBe("req-1");
+  expect(second.headers.get("x-request-id")).toBe("req-2");
+  expect(second.headers.get("x-gys-cache")).toBe("hit");
+});
+
+it("still verifies fork-pdf integrity when upstream ignores Range and returns 200", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(
+      async () =>
+        new Response(new Uint8Array([37, 80, 68, 70, 45]), {
+          status: 200,
+          headers: { "content-type": "application/pdf" },
+        }),
+    ),
+  );
+  const app = createApp({
+    allowedOrigins: ["http://localhost:5173"],
+    chordManifest: manifest,
+    content: [],
+  });
+  const response = await app.request(
+    "/api/v1/content/fork-pdf?commit=4f0d39b&path=assets%2Fdata%2Fpdf%2Fkr%2Fkr_master.pdf",
+    { headers: { Origin: "http://localhost:5173", range: "bytes=0-4" } },
+  );
+  expect(response.status).toBe(502);
+  expect(
+    ((await response.json()) as { error: { code: string } }).error.code,
+  ).toBe("INTEGRITY_ERROR");
+});

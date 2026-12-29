@@ -46,10 +46,25 @@ export function installServiceWorkerUpdates(): () => void {
       ),
     );
   };
+  let timer: number | undefined;
+  const syncPendingTimer = () => {
+    if (controller.pending && !disposed) {
+      if (timer === undefined) {
+        timer = window.setInterval(() => {
+          if (controller.pending) pump();
+          else syncPendingTimer();
+        }, 500);
+      }
+    } else if (timer !== undefined) {
+      clearInterval(timer);
+      timer = undefined;
+    }
+  };
   const render = () => {
     if (disposed) return;
     if (!controller.pending) {
       banner.remove();
+      syncPendingTimer();
       return;
     }
     const locale = readShellSettings(localStorage).locale;
@@ -59,6 +74,7 @@ export function installServiceWorkerUpdates(): () => void {
       : translate(locale, "update.waiting");
     banner.dataset.state = updating ? "updating" : "waiting";
     if (!banner.isConnected) document.body.append(banner);
+    syncPendingTimer();
   };
   const pump = () => {
     controller.tick();
@@ -103,21 +119,34 @@ export function installServiceWorkerUpdates(): () => void {
   listen(document, "focusin", pump);
   listen(document, "focusout", () => queueMicrotask(pump));
   disposers.push(midiPlayer.subscribe(render), speechPlayer.subscribe(render));
-  // Router pushes don't emit popstate; observe location cheaply only while pending.
-  const timer = window.setInterval(() => {
-    if (controller.pending) pump();
-  }, 500);
-  disposers.push(() => clearInterval(timer));
+  disposers.push(() => {
+    if (timer !== undefined) {
+      clearInterval(timer);
+      timer = undefined;
+    }
+  });
   const offer = (worker: ServiceWorker | null) => {
     if (!worker) return;
-    if (worker.state === "installed") controller.offer(worker);
+    if (worker.state === "installed") {
+      controller.offer(worker);
+      syncPendingTimer();
+    }
     listen(worker, "statechange", () => {
-      if (worker.state === "installed" && navigator.serviceWorker.controller)
+      if (worker.state === "installed" && navigator.serviceWorker.controller) {
         controller.offer(worker);
-      if (worker.state === "redundant") controller.withdraw(worker);
+        syncPendingTimer();
+      }
+      if (worker.state === "redundant") {
+        controller.withdraw(worker);
+        syncPendingTimer();
+      }
     });
   };
+  let lastCheckAt = 0;
   const check = async () => {
+    const now = Date.now();
+    if (lastCheckAt && now - lastCheckAt < 15_000) return;
+    lastCheckAt = now;
     try {
       await registration?.update();
     } catch (error) {

@@ -77,16 +77,49 @@ export async function synthesizeAzureSpeech(
       body: buildAzureSsml(request),
       signal: controller.signal,
     });
-    if (!response.ok)
+    if (!response.ok) {
+      await response.body?.cancel();
       throw new Error(`Azure speech failed (${response.status})`);
+    }
     const contentType = response.headers.get("content-type") ?? "";
-    if (!contentType.startsWith("audio/"))
+    if (!contentType.startsWith("audio/")) {
+      await response.body?.cancel();
       throw new Error("Azure speech returned invalid media");
-    const audio = await response.arrayBuffer();
-    if (!audio.byteLength) throw new Error("Azure speech returned no audio");
-    if (audio.byteLength > AZURE_SPEECH_MAX_BYTES)
+    }
+    const contentLength = Number(response.headers.get("content-length"));
+    if (
+      Number.isFinite(contentLength) &&
+      contentLength > AZURE_SPEECH_MAX_BYTES
+    ) {
+      await response.body?.cancel();
       throw new Error("Azure speech media is too large");
-    return audio;
+    }
+    if (!response.body) throw new Error("Azure speech returned no audio");
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > AZURE_SPEECH_MAX_BYTES) {
+          await reader.cancel();
+          throw new Error("Azure speech media is too large");
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    if (!total) throw new Error("Azure speech returned no audio");
+    const audio = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      audio.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return audio.buffer as ArrayBuffer;
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener("abort", abort);

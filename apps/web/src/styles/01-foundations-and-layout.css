@@ -176,6 +176,12 @@ img {
 :root[data-theme="amoled"] .brand-mark img {
   filter: brightness(0) invert(1);
 }
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] .brand img,
+  :root[data-theme="system"] .brand-mark img {
+    filter: brightness(0) invert(1);
+  }
+}
 :root[data-theme="sepia"] .brand img,
 :root[data-theme="sepia"] .brand-mark img {
   filter: brightness(0) opacity(0.85);
@@ -639,7 +645,7 @@ img {
 .primary-button {
   border: 1px solid var(--blue);
   background: var(--blue);
-  color: var(--on-accent);
+  color: var(--on-accent-strong, var(--on-accent));
   box-shadow: var(--shadow-xs);
 }
 .primary-button:hover:not(:disabled) {

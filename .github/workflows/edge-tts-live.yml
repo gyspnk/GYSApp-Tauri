@@ -49,7 +49,7 @@ jobs:
         if: always()
         run: |
           body='{"text":"Pujilah Allah yang Maha Esa","voice":"id-ID-GadisNeural"}'
-          code=$(curl -sS -o relay.mp3 -w '%{http_code}' -X POST \
+          code=$(curl -sS --connect-timeout 10 --max-time 30 -o relay.mp3 -w '%{http_code}' -X POST \
             -H 'content-type: application/json' \
             -H 'origin: https://gyspnk.github.io' \
             --data "$body" \

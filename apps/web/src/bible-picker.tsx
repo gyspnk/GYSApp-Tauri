@@ -123,6 +123,7 @@ export function BiblePickerModal({
   }, [present]);
   useDialogFocus({
     open,
+    present,
     dialogRef,
     openerRef,
     onClose,

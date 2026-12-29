@@ -4,8 +4,9 @@ mod android_context;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewWindowBuilder};
@@ -26,6 +27,7 @@ const BLOB_PAYLOAD_MAX_BYTES: usize = 128 * 1024 * 1024; // 128 MB (verified med
 const FILE_DIALOG_MAX_BYTES: usize = 64 * 1024 * 1024; // 64 MB (dialog import/export)
 const KV_VALUE_MAX_BYTES: usize = 8 * 1024 * 1024; // 8 MB (preferences)
 const DATABASE_VALUE_MAX_BYTES: usize = 8 * 1024 * 1024; // 8 MB (records)
+const DATABASE_KEY_MAX_BYTES: usize = 512;
 
 fn max_base64_len(max_decoded_bytes: usize) -> usize {
     max_decoded_bytes.div_ceil(3) * 4
@@ -35,6 +37,7 @@ const EGYS_LOGIN_TOKEN_KEY: &str = "egys-live-v1-token";
 const EGYS_LOGIN_BRIDGE_SCRIPT: &str = r#"
 (() => {
   const installNavBar = () => {
+    if (window.top !== window.self) return;
     if (document.getElementById('gys-native-login-bar')) return;
     const isEgys = window.location.hostname === 'e.gys.or.id';
     const closeLogin = () => {
@@ -84,8 +87,11 @@ const EGYS_LOGIN_BRIDGE_SCRIPT: &str = r#"
   };
   installNavBar();
 
+  if (window.top !== window.self || window.location.hostname !== 'e.gys.or.id') return;
+  let retries = 0;
+  const MAX_RETRIES = 200;
   const install = () => {
-    if (window.location.hostname === 'e.gys.or.id' && new URLSearchParams(window.location.search).get('gys_close') === '1') {
+    if (new URLSearchParams(window.location.search).get('gys_close') === '1') {
       const internals = window.__TAURI_INTERNALS__;
       const invoke =
         internals?.invoke?.bind(internals) ??
@@ -94,7 +100,10 @@ const EGYS_LOGIN_BRIDGE_SCRIPT: &str = r#"
         invoke('egys_login_message', { message: { cmd: 'closelogin' } }).catch(() => undefined);
         return;
       }
-      window.setTimeout(install, 25);
+      if (retries < MAX_RETRIES) {
+        retries += 1;
+        window.setTimeout(install, 25);
+      }
       return;
     }
     const internals = window.__TAURI_INTERNALS__;
@@ -102,7 +111,10 @@ const EGYS_LOGIN_BRIDGE_SCRIPT: &str = r#"
       internals?.invoke?.bind(internals) ??
       window.__TAURI__?.core?.invoke?.bind(window.__TAURI__.core);
     if (!invoke) {
-      window.setTimeout(install, 25);
+      if (retries < MAX_RETRIES) {
+        retries += 1;
+        window.setTimeout(install, 25);
+      }
       return;
     }
     const setStatus = (message, tone = 'info') => {
@@ -330,39 +342,51 @@ fn secret_account(key: &str) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn secret_get(app: AppHandle, key: String) -> Result<Option<String>, String> {
+async fn secret_get(app: AppHandle, key: String) -> Result<Option<String>, String> {
     let account = secret_account(&key)?;
-    #[cfg(target_os = "android")]
-    android_context::ensure_ready()?;
-    app.keyring()
-        .store
-        .get_password(&account)
-        .map_err(|_| "native secure storage read failed".to_owned())
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "android")]
+        android_context::ensure_ready()?;
+        app.keyring()
+            .store
+            .get_password(&account)
+            .map_err(|_| "native secure storage read failed".to_owned())
+    })
+    .await
+    .map_err(|_| "native secure storage task failed".to_owned())?
 }
 
 #[tauri::command]
-fn secret_set(app: AppHandle, key: String, value: String) -> Result<(), String> {
+async fn secret_set(app: AppHandle, key: String, value: String) -> Result<(), String> {
     let account = secret_account(&key)?;
     if value.len() > 32_768 {
         return Err("native secret value is too large".to_owned());
     }
-    #[cfg(target_os = "android")]
-    android_context::ensure_ready()?;
-    app.keyring()
-        .store
-        .set_password(&account, &value)
-        .map_err(|_| "native secure storage write failed".to_owned())
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "android")]
+        android_context::ensure_ready()?;
+        app.keyring()
+            .store
+            .set_password(&account, &value)
+            .map_err(|_| "native secure storage write failed".to_owned())
+    })
+    .await
+    .map_err(|_| "native secure storage task failed".to_owned())?
 }
 
 #[tauri::command]
-fn secret_remove(app: AppHandle, key: String) -> Result<(), String> {
+async fn secret_remove(app: AppHandle, key: String) -> Result<(), String> {
     let account = secret_account(&key)?;
-    #[cfg(target_os = "android")]
-    android_context::ensure_ready()?;
-    app.keyring()
-        .store
-        .delete(&account)
-        .map_err(|_| "native secure storage remove failed".to_owned())
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "android")]
+        android_context::ensure_ready()?;
+        app.keyring()
+            .store
+            .delete(&account)
+            .map_err(|_| "native secure storage remove failed".to_owned())
+    })
+    .await
+    .map_err(|_| "native secure storage task failed".to_owned())?
 }
 
 fn egys_login_url(theme: Option<&str>) -> String {
@@ -439,7 +463,13 @@ fn validate_egys_login_message(message: &serde_json::Value) -> Result<String, St
         .get("token")
         .and_then(serde_json::Value::as_str)
         .map(str::trim)
-        .filter(|value| !value.is_empty() && value.len() <= 32_768)
+        .filter(|value| {
+            !value.is_empty()
+                && value.len() <= 32_768
+                && !value
+                    .chars()
+                    .any(|ch| ch.is_control() || ch.is_whitespace())
+        })
         .ok_or_else(|| "native e-GYS login token is invalid".to_owned())?;
     Ok(token.to_owned())
 }
@@ -495,15 +525,22 @@ async fn open_egys_login(app: AppHandle, theme: Option<String>) -> Result<(), St
 }
 
 #[tauri::command]
-fn egys_login_message(
+async fn egys_login_message(
     app: AppHandle,
     window: tauri::WebviewWindow,
     message: serde_json::Value,
 ) -> Result<(), String> {
+    if window.label() != EGYS_LOGIN_WINDOW_LABEL {
+        return Err("e-GYS login message came from an unexpected window".to_owned());
+    }
     let current_url = window
         .url()
         .map_err(|_| "e-GYS login origin could not be verified".to_owned())?;
-    if current_url.scheme() != "https" || current_url.host_str() != Some("e.gys.or.id") {
+    let valid_port = current_url.port().is_none() || current_url.port() == Some(443);
+    if current_url.scheme() != "https"
+        || !valid_port
+        || current_url.host_str() != Some("e.gys.or.id")
+    {
         return Err("e-GYS login message came from an untrusted origin".to_owned());
     }
 
@@ -512,9 +549,7 @@ fn egys_login_message(
         .and_then(serde_json::Value::as_str)
         .unwrap_or_default();
     if command == "closelogin" {
-        if window.label() == EGYS_LOGIN_WINDOW_LABEL {
-            let _ = window.close();
-        }
+        let _ = window.close();
         return Ok(());
     }
     if command == "googlelogin" {
@@ -538,10 +573,17 @@ fn egys_login_message(
         if !is_allowed_egys_external_link(&url) {
             return Err("WhatsApp login URL is not allowed".to_owned());
         }
-        #[allow(deprecated)]
-        app.shell()
-            .open(url.as_str(), None)
-            .map_err(|_| "WhatsApp could not be opened".to_owned())?;
+        let app_for_shell = app.clone();
+        let target = url.as_str().to_owned();
+        tauri::async_runtime::spawn_blocking(move || {
+            #[allow(deprecated)]
+            app_for_shell
+                .shell()
+                .open(&target, None)
+                .map_err(|_| "WhatsApp could not be opened".to_owned())
+        })
+        .await
+        .map_err(|_| "WhatsApp handoff task failed".to_owned())??;
         window
             .eval("window.__gysEgysSetStatus?.('WhatsApp sudah dibuka. Kembali ke jendela ini setelah kode diterima.')")
             .map_err(|_| "WhatsApp login status could not be shown".to_owned())?;
@@ -549,7 +591,7 @@ fn egys_login_message(
     }
 
     let token = validate_egys_login_message(&message)?;
-    secret_set(app.clone(), EGYS_LOGIN_TOKEN_KEY.to_owned(), token)?;
+    secret_set(app.clone(), EGYS_LOGIN_TOKEN_KEY.to_owned(), token).await?;
     app.emit(
         "egys-login-message",
         serde_json::json!({ "cmd": command, "authenticated": true }),
@@ -623,33 +665,45 @@ async fn file_dialog_open(
     else {
         return Ok(None);
     };
-    let mut files = Vec::with_capacity(paths.len());
-    for path in paths {
-        let name = file_name(&path);
-        if let Some(local_path) = path.as_path() {
-            let meta = fs::metadata(local_path)
-                .map_err(|_| "native file metadata could not be read".to_owned())?;
-            if meta.len() > FILE_DIALOG_MAX_BYTES as u64 {
+    let app_for_read = app.clone();
+    let files = tauri::async_runtime::spawn_blocking(move || {
+        let mut files = Vec::with_capacity(paths.len());
+        let mut total_bytes: usize = 0;
+        for path in paths {
+            let remaining = FILE_DIALOG_MAX_BYTES.saturating_sub(total_bytes);
+            if remaining == 0 {
                 return Err("native file payload is too large".to_owned());
             }
-        }
-        let app_for_read = app.clone();
-        let encoded = tauri::async_runtime::spawn_blocking(move || {
-            let bytes = app_for_read
+            let name = file_name(&path);
+            if let Some(local_path) = path.as_path() {
+                let meta = fs::metadata(local_path)
+                    .map_err(|_| "native file metadata could not be read".to_owned())?;
+                if meta.len() > remaining as u64 {
+                    return Err("native file payload is too large".to_owned());
+                }
+            }
+            let mut open_options = OpenOptions::default();
+            open_options.read(true);
+            let file = app_for_read
                 .fs()
-                .read(path)
+                .open(path, open_options)
                 .map_err(|_| "native file could not be read".to_owned())?;
-            enforce_cap(FILE_DIALOG_MAX_BYTES, bytes.len(), "file")?;
-            Ok::<String, String>(BASE64.encode(bytes))
-        })
-        .await
-        .map_err(|_| "native file task failed".to_owned())??;
-        files.push(NativeFile {
-            name,
-            mime_type: "application/octet-stream".to_owned(),
-            bytes: encoded,
-        });
-    }
+            let mut bytes = Vec::new();
+            file.take((remaining as u64) + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|_| "native file could not be read".to_owned())?;
+            enforce_cap(remaining, bytes.len(), "file")?;
+            total_bytes += bytes.len();
+            files.push(NativeFile {
+                name,
+                mime_type: "application/octet-stream".to_owned(),
+                bytes: BASE64.encode(bytes),
+            });
+        }
+        Ok::<Vec<NativeFile>, String>(files)
+    })
+    .await
+    .map_err(|_| "native file task failed".to_owned())??;
     Ok(Some(files))
 }
 
@@ -711,11 +765,15 @@ async fn file_dialog_save(app: AppHandle, file: NativeFileToSave) -> Result<bool
 }
 
 #[tauri::command]
-fn deep_link_current(app: AppHandle) -> Result<Option<Vec<String>>, String> {
-    app.deep_link()
-        .get_current()
-        .map_err(|_| "native deep-link state is unavailable".to_owned())
-        .map(|urls| urls.map(|values| values.into_iter().map(|url| url.to_string()).collect()))
+async fn deep_link_current(app: AppHandle) -> Result<Option<Vec<String>>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.deep_link()
+            .get_current()
+            .map_err(|_| "native deep-link state is unavailable".to_owned())
+            .map(|urls| urls.map(|values| values.into_iter().map(|url| url.to_string()).collect()))
+    })
+    .await
+    .map_err(|_| "native deep-link task failed".to_owned())?
 }
 
 fn app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -744,7 +802,7 @@ fn safe_key(key: &str) -> String {
     }
     let mut encoded = String::with_capacity(key.len() * 2);
     for byte in key.as_bytes() {
-        encoded.push_str(&format!("{byte:02x}"));
+        let _ = write!(&mut encoded, "{byte:02x}");
     }
     encoded
 }
@@ -763,11 +821,49 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
         std::process::id(),
         TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
     ));
-    fs::write(&temporary, bytes).map_err(|_| "native storage write failed".to_owned())?;
-    fs::rename(&temporary, path).map_err(|_| {
+    let write_result = (|| -> Result<(), std::io::Error> {
+        let mut file = fs::File::create(&temporary)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        Ok(())
+    })();
+    if write_result.is_err() {
         let _ = fs::remove_file(&temporary);
-        "native storage commit failed".to_owned()
-    })
+        return Err("native storage write failed".to_owned());
+    }
+    for attempt in 0..3 {
+        match fs::rename(&temporary, path) {
+            Ok(()) => return Ok(()),
+            Err(error)
+                if attempt < 2
+                    && (error.kind() == std::io::ErrorKind::PermissionDenied
+                        || matches!(error.raw_os_error(), Some(5) | Some(32))) =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(15));
+            }
+            Err(_) => break,
+        }
+    }
+    let _ = fs::remove_file(&temporary);
+    Err("native storage commit failed".to_owned())
+}
+
+fn read_file_bounded(
+    path: &Path,
+    max_bytes: usize,
+    label: &str,
+) -> Result<Option<Vec<u8>>, String> {
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(format!("native {label} read failed")),
+    };
+    let mut bytes = Vec::new();
+    file.take((max_bytes as u64) + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| format!("native {label} read failed"))?;
+    enforce_cap(max_bytes, bytes.len(), label)?;
+    Ok(Some(bytes))
 }
 
 fn value_path(app: &AppHandle, key: &str) -> Result<PathBuf, String> {
@@ -795,8 +891,12 @@ fn open_database(app: &AppHandle) -> Result<Connection, String> {
         Connection::open(path).map_err(|_| "native database cannot be opened".to_owned())?;
     connection
         .execute_batch(
-            "PRAGMA journal_mode = WAL;
-             PRAGMA busy_timeout = 5000;
+            "PRAGMA busy_timeout = 5000;
+             PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = NORMAL;
+             PRAGMA temp_store = MEMORY;
+             PRAGMA cache_size = -4000;
+             PRAGMA auto_vacuum = INCREMENTAL;
              CREATE TABLE IF NOT EXISTS platform_kv (
                key TEXT PRIMARY KEY NOT NULL,
                value TEXT NOT NULL
@@ -826,14 +926,13 @@ fn with_database<T>(
 
 #[tauri::command]
 async fn database_get(app: AppHandle, key: String) -> Result<Option<String>, String> {
+    enforce_cap(DATABASE_KEY_MAX_BYTES, key.len(), "database key")?;
     tauri::async_runtime::spawn_blocking(move || {
         with_database(&app, |connection| {
-            connection
-                .query_row(
-                    "SELECT value FROM platform_kv WHERE key = ?1",
-                    params![key],
-                    |row| row.get(0),
-                )
+            let mut stmt = connection
+                .prepare_cached("SELECT value FROM platform_kv WHERE key = ?1")
+                .map_err(|_| "native database read failed".to_owned())?;
+            stmt.query_row(params![key], |row| row.get(0))
                 .optional()
                 .map_err(|_| "native database read failed".to_owned())
         })
@@ -844,22 +943,19 @@ async fn database_get(app: AppHandle, key: String) -> Result<Option<String>, Str
 
 #[tauri::command]
 async fn database_set(app: AppHandle, key: String, value: String) -> Result<(), String> {
+    enforce_cap(DATABASE_KEY_MAX_BYTES, key.len(), "database key")?;
     enforce_cap(DATABASE_VALUE_MAX_BYTES, value.len(), "database")?;
     tauri::async_runtime::spawn_blocking(move || {
         with_database(&app, |connection| {
-            let transaction = connection
-                .transaction()
-                .map_err(|_| "native database transaction failed".to_owned())?;
-            transaction
-                .execute(
+            let mut stmt = connection
+                .prepare_cached(
                     "INSERT INTO platform_kv (key, value) VALUES (?1, ?2)
                      ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                    params![key, value],
                 )
                 .map_err(|_| "native database write failed".to_owned())?;
-            transaction
-                .commit()
-                .map_err(|_| "native database commit failed".to_owned())
+            stmt.execute(params![key, value])
+                .map(|_| ())
+                .map_err(|_| "native database write failed".to_owned())
         })
     })
     .await
@@ -868,10 +964,13 @@ async fn database_set(app: AppHandle, key: String, value: String) -> Result<(), 
 
 #[tauri::command]
 async fn database_remove(app: AppHandle, key: String) -> Result<(), String> {
+    enforce_cap(DATABASE_KEY_MAX_BYTES, key.len(), "database key")?;
     tauri::async_runtime::spawn_blocking(move || {
         with_database(&app, |connection| {
-            connection
-                .execute("DELETE FROM platform_kv WHERE key = ?1", params![key])
+            let mut stmt = connection
+                .prepare_cached("DELETE FROM platform_kv WHERE key = ?1")
+                .map_err(|_| "native database remove failed".to_owned())?;
+            stmt.execute(params![key])
                 .map(|_| ())
                 .map_err(|_| "native database remove failed".to_owned())
         })
@@ -884,10 +983,11 @@ async fn database_remove(app: AppHandle, key: String) -> Result<(), String> {
 async fn key_value_get(app: AppHandle, key: String) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let path = value_path(&app, &key)?;
-        match fs::read_to_string(path) {
-            Ok(value) => Ok(Some(value)),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(_) => Err("native key-value read failed".to_owned()),
+        match read_file_bounded(&path, KV_VALUE_MAX_BYTES, "key-value")? {
+            Some(bytes) => String::from_utf8(bytes)
+                .map(Some)
+                .map_err(|_| "native key-value read failed".to_owned()),
+            None => Ok(None),
         }
     })
     .await
@@ -923,11 +1023,8 @@ async fn key_value_remove(app: AppHandle, key: String) -> Result<(), String> {
 async fn blob_get(app: AppHandle, key: String) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let path = blob_path(&app, &key)?;
-        match fs::read(path) {
-            Ok(value) => Ok(Some(BASE64.encode(value))),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(_) => Err("native blob read failed".to_owned()),
-        }
+        Ok(read_file_bounded(&path, BLOB_PAYLOAD_MAX_BYTES, "blob")?
+            .map(|value| BASE64.encode(value)))
     })
     .await
     .map_err(|_| "native blob task failed".to_owned())?
@@ -968,14 +1065,12 @@ async fn blob_remove(app: AppHandle, key: String) -> Result<(), String> {
 #[tauri::command]
 async fn platform_clear_data(app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        {
-            let state = app.state::<DatabaseState>();
-            let mut guard = state
-                .0
-                .lock()
-                .map_err(|_| "native database lock poisoned".to_owned())?;
-            *guard = None;
-        }
+        let state = app.state::<DatabaseState>();
+        let mut guard = state
+            .0
+            .lock()
+            .map_err(|_| "native database lock poisoned".to_owned())?;
+        *guard = None;
         let root = app_data_dir(&app)?;
         for directory in ["key-value", "blobs"] {
             let path = root.join(directory);
@@ -1000,15 +1095,20 @@ async fn platform_clear_data(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-#[allow(deprecated)]
-fn open_external(app: AppHandle, url: String) -> Result<(), String> {
+async fn open_external(app: AppHandle, url: String) -> Result<(), String> {
     let parsed = url::Url::parse(&url).map_err(|_| "external URL is invalid".to_owned())?;
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err("external URL is not allowed".to_owned());
     }
-    app.shell()
-        .open(parsed.as_str(), None)
-        .map_err(|_| "external URL could not be opened".to_owned())
+    let target = parsed.as_str().to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        #[allow(deprecated)]
+        app.shell()
+            .open(&target, None)
+            .map_err(|_| "external URL could not be opened".to_owned())
+    })
+    .await
+    .map_err(|_| "external URL task failed".to_owned())?
 }
 
 #[cfg(test)]
@@ -1165,5 +1265,35 @@ mod tests {
             &url::Url::parse("https://evil.example/?next=https://api.whatsapp.com")
                 .expect("valid URL")
         ));
+    }
+
+    #[test]
+    fn native_login_rejects_control_or_whitespace_tokens() {
+        assert!(validate_egys_login_message(&json!({
+            "cmd": "googlelogged",
+            "token": "abc def"
+        }))
+        .is_err());
+        assert!(validate_egys_login_message(&json!({
+            "cmd": "googlelogged",
+            "token": "abc\ndef"
+        }))
+        .is_err());
+    }
+
+    #[test]
+    fn read_file_bounded_rejects_oversized_payloads() {
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock before unix epoch")
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("gysapp-bounded-{suffix}.bin"));
+        fs::write(&path, b"abcdef").expect("write temp file");
+        assert_eq!(
+            super::read_file_bounded(&path, 6, "test").expect("exact bound"),
+            Some(b"abcdef".to_vec())
+        );
+        assert!(super::read_file_bounded(&path, 5, "test").is_err());
+        fs::remove_file(&path).expect("cleanup temp file");
     }
 }

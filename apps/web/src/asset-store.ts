@@ -114,7 +114,15 @@ function cacheName(item: AssetManifestItem): string {
 }
 
 export class BrowserAssetStore {
-  private readonly inFlightDownloads = new Map<string, Promise<Uint8Array>>();
+  private readonly inFlightDownloads = new Map<
+    string,
+    {
+      promise: Promise<Uint8Array>;
+      controller: AbortController;
+      consumers: number;
+      settled: boolean;
+    }
+  >();
 
   public async get(item: AssetManifestItem): Promise<Uint8Array | undefined> {
     if (!hasCacheStorage()) return undefined;
@@ -197,46 +205,79 @@ export class BrowserAssetStore {
     signal?: AbortSignal,
     validate?: (bytes: Uint8Array) => void,
   ): Promise<Uint8Array> {
+    if (signal?.aborted)
+      throw signal.reason ?? new Error("Asset download aborted");
     const key = `${item.id}:${item.version}:${item.url ?? item.path}`;
-    const existing = this.inFlightDownloads.get(key);
-    if (existing) {
-      const bytes = await waitForSignal(existing, signal);
-      try {
+    let entry = this.inFlightDownloads.get(key);
+    const joined = Boolean(entry);
+    if (!entry) {
+      const controller = new AbortController();
+      const created = {
+        controller,
+        consumers: 0,
+        settled: false,
+        promise: undefined as unknown as Promise<Uint8Array>,
+      };
+      created.promise = (async () => {
+        const cached = await this.get(item);
+        if (cached) {
+          try {
+            validate?.(cached);
+            return cached;
+          } catch {
+            await this.remove(item);
+          }
+        }
+        const response = await fetch(assetUrl(item), {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!response.ok)
+          throw new Error(`Asset request failed: ${response.status}`);
+        const bytes = new Uint8Array(await response.arrayBuffer());
         validate?.(bytes);
-      } catch (error) {
-        await this.remove(item);
-        throw error;
-      }
-      return bytes;
+        await this.put(
+          item,
+          bytes,
+          response.headers.get("content-type") ?? undefined,
+        );
+        return bytes;
+      })().finally(() => {
+        created.settled = true;
+        if (this.inFlightDownloads.get(key) === created)
+          this.inFlightDownloads.delete(key);
+      });
+      this.inFlightDownloads.set(key, created);
+      entry = created;
     }
-    const request = (async () => {
-      const cached = await this.get(item);
-      if (cached) {
+    entry.consumers += 1;
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      entry.consumers -= 1;
+    };
+    const onAbort = () => {
+      release();
+      if (entry.consumers <= 0 && !entry.settled) {
+        entry.controller.abort(signal?.reason);
+      }
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      const bytes = await waitForSignal(entry.promise, signal);
+      if (joined && validate) {
         try {
-          validate?.(cached);
-          return cached;
-        } catch {
+          validate(bytes);
+        } catch (error) {
           await this.remove(item);
+          throw error;
         }
       }
-      const response = await fetch(assetUrl(item), { cache: "no-store" });
-      if (!response.ok)
-        throw new Error(`Asset request failed: ${response.status}`);
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      validate?.(bytes);
-      await this.put(
-        item,
-        bytes,
-        response.headers.get("content-type") ?? undefined,
-      );
       return bytes;
-    })();
-    this.inFlightDownloads.set(key, request);
-    try {
-      return await waitForSignal(request, signal);
     } finally {
-      if (this.inFlightDownloads.get(key) === request)
-        this.inFlightDownloads.delete(key);
+      signal?.removeEventListener("abort", onAbort);
+      release();
     }
   }
 
@@ -327,10 +368,19 @@ export class BrowserAssetStore {
 
   public async clear(): Promise<void> {
     const index = readIndex();
-    if (hasCacheStorage())
-      await Promise.all(
-        Object.values(index).map((entry) => caches.delete(entry.cacheName)),
+    if (hasCacheStorage()) {
+      const names = new Set(
+        Object.values(index).map((entry) => entry.cacheName),
       );
+      try {
+        for (const name of await caches.keys()) {
+          if (name.startsWith(CACHE_PREFIX)) names.add(name);
+        }
+      } catch {
+        // Fallback to indexed names only when CacheStorage.keys() is unavailable.
+      }
+      await Promise.all([...names].map((name) => caches.delete(name)));
+    }
     if (typeof window !== "undefined") localStorage.removeItem(INDEX_KEY);
   }
 

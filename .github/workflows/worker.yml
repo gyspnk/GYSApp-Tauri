@@ -17,6 +17,7 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       # Secrets are deliberately checked at runtime. A public repository must
       # keep the Worker workflow callable without turning a missing protected

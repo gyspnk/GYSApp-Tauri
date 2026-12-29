@@ -154,6 +154,19 @@ async function hasBuildIntegrity(response, expected) {
   return false;
 }
 
+async function findPriorShellAssets(url, expected, oldCacheNames) {
+  for (const name of oldCacheNames) {
+    try {
+      const priorCache = await caches.open(name);
+      const hit = await priorCache.match(url, { ignoreVary: true });
+      if (hit && (await hasBuildIntegrity(hit, expected))) return hit;
+    } catch {
+      // Ignore unreadable prior shell caches and fall back to network.
+    }
+  }
+  return undefined;
+}
+
 async function cacheBuildAssets(cache) {
   const response = await fetch(withBase("offline-shell-assets.json"), {
     cache: "no-cache",
@@ -188,24 +201,43 @@ async function cacheBuildAssets(cache) {
       /^assets\/[A-Za-z0-9_./-]+\.(?:js|mjs|css|wasm|woff2)$/.test(path) &&
       !path.split("/").some((segment) => segment === ".." || segment === "."),
   );
-  const results = await Promise.allSettled(
-    assets.map(async (path) => {
-      const url = withBase(path);
-      const expected = manifest.integrity?.[path];
-      if (manifest.buildId && !expected)
-        throw new Error(`Build integrity missing: ${path}`);
-      const cached = await cache.match(url);
-      if (cached && (await hasBuildIntegrity(cached, expected))) return;
-      if (cached) await cache.delete(url);
-      const asset = await fetch(url, { cache: "no-cache" });
-      if (!asset.ok) throw new Error(`Build asset unavailable: ${path}`);
-      if (!(await hasBuildIntegrity(asset, expected)))
-        throw new Error(`Build asset integrity mismatch: ${path}`);
-      await putCached(cache, url, asset.clone());
+  const priorShells = (await caches.keys())
+    .filter((name) => name.startsWith("gysapp-shell-") && name !== CACHE)
+    .reverse();
+  let nextIndex = 0;
+  let failed = false;
+  const workerCount = Math.min(6, assets.length || 1);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < assets.length && !failed) {
+        const path = assets[nextIndex++];
+        try {
+          const url = withBase(path);
+          const expected = manifest.integrity?.[path];
+          if (manifest.buildId && !expected)
+            throw new Error(`Build integrity missing: ${path}`);
+          const cached = await cache.match(url);
+          if (cached && (await hasBuildIntegrity(cached, expected))) continue;
+          if (cached) await cache.delete(url);
+          const reused = expected
+            ? await findPriorShellAssets(url, expected, priorShells)
+            : undefined;
+          if (reused) {
+            await putCached(cache, url, reused.clone());
+            continue;
+          }
+          const asset = await fetch(url, { cache: "no-cache" });
+          if (!asset.ok) throw new Error(`Build asset unavailable: ${path}`);
+          if (!(await hasBuildIntegrity(asset, expected)))
+            throw new Error(`Build asset integrity mismatch: ${path}`);
+          await putCached(cache, url, asset.clone());
+        } catch {
+          failed = true;
+        }
+      }
     }),
   );
-  if (results.some((result) => result.status === "rejected"))
-    throw new Error("Build asset preparation interrupted");
+  if (failed) throw new Error("Build asset preparation interrupted");
 }
 
 async function pruneRemoteMediaCache(cache) {
@@ -219,11 +251,24 @@ async function pruneRemoteMediaCache(cache) {
 
 async function installCore() {
   const cache = await caches.open(CACHE);
+  const rootUrl = withBase("");
+  const indexUrl = withBase("index.html");
+  // Fetch index.html once and store it under both "" and "index.html".
+  const coreUrls = CORE.filter((url) => url !== rootUrl);
+  let indexHtml = "";
   // Do not publish an incomplete offline core over a working release.
   await Promise.all(
-    CORE.map(async (url) => {
+    coreUrls.map(async (url) => {
       const response = await fetch(url, { cache: "no-cache" });
       if (!response.ok) throw new Error(`Core asset unavailable: ${url}`);
+      if (url === indexUrl) {
+        indexHtml = await response.clone().text();
+        await Promise.all([
+          putCached(cache, indexUrl, response.clone()),
+          putCached(cache, rootUrl, response.clone()),
+        ]);
+        return;
+      }
       if (CONTENT_JSON.includes(new URL(url, self.location.origin).pathname)) {
         await putNamedCached(CONTENT_CACHE, url, response.clone());
       } else {
@@ -231,16 +276,13 @@ async function installCore() {
       }
     }),
   );
-  const indexResponse = await fetch(withBase("index.html"), {
-    cache: "no-cache",
-  });
-  if (indexResponse.ok) {
-    const html = await indexResponse.text();
+  if (indexHtml) {
     const assets = [
-      ...html.matchAll(/(?:src|href)="([^"]*\/assets\/[^"]+)"/g),
+      ...indexHtml.matchAll(/(?:src|href)="([^"]*\/assets\/[^"]+)"/g),
     ].map((match) => new URL(match[1], self.location.origin).href);
     await Promise.allSettled(
       assets.map(async (url) => {
+        if (await cache.match(url)) return;
         const response = await fetch(url, { cache: "no-cache" });
         if (response.ok) await putCached(cache, url, response.clone());
       }),
@@ -386,8 +428,9 @@ async function fetchAndCacheShell(request, waitUntil) {
   return response;
 }
 
-function refreshEditorial(request, cache) {
-  const existing = editorialRequests.get(request.url);
+function refreshEditorial(request, cache, cacheKey = request) {
+  const key = typeof cacheKey === "string" ? cacheKey : cacheKey.url;
+  const existing = editorialRequests.get(key);
   if (existing) return existing;
   const task = fetch(request, {
     cache: "no-cache",
@@ -395,11 +438,11 @@ function refreshEditorial(request, cache) {
   })
     .then(async (response) => {
       if (!response.ok) throw new Error(String(response.status));
-      await putCached(cache, request, response.clone());
+      await putCached(cache, cacheKey, response.clone());
       return response;
     })
-    .finally(() => editorialRequests.delete(request.url));
-  editorialRequests.set(request.url, task);
+    .finally(() => editorialRequests.delete(key));
+  editorialRequests.set(key, task);
   return task;
 }
 
@@ -425,9 +468,13 @@ self.addEventListener("fetch", (event) => {
             return cached;
           }
           const response = await fetch(event.request);
-          if (response.ok || response.type === "opaque") {
-            await putCached(cache, event.request, response.clone());
-            await pruneRemoteMediaCache(cache);
+          if (response.ok && response.type !== "opaque") {
+            try {
+              await putCached(cache, event.request, response.clone());
+              await pruneRemoteMediaCache(cache);
+            } catch {
+              // Storage quota or cache errors must not drop a live image.
+            }
           }
           return response;
         }),
@@ -449,18 +496,20 @@ self.addEventListener("fetch", (event) => {
       ).catch(
         async () =>
           (await (await caches.open(CACHE)).match(withBase("index.html"))) ??
-          (await caches.open(CACHE)).match(withBase("")),
+          (await (await caches.open(CACHE)).match(withBase(""))) ??
+          Response.error(),
       ),
     );
     return;
   }
 
   if (CONTENT_JSON.includes(requestUrl.pathname)) {
+    const contentKey = requestUrl.pathname;
     event.respondWith(
       (async () => {
         const cache = await caches.open(CONTENT_CACHE);
-        const cached = await cache.match(event.request);
-        const refresh = refreshEditorial(event.request, cache);
+        const cached = await cache.match(contentKey);
+        const refresh = refreshEditorial(event.request, cache, contentKey);
         if (cached) {
           event.waitUntil(refresh.catch(() => undefined));
           return cached;
@@ -512,7 +561,7 @@ self.addEventListener("fetch", (event) => {
               );
               return response;
             })
-            .catch(() => caches.match(withBase("index.html"))),
+            .catch(() => Response.error()),
       ),
   );
 });

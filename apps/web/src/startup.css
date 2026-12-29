@@ -221,6 +221,20 @@ html[data-theme="amoled"] .shell-startup-track > span {
     rgba(120, 191, 224, 0.18) 100%
   );
 }
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"] .shell-startup-track {
+    background: rgba(120, 191, 224, 0.16);
+  }
+  html[data-theme="system"] .shell-startup-track > span {
+    background: linear-gradient(
+      90deg,
+      rgba(120, 191, 224, 0.18) 0%,
+      #78bfe0 42%,
+      #c6ecff 72%,
+      rgba(120, 191, 224, 0.18) 100%
+    );
+  }
+}
 html[data-theme="sepia"] .shell-startup-track {
   background: rgba(122, 85, 29, 0.16);
 }
@@ -257,18 +271,6 @@ html[data-theme="sepia"] .shell-startup-track > span {
   }
   74% {
     transform: rotate(-3deg) scaleY(1.01);
-  }
-}
-@keyframes gys-dove-glide {
-  0%,
-  100% {
-    transform: translate3d(-1px, 3px, 0) rotate(-1.1deg);
-  }
-  44% {
-    transform: translate3d(2px, -5px, 0) rotate(1.3deg);
-  }
-  76% {
-    transform: translate3d(0, -1px, 0) rotate(0.1deg);
   }
 }
 @keyframes gys-arc-pulse {

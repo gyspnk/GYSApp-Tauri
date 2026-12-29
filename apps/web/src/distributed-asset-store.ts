@@ -205,6 +205,25 @@ export class DistributedAssetStore {
     return bytes;
   }
 
+  public async hasCachedMetadata(code: string): Promise<boolean> {
+    const record = await this.getRecord(code);
+    if (!record) return false;
+    const cache = await this.cacheStorage.open(record.cacheName);
+    const payload = await cache.match(record.cacheKey);
+    if (!payload) return false;
+    const payloadLen = payload.headers.get("content-length");
+    if (payloadLen !== null && Number(payloadLen) !== record.payloadBytes)
+      return false;
+    if (record.metadataCacheKey && record.metadataBytes !== undefined) {
+      const metadata = await cache.match(record.metadataCacheKey);
+      if (!metadata) return false;
+      const metaLen = metadata.headers.get("content-length");
+      if (metaLen !== null && Number(metaLen) !== record.metadataBytes)
+        return false;
+    }
+    return true;
+  }
+
   public async hasCachedPayload(code: string): Promise<boolean> {
     if (!(await this.getBytes(code))) return false;
     const record = await this.getRecord(code);

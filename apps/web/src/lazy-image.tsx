@@ -6,22 +6,38 @@ import { pickSmallCandidate } from "./srcset.js";
 const BROKEN_KEY = "gys-broken-images-v1";
 const BROKEN_TTL_MS = 7 * 24 * 60 * 60_000;
 
+let cachedBrokenStorage: Storage | undefined;
+let cachedBrokenRaw: string | null | undefined;
+let cachedBrokenEntries: Array<{ u: string; t: number }> | undefined;
+
 function readBrokenImageEntries(
   now = Date.now(),
 ): Array<{ u: string; t: number }> {
   try {
-    const raw = localStorage.getItem(BROKEN_KEY);
+    const storage = localStorage;
+    const raw = storage.getItem(BROKEN_KEY);
+    if (
+      cachedBrokenStorage === storage &&
+      cachedBrokenRaw === raw &&
+      cachedBrokenEntries
+    ) {
+      return cachedBrokenEntries.filter(
+        (entry) => now - entry.t < BROKEN_TTL_MS,
+      );
+    }
     const entries: unknown = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(entries)) return [];
-    return entries
-      .filter(
-        (entry): entry is { u: string; t: number } =>
-          Boolean(entry) &&
-          typeof entry === "object" &&
-          typeof (entry as { u?: unknown }).u === "string" &&
-          typeof (entry as { t?: unknown }).t === "number",
-      )
-      .filter((entry) => now - entry.t < BROKEN_TTL_MS);
+    const valid = entries.filter(
+      (entry): entry is { u: string; t: number } =>
+        Boolean(entry) &&
+        typeof entry === "object" &&
+        typeof (entry as { u?: unknown }).u === "string" &&
+        typeof (entry as { t?: unknown }).t === "number",
+    );
+    cachedBrokenStorage = storage;
+    cachedBrokenRaw = raw;
+    cachedBrokenEntries = valid;
+    return valid.filter((entry) => now - entry.t < BROKEN_TTL_MS);
   } catch {
     return [];
   }
@@ -37,7 +53,13 @@ export function rememberBrokenImage(url: string): void {
     const entries = readBrokenImageEntries(now);
     if (entries.some((entry) => entry.u === url)) return;
     entries.push({ u: url, t: now });
-    localStorage.setItem(BROKEN_KEY, JSON.stringify(entries.slice(-60)));
+    const bounded = entries.slice(-60);
+    const storage = localStorage;
+    const serialized = JSON.stringify(bounded);
+    storage.setItem(BROKEN_KEY, serialized);
+    cachedBrokenStorage = storage;
+    cachedBrokenRaw = serialized;
+    cachedBrokenEntries = bounded;
   } catch {
     // Storage can be full or blocked; the fallback chain still works.
   }
@@ -223,6 +245,14 @@ function ImageContent({
     return () => window.removeEventListener("online", retry);
   }, [error]);
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const imageState = getLazyImageState(effectiveSrc, loaded, error);
 
   return (
@@ -280,6 +310,7 @@ function ImageContent({
             // dimensions never change the card's layout.
             await image.decode?.().catch(() => undefined);
             if (
+              !mountedRef.current ||
               imageRef.current !== image ||
               (image.src !== effectiveSrc &&
                 image.getAttribute("src") !== effectiveSrc)

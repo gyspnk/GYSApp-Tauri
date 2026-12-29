@@ -68,11 +68,7 @@ export type ReconcileAction =
 
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-type FirebaseBundle = {
-  firebase: typeof import("./firebase.js");
-  authMod: typeof import("firebase/auth");
-  firestoreMod: typeof import("firebase/firestore");
-};
+type FirebaseBundle = typeof import("./firebase.js");
 
 const POPUP_FALLBACK_CODES = new Set([
   "auth/popup-blocked",
@@ -92,32 +88,28 @@ let snapshot: CloudSyncSnapshot = {
 
 let firebaseBundlePromise: Promise<FirebaseBundle> | undefined;
 let authListenerAttached = false;
+let docListenerGeneration = 0;
 let activeUid: string | null = null;
 let activeDocExists = false;
 let lastKnownLocalHash = "";
 let unsubAuth: (() => void) | undefined;
 let unsubDoc: (() => void) | undefined;
 let syncInFlight: Promise<CloudSyncSnapshot> | undefined;
+let pendingForcePush = false;
 let reconcileQueue: Promise<unknown> = Promise.resolve();
 let pushDebounceTimer: number | undefined;
 let applyingRemote = false;
 
+function compareKeys(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 async function loadFirebaseBundle(): Promise<FirebaseBundle> {
   if (!firebaseBundlePromise) {
-    firebaseBundlePromise = Promise.all([
-      import("./firebase.js"),
-      import("firebase/auth"),
-      import("firebase/firestore"),
-    ])
-      .then(([firebase, authMod, firestoreMod]) => ({
-        firebase,
-        authMod,
-        firestoreMod,
-      }))
-      .catch((error: unknown) => {
-        firebaseBundlePromise = undefined;
-        throw error;
-      });
+    firebaseBundlePromise = import("./firebase.js").catch((error: unknown) => {
+      firebaseBundlePromise = undefined;
+      throw error;
+    });
   }
   return firebaseBundlePromise;
 }
@@ -169,7 +161,7 @@ export function isEmbeddedPreview(): boolean {
 
 export function computeSettingsHash(settings: Record<string, string>): string {
   const entries = Object.entries(settings).sort(([left], [right]) =>
-    left.localeCompare(right),
+    compareKeys(left, right),
   );
   const raw = JSON.stringify(entries);
   let hash = 2166136261;
@@ -191,7 +183,7 @@ export function sanitizeSettingsForCloud(settings: Record<string, string>): {
       (entry): entry is [string, string] =>
         isPortableBackupSetting(entry[0]) && typeof entry[1] === "string",
     )
-    .sort(([left], [right]) => left.localeCompare(right));
+    .sort(([left], [right]) => compareKeys(left, right));
 
   const kept: Record<string, string> = {};
   let count = 0;
@@ -497,8 +489,15 @@ async function writeCloudDoc(
   mode: "create" | "update",
   settings: Record<string, string>,
 ): Promise<{ settingsHash: string; updatedAtIso: string }> {
-  const { db, OperationType, handleFirestoreError } = bundle.firebase;
-  const { doc, setDoc, updateDoc, serverTimestamp } = bundle.firestoreMod;
+  const {
+    db,
+    doc,
+    setDoc,
+    updateDoc,
+    serverTimestamp,
+    OperationType,
+    handleFirestoreError,
+  } = bundle;
   const path = `${CLOUD_SYNC_COLLECTION}/${uid}`;
   const docRef = doc(db, CLOUD_SYNC_COLLECTION, uid);
   const sanitized = sanitizeSettingsForCloud(settings);
@@ -619,12 +618,14 @@ function enqueueReconcile<T>(task: () => Promise<T>): Promise<T> {
 }
 
 function detachDocListener(): void {
+  docListenerGeneration += 1;
   unsubDoc?.();
   unsubDoc = undefined;
 }
 
 async function attachDocListener(uid: string): Promise<void> {
   detachDocListener();
+  const generation = docListenerGeneration;
   const meta = readCloudSyncMeta();
   if (!meta.enabled) {
     patchSnapshot({ status: "idle", enabled: false }, ["error"]);
@@ -632,10 +633,9 @@ async function attachDocListener(uid: string): Promise<void> {
   }
 
   const bundle = await loadFirebaseBundle();
-  if (activeUid !== uid) return;
+  if (activeUid !== uid || docListenerGeneration !== generation) return;
 
-  const { db, OperationType, handleFirestoreError } = bundle.firebase;
-  const { doc, onSnapshot } = bundle.firestoreMod;
+  const { db, doc, onSnapshot, OperationType, handleFirestoreError } = bundle;
   const path = `${CLOUD_SYNC_COLLECTION}/${uid}`;
   const docRef = doc(db, CLOUD_SYNC_COLLECTION, uid);
 
@@ -644,12 +644,12 @@ async function attachDocListener(uid: string): Promise<void> {
   unsubDoc = onSnapshot(
     docRef,
     (docSnap) => {
-      if (activeUid !== uid) return;
+      if (activeUid !== uid || docListenerGeneration !== generation) return;
       if (docSnap.metadata.hasPendingWrites) return;
       const exists = docSnap.exists();
       const data = exists ? docSnap.data() : undefined;
       void enqueueReconcile(async () => {
-        if (activeUid !== uid) return;
+        if (activeUid !== uid || docListenerGeneration !== generation) return;
         activeDocExists = exists;
         const remote = exists && data ? parseRemoteDoc(data) : null;
         const currentMeta = readCloudSyncMeta();
@@ -679,6 +679,7 @@ async function attachDocListener(uid: string): Promise<void> {
       });
     },
     (error) => {
+      if (docListenerGeneration !== generation) return;
       try {
         handleFirestoreError(error, OperationType.GET, path);
       } catch (wrapped) {
@@ -696,74 +697,79 @@ function attachAuthStateListener(bundle: FirebaseBundle): void {
   if (authListenerAttached) return;
   authListenerAttached = true;
   unsubAuth?.();
-  unsubAuth = bundle.authMod.onAuthStateChanged(
-    bundle.firebase.auth,
-    (user) => {
-      detachDocListener();
-      if (!user) {
-        activeUid = null;
-        activeDocExists = false;
-        patchSnapshot(
-          {
-            status: "signed-out",
-            user: null,
-            enabled: readCloudSyncMeta().enabled,
-          },
-          ["error"],
-        );
-        return;
-      }
-
-      const meta = readCloudSyncMeta();
-      if (meta.uid && meta.uid !== user.uid) {
-        saveCloudSyncMeta({ enabled: meta.enabled, uid: user.uid });
-      } else if (!meta.uid) {
-        saveCloudSyncMeta({ ...meta, uid: user.uid });
-      }
-
-      activeUid = user.uid;
+  unsubAuth = bundle.onAuthStateChanged(bundle.auth, (user) => {
+    detachDocListener();
+    if (!user) {
+      activeUid = null;
       activeDocExists = false;
-      const refreshedMeta = readCloudSyncMeta();
       patchSnapshot(
         {
-          status: refreshedMeta.enabled ? "syncing" : "idle",
-          enabled: refreshedMeta.enabled,
-          user: {
-            uid: user.uid,
-            email: user.email,
-            displayName: user.displayName,
-          },
-          ...(refreshedMeta.lastSyncedAt
-            ? { lastSyncedAt: refreshedMeta.lastSyncedAt }
-            : {}),
+          status: "signed-out",
+          user: null,
+          enabled: readCloudSyncMeta().enabled,
         },
-        ["error", "needsBrowserSignIn"],
+        ["error"],
       );
+      return;
+    }
 
-      if (refreshedMeta.enabled) {
-        void attachDocListener(user.uid).catch((error: unknown) => {
-          recordDiagnostic("warn", "cloud-sync.firestore.attach", error);
-          patchSnapshot({
-            status: "error",
-            error: formatErrorMessage(error),
-          });
+    const meta = readCloudSyncMeta();
+    if (meta.uid && meta.uid !== user.uid) {
+      saveCloudSyncMeta({ enabled: meta.enabled, uid: user.uid });
+    } else if (!meta.uid) {
+      saveCloudSyncMeta({ ...meta, uid: user.uid });
+    }
+
+    activeUid = user.uid;
+    activeDocExists = false;
+    const refreshedMeta = readCloudSyncMeta();
+    patchSnapshot(
+      {
+        status: refreshedMeta.enabled ? "syncing" : "idle",
+        enabled: refreshedMeta.enabled,
+        user: {
+          uid: user.uid,
+          email: user.email,
+          displayName: user.displayName,
+        },
+        ...(refreshedMeta.lastSyncedAt
+          ? { lastSyncedAt: refreshedMeta.lastSyncedAt }
+          : {}),
+      },
+      ["error", "needsBrowserSignIn"],
+    );
+
+    if (refreshedMeta.enabled) {
+      void attachDocListener(user.uid).catch((error: unknown) => {
+        recordDiagnostic("warn", "cloud-sync.firestore.attach", error);
+        patchSnapshot({
+          status: "error",
+          error: formatErrorMessage(error),
         });
-      }
-    },
-  );
+      });
+    }
+  });
 }
 
 export async function syncCloudNow(
   options: { forcePush?: boolean } = {},
 ): Promise<CloudSyncSnapshot> {
-  if (syncInFlight) return syncInFlight;
+  if (syncInFlight) {
+    if (options.forcePush) pendingForcePush = true;
+    const result = await syncInFlight;
+    if (pendingForcePush && !syncInFlight) {
+      pendingForcePush = false;
+      return syncCloudNow({ forcePush: true });
+    }
+    return result;
+  }
 
   const run = async (): Promise<CloudSyncSnapshot> =>
     enqueueReconcile(async () => {
       const meta = readCloudSyncMeta();
       const bundle = await loadFirebaseBundle();
       attachAuthStateListener(bundle);
-      const currentUser = bundle.firebase.auth.currentUser;
+      const currentUser = bundle.auth.currentUser;
       if (!currentUser) {
         return patchSnapshot({ status: "signed-out", user: null });
       }
@@ -776,18 +782,14 @@ export async function syncCloudNow(
       const path = `${CLOUD_SYNC_COLLECTION}/${uid}`;
 
       try {
-        const docRef = bundle.firestoreMod.doc(
-          bundle.firebase.db,
-          CLOUD_SYNC_COLLECTION,
-          uid,
-        );
+        const docRef = bundle.doc(bundle.db, CLOUD_SYNC_COLLECTION, uid);
         let docSnap;
         try {
-          docSnap = await bundle.firestoreMod.getDoc(docRef);
+          docSnap = await bundle.getDoc(docRef);
         } catch (error) {
-          throw bundle.firebase.handleFirestoreError(
+          throw bundle.handleFirestoreError(
             error,
-            bundle.firebase.OperationType.GET,
+            bundle.OperationType.GET,
             path,
           );
         }
@@ -853,10 +855,7 @@ export async function signInCloudSyncWithGoogle(): Promise<CloudSyncSnapshot> {
   try {
     const bundle = await loadFirebaseBundle();
     attachAuthStateListener(bundle);
-    await bundle.authMod.signInWithPopup(
-      bundle.firebase.auth,
-      bundle.firebase.googleProvider,
-    );
+    await bundle.signInWithPopup(bundle.auth, bundle.googleProvider);
     return snapshot;
   } catch (error) {
     const code =
@@ -884,7 +883,7 @@ export async function signOutCloudSync(): Promise<void> {
   try {
     if (firebaseBundlePromise) {
       const bundle = await loadFirebaseBundle();
-      await bundle.authMod.signOut(bundle.firebase.auth);
+      await bundle.signOut(bundle.auth);
     }
   } catch (error) {
     recordDiagnostic("warn", "cloud-sync.auth.sign-out", error);

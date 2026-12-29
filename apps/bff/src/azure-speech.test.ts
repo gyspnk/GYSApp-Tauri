@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { EdgeTtsRequest } from "@gys/contracts";
-import { buildAzureSsml, synthesizeAzureSpeech } from "./azure-speech.js";
+import {
+  AZURE_SPEECH_MAX_BYTES,
+  buildAzureSsml,
+  synthesizeAzureSpeech,
+} from "./azure-speech.js";
 
 const base: EdgeTtsRequest = {
   text: "Allah <esa> & benar",
@@ -50,5 +54,31 @@ describe("Azure speech", () => {
         fetchImpl,
       }),
     ).rejects.toThrow("Azure speech returned invalid media");
+  });
+
+  it("rejects and cancels an oversized audio stream", async () => {
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array(1024 * 1024));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const fetchImpl = (async () =>
+      new Response(stream, {
+        status: 200,
+        headers: { "content-type": "audio/mpeg" },
+      })) as unknown as typeof fetch;
+    await expect(
+      synthesizeAzureSpeech(base, {
+        key: "k",
+        region: "southeastasia",
+        fetchImpl,
+      }),
+    ).rejects.toThrow("too large");
+    expect(cancelled).toBe(true);
+    expect(AZURE_SPEECH_MAX_BYTES).toBe(10 * 1024 * 1024);
   });
 });

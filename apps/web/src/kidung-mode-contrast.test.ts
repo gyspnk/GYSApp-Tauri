@@ -20,13 +20,15 @@ function ruleFor(selector: string) {
 describe("kidung mode button", () => {
   it("paints the pressed label with the accent-safe token, not white", () => {
     const pressed = ruleFor('.kidung-mode-cycle[aria-pressed="true"]');
-    expect(pressed).toContain("color: var(--on-accent)");
+    expect(pressed).toContain(
+      "color: var(--on-accent-strong, var(--on-accent))",
+    );
     expect(pressed).not.toMatch(/color:\s*#fff/i);
   });
 
   it("keeps the hover label on the same token", () => {
     const hover = ruleFor('.kidung-mode-cycle[aria-pressed="true"]:hover');
-    expect(hover).toContain("color: var(--on-accent)");
+    expect(hover).toContain("color: var(--on-accent-strong, var(--on-accent))");
     expect(hover).not.toMatch(/color:\s*#fff/i);
   });
 

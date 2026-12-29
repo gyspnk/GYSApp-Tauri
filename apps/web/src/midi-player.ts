@@ -52,7 +52,6 @@ type ActiveNote = {
   channel: number;
   program: number;
 };
-type AudioNodePair = { oscillator: OscillatorNode; gain: GainNode };
 type RenderedSong = { key: string; buffer: AudioBuffer };
 type WorkerMessage = {
   type: "ready" | "sfLoaded" | "rendered" | "error";
@@ -369,7 +368,6 @@ export class BrowserMidiPlayer {
   private master: GainNode | undefined;
   private limiter: DynamicsCompressorNode | undefined;
   private masterConnected = false;
-  private scheduled: AudioNodePair[] = [];
   private bufferSource: AudioBufferSourceNode | undefined;
   private sourceGain: GainNode | undefined;
   private readonly fadingSources = new Map<AudioBufferSourceNode, GainNode>();
@@ -940,6 +938,11 @@ export class BrowserMidiPlayer {
     this.cancelWorker(new Error("MIDI player destroyed"));
     this.stopAudio();
     this.releaseRendered();
+    this.master?.disconnect();
+    this.limiter?.disconnect();
+    this.master = undefined;
+    this.limiter = undefined;
+    this.masterConnected = false;
     void this.audio?.close();
     this.audio = undefined;
   }
@@ -1465,35 +1468,6 @@ export class BrowserMidiPlayer {
     source.start(0, safePosition);
   }
 
-  private scheduleOscillator(position: number): void {
-    if (!this.audio || !this.master) return;
-    const now = this.audio.currentTime + 0.03;
-    const speed = this.state.tempo / (this.current?.tempo ?? this.state.tempo);
-    for (const note of this.notes) {
-      const start = note.start / speed - position;
-      const end = note.end / speed - position;
-      if (end <= 0 || start > this.state.duration - position + 0.1) continue;
-      const oscillator = this.audio.createOscillator();
-      const gain = this.audio.createGain();
-      const program = this.state.instrument;
-      oscillator.type = waveformForProgram(program);
-      oscillator.frequency.value =
-        440 * 2 ** ((note.note + this.state.transpose - 69) / 12);
-      const startAt = now + Math.max(0, start);
-      const endAt = now + Math.max(0.06, end);
-      gain.gain.setValueAtTime(0.0001, startAt);
-      gain.gain.exponentialRampToValueAtTime(
-        Math.max(0.02, (note.velocity / 127) * 0.16),
-        startAt + 0.015,
-      );
-      gain.gain.exponentialRampToValueAtTime(0.0001, endAt);
-      oscillator.connect(gain).connect(this.master);
-      oscillator.start(startAt);
-      oscillator.stop(endAt + 0.03);
-      this.scheduled.push({ oscillator, gain });
-    }
-  }
-
   private startTimer(): void {
     this.clearTimer();
     this.timer = window.setInterval(() => {
@@ -1548,16 +1522,6 @@ export class BrowserMidiPlayer {
       this.sourceGain.disconnect();
       this.sourceGain = undefined;
     }
-    for (const pair of this.scheduled) {
-      try {
-        pair.oscillator.stop();
-      } catch {
-        /* already stopped */
-      }
-      pair.oscillator.disconnect();
-      pair.gain.disconnect();
-    }
-    this.scheduled = [];
   }
 
   private clearTimer(): void {
@@ -1681,13 +1645,6 @@ function buildNotes(midi: NormalizedMidi): Note[] {
       });
   }
   return notes;
-}
-
-function waveformForProgram(program: number): OscillatorType {
-  if ([0, 1, 4, 5, 6, 7].includes(program)) return "triangle";
-  if ([24, 25, 26, 27, 28, 29, 30, 31].includes(program)) return "sine";
-  if (program >= 56 && program <= 63) return "square";
-  return "sawtooth";
 }
 
 export const midiPlayer = new BrowserMidiPlayer();

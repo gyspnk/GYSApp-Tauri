@@ -47,20 +47,21 @@ export function rememberDialogOpener(
 }
 
 function restoreDialogFocus(
-  openerRef: FocusTargetRef,
+  opener: HTMLElement | null,
   fallbackSelector: string,
+  closingDialog: HTMLElement | null,
 ): void {
   const active = document.activeElement;
   // One layer can close because another opened on top of it (a row sheet hands
   // over to the PDF reader). When the new layer already owns focus, restoring
   // the opener here would pull focus out of its trap.
-  if (
-    active instanceof HTMLElement &&
-    active.closest('[role="dialog"], [aria-modal="true"]')
-  ) {
+  const activeDialog =
+    active instanceof HTMLElement
+      ? active.closest('[role="dialog"], [aria-modal="true"]')
+      : null;
+  if (activeDialog && activeDialog !== closingDialog) {
     return;
   }
-  const opener = openerRef.current;
   const fallback = document.querySelector<HTMLElement>(fallbackSelector);
   const target = opener?.isConnected ? opener : fallback;
   target?.focus({ preventScroll: true });
@@ -77,6 +78,7 @@ function restoreDialogFocus(
 
 export function useDialogFocus({
   open,
+  present,
   dialogRef,
   openerRef,
   onClose,
@@ -84,21 +86,33 @@ export function useDialogFocus({
   fallbackSelector = "#main-content",
 }: {
   open: boolean;
+  present?: boolean;
   dialogRef: RefObject<HTMLElement | null>;
   openerRef: FocusTargetRef;
   onClose: () => void;
   initialFocusSelector: string;
   fallbackSelector?: string;
 }): void {
+  const effectivePresent = present ?? open;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const fallbackSelectorRef = useRef(fallbackSelector);
   fallbackSelectorRef.current = fallbackSelector;
   const wasOpenRef = useRef(false);
+  const capturedOpenerRef = useRef<HTMLElement | null>(null);
+  const restoreFrameRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    if (!openerRef.current) openerRef.current = activeFocusTarget();
+    if (restoreFrameRef.current !== null) {
+      window.cancelAnimationFrame(restoreFrameRef.current);
+      restoreFrameRef.current = null;
+    }
+    if (openerRef.current) {
+      capturedOpenerRef.current = openerRef.current;
+    } else if (!capturedOpenerRef.current?.isConnected) {
+      capturedOpenerRef.current = activeFocusTarget();
+    }
     wasOpenRef.current = true;
     const dialogLayer = dialogRef.current;
     if (dialogLayer) dialogLayers.push(dialogLayer);
@@ -155,13 +169,41 @@ export function useDialogFocus({
         ? dialogLayers.lastIndexOf(dialogLayer)
         : -1;
       if (layerIndex >= 0) dialogLayers.splice(layerIndex, 1);
-      // StrictMode replays effects while the dialog is still mounted.
-      if (dialogRef.current || !wasOpenRef.current) return;
-      wasOpenRef.current = false;
-      window.requestAnimationFrame(() => {
-        restoreDialogFocus(openerRef, fallbackSelectorRef.current);
-        openerRef.current = null;
-      });
     };
   }, [dialogRef, initialFocusSelector, open, openerRef]);
+
+  useEffect(() => {
+    if (open) {
+      if (restoreFrameRef.current !== null) {
+        window.cancelAnimationFrame(restoreFrameRef.current);
+        restoreFrameRef.current = null;
+      }
+      wasOpenRef.current = true;
+      return;
+    }
+    if (effectivePresent || !wasOpenRef.current) return;
+    wasOpenRef.current = false;
+    const opener = openerRef.current ?? capturedOpenerRef.current;
+    capturedOpenerRef.current = null;
+    restoreFrameRef.current = window.requestAnimationFrame(() => {
+      restoreFrameRef.current = null;
+      restoreDialogFocus(
+        opener,
+        fallbackSelectorRef.current,
+        dialogRef.current,
+      );
+    });
+  }, [dialogRef, effectivePresent, open, openerRef]);
+
+  useEffect(() => {
+    return () => {
+      if (!wasOpenRef.current || dialogRef.current) return;
+      wasOpenRef.current = false;
+      const opener = openerRef.current ?? capturedOpenerRef.current;
+      capturedOpenerRef.current = null;
+      window.requestAnimationFrame(() => {
+        restoreDialogFocus(opener, fallbackSelectorRef.current, null);
+      });
+    };
+  }, []);
 }
