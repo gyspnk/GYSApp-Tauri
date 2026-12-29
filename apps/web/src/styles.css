@@ -61,9 +61,8 @@
   outline: none;
 }
 
-/* Keep Kidung, Suara Sejati, and Literatur search/filter toolbars persistent while scrolling */
+/* Keep Kidung and Literatur search/filter toolbars persistent while scrolling */
 .hymn-page > .kidung-index-toolbar,
-.suara-page .suara-toolbar,
 .literature-toolbar {
   position: sticky;
   top: var(--topbar-height);
@@ -80,7 +79,6 @@
 
 @media (max-width: 599px) {
   .hymn-page > .kidung-index-toolbar,
-  .suara-page .suara-toolbar,
   .literature-toolbar {
     padding: 8px 12px;
     margin-inline: -12px;

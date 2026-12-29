@@ -569,8 +569,22 @@ function Shell({
       // position (or an offset we already own) is worth remembering.
       if (y > 0) scrollOffsets.current.set(key, y);
     };
+    const captureBeforePop = () => {
+      const y = window.scrollY;
+      lastScrollRef.current = y;
+      if (y > 0) lastNonZeroRef.current = y;
+      if (restoringRef.current) return;
+      const key = scrollKeyRef.current;
+      if (y > 0 && seenKeys.current.has(key)) {
+        scrollOffsets.current.set(key, y);
+      }
+    };
     window.addEventListener("scroll", save, { passive: true });
-    return () => window.removeEventListener("scroll", save);
+    window.addEventListener("popstate", captureBeforePop, true);
+    return () => {
+      window.removeEventListener("scroll", save);
+      window.removeEventListener("popstate", captureBeforePop, true);
+    };
   }, []);
   useLayoutEffect(() => {
     const raw = (window.history.state as { idx?: unknown } | null)?.idx;

@@ -30,7 +30,7 @@ test("Sauh route keeps semantic chrome localized and contained", async ({
 }) => {
   const copies = {
     id: {
-      back: "← Beranda",
+      back: "Kembali ke beranda",
       title: "Sauh Bagi Jiwa",
       today: "hari ini",
       direct: "sumber langsung TJC",
@@ -38,7 +38,7 @@ test("Sauh route keeps semantic chrome localized and contained", async ({
       alt: "Ilustrasi Renungan lintas bahasa",
     },
     en: {
-      back: "← Home",
+      back: "Back to Home",
       title: "Sauh Bagi Jiwa",
       today: "today",
       direct: "direct TJC source",
@@ -46,7 +46,7 @@ test("Sauh route keeps semantic chrome localized and contained", async ({
       alt: "Illustration of Renungan lintas bahasa",
     },
     zh: {
-      back: "← 主页",
+      back: "返回主页",
       title: "生命之锚",
       today: "今日",
       direct: "TJC 直接来源",
@@ -96,7 +96,14 @@ test("Sauh route keeps semantic chrome localized and contained", async ({
     await page.goto(`/GYSApp-Tauri/sauh?__gys_locale=${locale}`);
     const copy = copies[locale];
     await expect(page.getByTestId("sauh-page")).toBeVisible();
-    await expect(page.getByRole("link", { name: copy.back })).toBeVisible();
+    await expect(
+      page
+        .locator(".reader-utility-bar")
+        .getByRole("link", { name: copy.back }),
+    ).toBeVisible();
+    await expect(
+      page.locator(".sauh-article").getByRole("link", { name: copy.back }),
+    ).toBeVisible();
     await expect(page.locator(".sauh-article .date-line")).toHaveText(
       `${copy.title} · ${copy.today} · ${copy.direct}`,
     );
