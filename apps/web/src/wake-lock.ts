@@ -3,6 +3,7 @@ import { recordDiagnostic } from "./diagnostics.js";
 
 export type WakeLockSentinelLike = {
   release: () => Promise<void>;
+  addEventListener?: (type: string, listener: () => void) => void;
 };
 
 export function isReadingRoute(pathname: string): boolean {
@@ -39,22 +40,6 @@ export function useScreenWakeLock(
           })
         : undefined;
 
-    const acquire = async () => {
-      if (!nav?.wakeLock || typeof document === "undefined") return;
-      if (document.visibilityState !== "visible") return;
-
-      try {
-        const sentinel = await nav.wakeLock.request("screen");
-        if (cancelled) {
-          void sentinel.release().catch(() => undefined);
-        } else {
-          activeSentinel.current = sentinel;
-        }
-      } catch (error) {
-        recordDiagnostic("warn", "wakeLock.request", error);
-      }
-    };
-
     const release = async () => {
       const current = activeSentinel.current;
       activeSentinel.current = undefined;
@@ -64,6 +49,27 @@ export function useScreenWakeLock(
         } catch {
           // Ignore release failures
         }
+      }
+    };
+
+    const acquire = async () => {
+      if (!nav?.wakeLock || typeof document === "undefined") return;
+      if (document.visibilityState !== "visible" || activeSentinel.current)
+        return;
+
+      try {
+        const sentinel = await nav.wakeLock.request("screen");
+        if (cancelled) {
+          void sentinel.release().catch(() => undefined);
+        } else {
+          activeSentinel.current = sentinel;
+          sentinel.addEventListener?.("release", () => {
+            if (activeSentinel.current === sentinel)
+              activeSentinel.current = undefined;
+          });
+        }
+      } catch (error) {
+        recordDiagnostic("warn", "wakeLock.request", error);
       }
     };
 
@@ -78,7 +84,7 @@ export function useScreenWakeLock(
       if (document.visibilityState === "visible" && shouldLock) {
         void acquire();
       } else if (document.visibilityState === "hidden") {
-        activeSentinel.current = undefined;
+        void release();
       }
     };
 
@@ -89,5 +95,5 @@ export function useScreenWakeLock(
       document?.removeEventListener?.("visibilitychange", onVisibilityChange);
       void release();
     };
-  }, [pathname, isAudioPlaying, shouldLock]);
+  }, [shouldLock]);
 }

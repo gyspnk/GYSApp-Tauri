@@ -95,11 +95,12 @@ function openPlatformDatabase(): Promise<IDBDatabase | undefined> {
     platformDbPromise = Promise.resolve(undefined);
     return platformDbPromise;
   }
-  platformDbPromise = new Promise((resolve) => {
+  const promise = new Promise<IDBDatabase | undefined>((resolve) => {
     let request: IDBOpenDBRequest;
     try {
       request = indexedDB.open(PLATFORM_DB, PLATFORM_DB_VERSION);
     } catch {
+      platformDbPromise = undefined;
       resolve(undefined);
       return;
     }
@@ -109,12 +110,31 @@ function openPlatformDatabase(): Promise<IDBDatabase | undefined> {
       if (!request.result.objectStoreNames.contains(PLATFORM_BLOB_STORE))
         request.result.createObjectStore(PLATFORM_BLOB_STORE);
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => resolve(undefined);
-    request.onblocked = () => resolve(undefined);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onclose = () => {
+        if (platformDbPromise === promise) platformDbPromise = undefined;
+      };
+      db.onversionchange = () => {
+        db.close();
+        if (platformDbPromise === promise) platformDbPromise = undefined;
+      };
+      resolve(db);
+    };
+    request.onerror = () => {
+      if (platformDbPromise === promise) platformDbPromise = undefined;
+      resolve(undefined);
+    };
+    request.onblocked = () => {
+      if (platformDbPromise === promise) platformDbPromise = undefined;
+      resolve(undefined);
+    };
   });
-  return platformDbPromise;
+  platformDbPromise = promise;
+  return promise;
 }
+
+const activeBlobFallbacks = new Set<() => void>();
 
 /**
  * Clear the browser-owned durable stores used by the application.
@@ -126,6 +146,7 @@ function openPlatformDatabase(): Promise<IDBDatabase | undefined> {
  * transaction gives reset a deterministic, recoverable boundary.
  */
 export async function clearBrowserPlatformStorage(): Promise<void> {
+  for (const clearFallback of activeBlobFallbacks) clearFallback();
   const db = await openPlatformDatabase();
   let resetError: unknown;
   if (db) {
@@ -162,6 +183,19 @@ export async function clearBrowserPlatformStorage(): Promise<void> {
       });
     } catch (error) {
       resetError = error;
+    }
+  }
+
+  if (typeof indexedDB !== "undefined") {
+    try {
+      await new Promise<void>((resolve) => {
+        const req = indexedDB.deleteDatabase("gys-playlist-backup");
+        req.onsuccess = () => resolve();
+        req.onerror = () => resolve();
+        req.onblocked = () => resolve();
+      });
+    } catch {
+      // Optional playlist backup database cleanup is best effort.
     }
   }
 
@@ -306,6 +340,14 @@ class BrowserKeyValueStore implements PlatformDatabase {
 class BrowserBlobStore implements AtomicBlobStore {
   private readonly fallback = new Map<string, Uint8Array>();
 
+  public constructor() {
+    activeBlobFallbacks.add(() => this.clear());
+  }
+
+  public clear(): void {
+    this.fallback.clear();
+  }
+
   private async run<T>(
     mode: IDBTransactionMode,
     action: (store: IDBObjectStore) => IDBRequest<T>,
@@ -399,10 +441,12 @@ class BrowserBlobStore implements AtomicBlobStore {
 
   public async putAtomic(key: string, bytes: Uint8Array): Promise<void> {
     const copy = bytes.slice();
+    let persisted = false;
     try {
       // IndexedDB transactions commit the pointer/value atomically and survive
       // reloads even when Cache Storage is disabled by an embedded webview.
       await this.run("readwrite", (store) => store.put(copy, key));
+      persisted = true;
     } catch {
       // Continue with Cache Storage and the in-memory compatibility fallback.
     }
@@ -413,11 +457,13 @@ class BrowserBlobStore implements AtomicBlobStore {
           new Request(`/__gysapp_blob__/${encodeURIComponent(key)}`),
           new Response(copy),
         );
+        persisted = true;
       } catch {
         // The in-memory copy below remains available for this session.
       }
     }
-    this.fallback.set(key, copy);
+    if (persisted) this.fallback.delete(key);
+    else this.fallback.set(key, copy);
   }
 
   public async remove(key: string): Promise<void> {

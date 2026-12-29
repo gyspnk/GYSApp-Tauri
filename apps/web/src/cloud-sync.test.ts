@@ -282,9 +282,18 @@ describe("Firestore live cloud sync helpers", () => {
         },
       }),
       GoogleAuthProvider: class {},
+      onAuthStateChanged: () => () => undefined,
+      signInWithPopup: async () => undefined,
+      signOut: async () => undefined,
     }));
     viModule.vi.doMock("firebase/firestore", () => ({
       getFirestore: () => ({}),
+      doc: () => ({}),
+      getDoc: async () => ({ exists: () => false }),
+      setDoc: async () => undefined,
+      updateDoc: async () => undefined,
+      onSnapshot: () => () => undefined,
+      serverTimestamp: () => "ts",
     }));
     try {
       const fb = await import("./firebase.js");
@@ -300,9 +309,10 @@ describe("Firestore live cloud sync helpers", () => {
       expect(parsed).toEqual({
         error: "permission-denied",
         operationType: "get",
-        path: "users/secret-uid/sync/state",
+        path: "users/[redacted]/sync/state",
         signedIn: true,
       });
+      expect(logged).not.toContain("secret-uid");
       expect(logged).not.toContain("user@example.com");
       expect(logged).not.toContain("providerData");
       expect(parsed).not.toHaveProperty("userId");

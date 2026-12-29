@@ -215,6 +215,10 @@ function devImageProxyPlugin(): Plugin {
             const parsedTarget = new URL(targetUrl);
             const hostname = parsedTarget.hostname.toLowerCase();
             if (
+              parsedTarget.protocol !== "https:" ||
+              parsedTarget.username ||
+              parsedTarget.password ||
+              parsedTarget.port ||
               ![
                 "tjc.org",
                 "www.tjc.org",
@@ -243,7 +247,7 @@ function devImageProxyPlugin(): Plugin {
 
             // A dead publisher must not occupy the browser's local-origin
             // connections and delay lazy route modules during development.
-            const imageRequestSignal = AbortSignal.timeout(3_000);
+            const imageRequestSignal = AbortSignal.timeout(8_000);
             for (const cand of candidates) {
               try {
                 const upstream = await fetch(cand, {
@@ -252,7 +256,7 @@ function devImageProxyPlugin(): Plugin {
                     "User-Agent":
                       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
                     Accept:
-                      "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+                      "image/avif,image/webp,image/apng,image/png,image/jpeg,image/gif;q=0.9,*/*;q=0.5",
                     Referer: "https://tjc.org/",
                   },
                 });
@@ -289,6 +293,10 @@ function devImageProxyPlugin(): Plugin {
             const parsedTarget = new URL(targetUrl);
             const hostname = parsedTarget.hostname.toLowerCase();
             if (
+              parsedTarget.protocol !== "https:" ||
+              parsedTarget.username ||
+              parsedTarget.password ||
+              parsedTarget.port ||
               ![
                 "tjc.org",
                 "www.tjc.org",
@@ -313,10 +321,12 @@ function devImageProxyPlugin(): Plugin {
               );
             }
 
+            const pdfSignal = AbortSignal.timeout(8_000);
             for (const candidate of candidates) {
               try {
                 const range = req.headers.range;
                 const upstream = await fetch(candidate, {
+                  signal: pdfSignal,
                   headers: {
                     "User-Agent":
                       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -398,13 +408,9 @@ export default defineConfig({
     port: 4173,
     strictPort: false,
   },
-  esbuild: {
-    legalComments: "none",
-    drop: ["debugger"],
-  },
   build: {
     target: "es2022",
-    minify: "esbuild",
+    minify: "oxc",
     cssMinify: "esbuild",
     manifest: true,
     // The shell Service Worker owns the same module requests. Vite's

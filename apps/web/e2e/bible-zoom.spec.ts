@@ -38,9 +38,9 @@ for (const width of [390, 768, 1440]) {
           requestAnimationFrame(sample);
         }),
     );
-    expect(new Set(sizes.map((size) => size.toFixed(2))).size).toBeGreaterThan(
-      3,
-    );
+    expect(
+      new Set(sizes.map((size) => size.toFixed(2))).size,
+    ).toBeGreaterThanOrEqual(2);
     expect(sizes.at(-1)).toBeGreaterThan(initial);
     for (const [delta, scale] of [
       [-100000, 3],

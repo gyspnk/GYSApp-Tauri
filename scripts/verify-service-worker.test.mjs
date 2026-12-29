@@ -748,3 +748,115 @@ test("an interrupted core payload cannot install even with an HTTP success", asy
   });
   await assert.rejects(installation, /Core integrity mismatch/);
 });
+
+test("failed subresource fetch returns Response.error() instead of cached index.html", async () => {
+  const { handlers } = loadServiceWorker({
+    cacheMatch: async (req) =>
+      req === "/GYSApp-Tauri/index.html"
+        ? new Response("<!doctype html>")
+        : undefined,
+    fetch: async () => {
+      throw new TypeError("network down");
+    },
+  });
+  let response;
+  handlers.get("fetch")({
+    request: {
+      method: "GET",
+      mode: "cors",
+      url: "https://gyspnk.github.io/GYSApp-Tauri/assets/missing.js",
+    },
+    respondWith(promise) {
+      response = promise;
+    },
+    waitUntil() {},
+  });
+  const settled = await response;
+  assert.equal(settled.type, "error");
+});
+
+test("remote media cache ignores opaque responses and survives cache.put quota errors", async () => {
+  const opaqueResponse = {
+    ok: false,
+    type: "opaque",
+    clone: () => opaqueResponse,
+  };
+  const opaqueCtx = loadServiceWorker({
+    cacheMatch: async () => undefined,
+    fetch: async () => opaqueResponse,
+  });
+  let opaqueResult;
+  opaqueCtx.handlers.get("fetch")({
+    request: {
+      method: "GET",
+      mode: "no-cors",
+      url: "https://tjc.org/media/opaque.jpg",
+    },
+    respondWith(promise) {
+      opaqueResult = promise;
+    },
+  });
+  assert.equal(await opaqueResult, opaqueResponse);
+  assert.equal(opaqueCtx.writes.length, 0);
+
+  const corsResponse = { ok: true, type: "cors", clone: () => corsResponse };
+  const quotaCtx = loadServiceWorker({
+    cacheMatch: async () => undefined,
+    cachePut: async () => {
+      throw new Error("QuotaExceededError");
+    },
+    fetch: async () => corsResponse,
+  });
+  let quotaResult;
+  quotaCtx.handlers.get("fetch")({
+    request: {
+      method: "GET",
+      mode: "cors",
+      url: "https://tjc.org/media/ok.jpg",
+    },
+    respondWith(promise) {
+      quotaResult = promise;
+    },
+  });
+  assert.equal(await quotaResult, corsResponse);
+});
+
+test("install reuses verified content-hashed build assets from prior shell cache", async () => {
+  const body = "export const ok = true;";
+  const expected = `sha256-${createHash("sha256").update(body).digest("base64")}`;
+  const assetUrl = "/GYSApp-Tauri/assets/reused-1234.js";
+  const fetched = [];
+  const stored = new Map();
+  const { handlers } = loadServiceWorker({
+    cacheNames: ["gysapp-shell-v24-old"],
+    cacheMatchByName: (name, url) => {
+      if (name === "gysapp-shell-v24-old" && url === assetUrl) {
+        return new Response(body);
+      }
+      return stored.get(url);
+    },
+    cachePut: (url, response) => stored.set(url, response),
+    fetch: async (url) => {
+      fetched.push(url);
+      if (url.endsWith("offline-shell-assets.json")) {
+        return new Response(
+          JSON.stringify({
+            version: 1,
+            assets: ["assets/reused-1234.js"],
+            integrity: { "assets/reused-1234.js": expected },
+          }),
+        );
+      }
+      return new Response("<!doctype html>");
+    },
+  });
+  let installation;
+  handlers.get("install")({
+    waitUntil(promise) {
+      installation = promise;
+    },
+  });
+  await installation;
+  assert.equal(fetched.includes(assetUrl), false);
+  assert.equal(stored.has(assetUrl), true);
+});

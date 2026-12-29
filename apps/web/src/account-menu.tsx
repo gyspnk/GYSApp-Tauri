@@ -117,7 +117,7 @@ export function AccountMenu({ locale }: { locale: Locale }) {
         type="button"
         aria-label={translate(locale, "shell.account")}
         aria-expanded={open}
-        aria-controls="header-account-panel"
+        aria-controls={present ? "header-account-panel" : undefined}
         onClick={() => setOpen((value) => !value)}
       >
         <span className="account-button-avatar" aria-hidden="true">
@@ -161,6 +161,7 @@ export function AccountMenu({ locale }: { locale: Locale }) {
             <div className="account-menu-login" aria-busy={busy}>
               {native ? (
                 <button
+                  type="button"
                   className="quiet-button"
                   disabled={busy}
                   onClick={() => void run(openNativeEgysLogin)}

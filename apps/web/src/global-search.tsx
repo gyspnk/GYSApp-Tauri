@@ -291,38 +291,79 @@ export function GlobalSearch({
   const bibleSequenceRef = useRef(0);
   const deferredQuery = useDeferredValue(query);
 
+  const openerRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        const opener = openerRef.current;
+        openerRef.current = null;
+        window.requestAnimationFrame(() => {
+          const active = document.activeElement;
+          if (
+            active instanceof HTMLElement &&
+            active !== document.body &&
+            active.closest('[role="dialog"], [aria-modal="true"]')
+          ) {
+            return;
+          }
+          if (opener?.isConnected) {
+            opener.focus({ preventScroll: true });
+          }
+        });
+      }
+      return;
+    }
+    wasOpenRef.current = true;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body) {
+      openerRef.current = active;
+    }
+    let cancelled = false;
     setQuery("");
     setStatus("loading");
     void ensureIndex()
       .then((value) => {
+        if (cancelled) return;
         setEntries(value);
         setStatus("ready");
       })
-      .catch(() => setStatus("error"));
+      .catch(() => {
+        if (!cancelled) setStatus("error");
+      });
     const timer = window.setTimeout(() => inputRef.current?.focus(), 40);
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [open]);
 
   useEffect(() => {
+    let cancelled = false;
     const onAssetsChanged = () => {
       indexPromise = undefined;
       if (!open) return;
       setStatus("loading");
       void ensureIndex()
         .then((value) => {
+          if (cancelled) return;
           setEntries(value);
           setStatus("ready");
         })
-        .catch(() => setStatus("error"));
+        .catch(() => {
+          if (!cancelled) setStatus("error");
+        });
     };
     window.addEventListener("gys-distributed-assets-change", onAssetsChanged);
-    return () =>
+    return () => {
+      cancelled = true;
       window.removeEventListener(
         "gys-distributed-assets-change",
         onAssetsChanged,
       );
+    };
   }, [open]);
 
   useEffect(() => {

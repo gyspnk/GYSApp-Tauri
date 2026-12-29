@@ -218,4 +218,31 @@ describe("DistributedAssetStore", () => {
     expect(await store.getBytes("b_kjv")).toEqual(new Uint8Array([1]));
     expect((await store.getRecord("b_kjv"))?.version).toBe("2026.05.21");
   });
+
+  it("checks metadata presence without reading payload bytes", async () => {
+    const cacheStorage = memoryCacheStorage();
+    const store = new DistributedAssetStore({
+      cacheStorage,
+      registry: memoryStorage(),
+    });
+    await store.put(input, new Uint8Array([1, 2, 3]));
+    const origArrayBuffer = Response.prototype.arrayBuffer;
+    Response.prototype.arrayBuffer = async () => {
+      throw new Error("should not read payload bytes");
+    };
+    try {
+      await expect(store.hasCachedMetadata("b_kjv")).resolves.toBe(true);
+    } finally {
+      Response.prototype.arrayBuffer = origArrayBuffer;
+    }
+    const record = await store.getRecord("b_kjv");
+    const cache = await cacheStorage.open(record!.cacheName);
+    await cache.put(
+      record!.cacheKey,
+      new Response(new Uint8Array([1, 2]), {
+        headers: { "content-length": "2" },
+      }),
+    );
+    await expect(store.hasCachedMetadata("b_kjv")).resolves.toBe(false);
+  });
 });

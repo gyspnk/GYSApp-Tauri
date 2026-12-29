@@ -130,10 +130,11 @@ export function warmHymnPdfMeta(item: HymnCatalogEntry): Promise<HymnPdfMeta> {
   const existing = cache.get(item.id);
   if (existing) return existing;
   const request = withMetadataTimeout(
-    loadForkHymnalPdf(item.id),
+    loadForkHymnalPdf(item.id).then(({ src, initialPage }) =>
+      extractPdfMeta(src, initialPage),
+    ),
     PDF_META_TIMEOUT_MS,
   )
-    .then(({ src, initialPage }) => extractPdfMeta(src, initialPage))
     .then((meta) => {
       failedAt.delete(item.id);
       settledCache.set(item.id, meta);

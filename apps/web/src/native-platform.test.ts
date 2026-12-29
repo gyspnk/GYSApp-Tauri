@@ -205,7 +205,9 @@ describe("Tauri platform adapter", () => {
   it("uses native file dialog commands for import/export", async () => {
     const { invoke, mock } = createInvoke();
     let saveResult = true;
+    const calls: Array<{ command: string; args: unknown }> = [];
     mock.mockImplementation(async (command, args) => {
+      calls.push({ command, args });
       if (command === "file_dialog_open")
         return [
           {
@@ -241,5 +243,19 @@ describe("Tauri platform adapter", () => {
         bytes: new Uint8Array([3, 4]),
       }),
     ).resolves.toBe(false);
+    expect(calls.find((call) => call.command === "file_dialog_open")).toEqual({
+      command: "file_dialog_open",
+      args: { options: { accept: [".json"], multiple: undefined } },
+    });
+    expect(calls.find((call) => call.command === "file_dialog_save")).toEqual({
+      command: "file_dialog_save",
+      args: {
+        file: {
+          name: "export.json",
+          mimeType: "application/octet-stream",
+          bytes: "AwQ=",
+        },
+      },
+    });
   });
 });

@@ -972,7 +972,7 @@
 }
 .quick-nav-item.is-selected {
   background: var(--blue);
-  color: var(--on-accent);
+  color: var(--on-accent-strong, var(--on-accent));
   font-weight: 700;
 }
 .quick-nav-multistep {

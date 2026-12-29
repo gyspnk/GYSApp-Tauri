@@ -59,11 +59,14 @@ export interface EdgeSocket {
   onClose(listener: (reason?: string) => void): void;
 }
 
-/** Reads the `<n>` framed binary packets: 2-byte header length, JSON, audio. */
+/** Reads the `<n>` framed binary packets: 2-byte header length, JSON/headers, audio. */
 export function edgeAudioChunk(bytes: Uint8Array): Uint8Array | undefined {
   if (bytes.length < 2) return undefined;
   const headerLength = ((bytes[0] ?? 0) << 8) | (bytes[1] ?? 0);
   if (bytes.length < 2 + headerLength) return undefined;
+  const header = new TextDecoder().decode(bytes.subarray(2, 2 + headerLength));
+  if (!/Path\s*[:=]\s*audio\b|"Path"\s*:\s*"audio"/i.test(header))
+    return undefined;
   return bytes.subarray(2 + headerLength);
 }
 
@@ -121,9 +124,11 @@ export async function collectEdgeAudio(
       () => settle(new Error("Edge speech timed out")),
       options.timeoutMs ?? EDGE_RELAY_TIMEOUT_MS,
     );
-    socket.onClose((reason) =>
-      settle(new Error(reason || "Edge speech closed")),
-    );
+    socket.onClose((reason) => {
+      void pendingWork.finally(() =>
+        settle(new Error(reason || "Edge speech closed")),
+      );
+    });
     socket.onMessage((data) => {
       if (settled) return;
       pendingWork = pendingWork
@@ -201,7 +206,11 @@ export async function collectEdgeAudio(
 }
 
 export async function connectEdgeSocket(
-  options: { nowMs?: number; fetchImpl?: typeof fetch } = {},
+  options: {
+    nowMs?: number;
+    fetchImpl?: typeof fetch;
+    signal?: AbortSignal;
+  } = {},
 ): Promise<EdgeSocket> {
   const nowMs = options.nowMs ?? Date.now();
   const url = new URL(ENDPOINT);
@@ -212,6 +221,9 @@ export async function connectEdgeSocket(
     "ConnectionId",
     edgeRequestId(crypto.getRandomValues(new Uint8Array(16))),
   );
+  const handshakeSignal = options.signal
+    ? AbortSignal.any([options.signal, AbortSignal.timeout(10_000)])
+    : AbortSignal.timeout(10_000);
   const response = await (options.fetchImpl ?? fetch)(url.toString(), {
     headers: {
       Upgrade: "websocket",
@@ -223,10 +235,10 @@ export async function connectEdgeSocket(
       Origin: ORIGIN,
       "User-Agent": USER_AGENT,
     },
+    signal: handshakeSignal,
   });
   const socket = response.webSocket;
   if (!socket) throw new Error(`Edge handshake failed with ${response.status}`);
-  socket.accept();
   const listeners: ((data: string | ArrayBuffer | Blob) => void)[] = [];
   const closes: ((reason?: string) => void)[] = [];
   socket.addEventListener("message", (event) => {
@@ -244,6 +256,7 @@ export async function connectEdgeSocket(
           : undefined,
       );
   });
+  socket.accept();
   return {
     send: (data) => socket.send(data),
     close: () => socket.close(),
@@ -257,9 +270,11 @@ export async function synthesizeEdgeSpeech(
   deps: {
     nowMs?: number;
     fetchImpl?: typeof fetch;
+    signal?: AbortSignal;
     connect?: (options: {
       nowMs?: number;
       fetchImpl?: typeof fetch;
+      signal?: AbortSignal;
     }) => Promise<EdgeSocket>;
   } = {},
 ): Promise<ArrayBuffer> {
@@ -267,6 +282,7 @@ export async function synthesizeEdgeSpeech(
   const socket = await (deps.connect ?? connectEdgeSocket)({
     nowMs,
     ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+    ...(deps.signal ? { signal: deps.signal } : {}),
   });
   return collectEdgeAudio(socket, request, { nowMs });
 }

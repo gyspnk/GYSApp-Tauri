@@ -50,4 +50,21 @@ describe("Suara Sejati source fetching", () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  it("rejects feeds exceeding the 15-page cap", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      Response.json([], {
+        headers: { "X-WP-TotalPages": "16" },
+      })) as typeof fetch;
+    try {
+      await expect(
+        fetchSuaraSejati(
+          "https://tjc.org/id/wp-json/wp/v2/posts?categories=194",
+        ),
+      ).rejects.toThrow("too many pages");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

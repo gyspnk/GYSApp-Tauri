@@ -27,11 +27,18 @@ class MainActivity : TauriActivity() {
   private var accent = "#0079a8"
   private val accentPattern = Regex("^#[0-9a-fA-F]{6}$")
   private val appOrigins = setOf("https://tauri.localhost", "http://tauri.localhost")
+  private var initialAppOrigin = "http://tauri.localhost/"
 
   private fun isAppOrigin(url: String?): Boolean {
     if (url.isNullOrBlank()) return false
     val uri = Uri.parse(url)
     return "${uri.scheme}://${uri.authority}" in appOrigins
+  }
+
+  private fun isEgysOrigin(url: String?): Boolean {
+    if (url.isNullOrBlank()) return false
+    val uri = Uri.parse(url)
+    return uri.scheme == "https" && uri.host == "e.gys.or.id"
   }
 
   private fun applyStatusAccent() {
@@ -72,7 +79,7 @@ class MainActivity : TauriActivity() {
         overlay.goBack()
         return
       }
-      if (overlayUrl != null && overlayUrl.startsWith("https://e.gys.or.id")) {
+      if (isEgysOrigin(overlayUrl)) {
         overlay.evaluateJavascript("window.__gysCloseEgysLogin?.()", null)
       } else {
         overlay.loadUrl("https://e.gys.or.id/login?gys_close=1")
@@ -88,7 +95,7 @@ class MainActivity : TauriActivity() {
           main.goBack()
           return
         }
-        main.loadUrl("https://tauri.localhost/")
+        main.loadUrl(initialAppOrigin)
         return
       }
       if (main.canGoBack()) {
@@ -107,6 +114,11 @@ class MainActivity : TauriActivity() {
     val isPrimary = appWebView == null || appWebView === webView
     if (isPrimary) {
       appWebView = webView
+      val currentUrl = webView.url
+      if (!currentUrl.isNullOrBlank() && isAppOrigin(currentUrl)) {
+        val uri = Uri.parse(currentUrl)
+        initialAppOrigin = "${uri.scheme}://${uri.authority}/"
+      }
     } else {
       overlayWebView = webView
       // Remove Android WebView's "; wv" token on the login overlay so Google

@@ -2,7 +2,7 @@ import {
   BibleRepository,
   type BibleSearchOptions,
   type BibleVerse,
-} from "@gys/domain";
+} from "@gys/domain/bible";
 
 type WorkerRequest =
   | { type: "init"; verses: BibleVerse[]; bookNames?: Record<string, string> }

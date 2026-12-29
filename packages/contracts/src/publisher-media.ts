@@ -19,7 +19,11 @@ function publisherUrl(
   try {
     const url = new URL(value);
     return (
-      url.protocol === "https:" && hosts.includes(url.hostname.toLowerCase())
+      url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      !url.port &&
+      hosts.includes(url.hostname.toLowerCase())
     );
   } catch {
     return false;

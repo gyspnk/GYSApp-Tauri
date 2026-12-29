@@ -82,11 +82,13 @@ export function PdfDetailLayer({
       const tiles: HTMLCanvasElement[] = [];
       try {
         const pdfPage = await documentProxy.getPage(pageNumber);
-        if (disposed) {
+        if (disposed || revision !== current) {
           cleanupPdfPage(pdfPage);
           return;
         }
-        if (revision !== current) return;
+        if (detailPage && detailPage !== pdfPage) {
+          cleanupPdfPage(detailPage);
+        }
         detailPage = pdfPage;
         const base = pdfPage.getViewport({ scale: 1 });
         const viewport = pdfPage.getViewport({ scale: width / base.width });

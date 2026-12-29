@@ -65,6 +65,13 @@ async function sha256(bytes: Uint8Array): Promise<string> {
     .join("");
 }
 
+type SharedInFlight<T> = {
+  promise: Promise<T>;
+  controller: AbortController;
+  consumers: number;
+  settled: boolean;
+};
+
 export class ChordRepository {
   private readonly lifetime = new AbortController();
   private currentManifest: ChordManifestV1 | undefined;
@@ -72,9 +79,12 @@ export class ChordRepository {
   private refs = new Map<string, ChordRef>();
   private fetchedAt = Number.NEGATIVE_INFINITY;
   private lastAttemptAt = Number.NEGATIVE_INFINITY;
-  private inFlight: Promise<ChordManifestV1> | undefined;
+  private inFlight: SharedInFlight<ChordManifestV1> | undefined;
   /** A song may be opened by several surfaces at once; share one verified fetch. */
-  private readonly inFlightSongs = new Map<string, Promise<ChordDocumentV2>>();
+  private readonly inFlightSongs = new Map<
+    string,
+    SharedInFlight<ChordDocumentV2>
+  >();
   /** Avoid repeated offline legacy upgrades; explicit retries bypass this gate. */
   private readonly failedRefreshes = new Map<
     string,
@@ -89,12 +99,57 @@ export class ChordRepository {
     private readonly now: () => number = Date.now,
   ) {}
 
+  private joinInFlight<T>(
+    task: SharedInFlight<T>,
+    callerSignal: AbortSignal,
+  ): Promise<T> {
+    if (callerSignal.aborted) {
+      return Promise.reject(
+        callerSignal.reason ?? new DOMException("Aborted", "AbortError"),
+      );
+    }
+    task.consumers += 1;
+    let released = false;
+    const onAbort = () => {
+      if (released) return;
+      released = true;
+      task.consumers -= 1;
+      if (task.consumers <= 0 && !task.settled) {
+        task.controller.abort(callerSignal.reason);
+      }
+    };
+    callerSignal.addEventListener("abort", onAbort, { once: true });
+    return new Promise<T>((resolve, reject) => {
+      const rejectOnAbort = () =>
+        reject(
+          callerSignal.reason ?? new DOMException("Aborted", "AbortError"),
+        );
+      callerSignal.addEventListener("abort", rejectOnAbort, { once: true });
+      task.promise.then(
+        (value) => {
+          callerSignal.removeEventListener("abort", rejectOnAbort);
+          resolve(value);
+        },
+        (error) => {
+          callerSignal.removeEventListener("abort", rejectOnAbort);
+          reject(error);
+        },
+      );
+    }).finally(() => {
+      callerSignal.removeEventListener("abort", onAbort);
+      if (!released) {
+        released = true;
+        task.consumers -= 1;
+      }
+    });
+  }
+
   public async refreshManifest(
     signal?: AbortSignal,
     force = false,
   ): Promise<ChordManifestV1> {
-    signal = this.requestSignal(signal);
-    signal.throwIfAborted();
+    const callerSignal = this.requestSignal(signal);
+    callerSignal.throwIfAborted();
     const age = this.now() - this.fetchedAt;
     if (!force && this.currentManifest && age < MANIFEST_TTL_MS)
       return this.currentManifest;
@@ -104,12 +159,23 @@ export class ChordRepository {
       this.now() - this.lastAttemptAt < MANIFEST_COOLDOWN_MS
     )
       return this.currentManifest;
-    if (this.inFlight) return this.inFlight;
+    if (this.inFlight) return this.joinInFlight(this.inFlight, callerSignal);
     this.lastAttemptAt = this.now();
-    this.inFlight = this.upstream
-      .getManifest(this.currentEtag, signal)
+    const controller = new AbortController();
+    const sharedSignal = AbortSignal.any([
+      controller.signal,
+      this.lifetime.signal,
+    ]);
+    const task: SharedInFlight<ChordManifestV1> = {
+      controller,
+      consumers: 0,
+      settled: false,
+      promise: undefined as unknown as Promise<ChordManifestV1>,
+    };
+    task.promise = this.upstream
+      .getManifest(this.currentEtag, sharedSignal)
       .then((result) => {
-        signal.throwIfAborted();
+        sharedSignal.throwIfAborted();
         if (result.notModified && this.currentManifest) {
           this.fetchedAt = this.now();
           return this.currentManifest;
@@ -123,9 +189,11 @@ export class ChordRepository {
         return next;
       })
       .finally(() => {
-        this.inFlight = undefined;
+        task.settled = true;
+        if (this.inFlight === task) this.inFlight = undefined;
       });
-    return this.inFlight;
+    this.inFlight = task;
+    return this.joinInFlight(task, callerSignal);
   }
 
   /** One manifest check, then bounded background downloads for missing/changed files. */
@@ -180,25 +248,39 @@ export class ChordRepository {
     songId: string,
     signal?: AbortSignal,
   ): Promise<ChordDocumentV2> {
-    signal = this.requestSignal(signal);
-    signal.throwIfAborted();
+    const callerSignal = this.requestSignal(signal);
+    callerSignal.throwIfAborted();
     const existing = this.inFlightSongs.get(songId);
-    if (existing) return existing;
-    const request = this.revalidateSongFresh(songId, signal);
-    this.inFlightSongs.set(songId, request);
-    try {
-      const document = await request;
-      this.failedRefreshes.delete(songId);
-      return document;
-    } catch (error) {
-      const ref = this.refs.get(songId);
-      if (ref && !signal.aborted)
-        this.failedRefreshes.set(songId, { ref, at: this.now() });
-      throw error;
-    } finally {
-      if (this.inFlightSongs.get(songId) === request)
-        this.inFlightSongs.delete(songId);
-    }
+    if (existing) return this.joinInFlight(existing, callerSignal);
+    const controller = new AbortController();
+    const sharedSignal = AbortSignal.any([
+      controller.signal,
+      this.lifetime.signal,
+    ]);
+    const task: SharedInFlight<ChordDocumentV2> = {
+      controller,
+      consumers: 0,
+      settled: false,
+      promise: undefined as unknown as Promise<ChordDocumentV2>,
+    };
+    task.promise = this.revalidateSongFresh(songId, sharedSignal)
+      .then((document) => {
+        this.failedRefreshes.delete(songId);
+        return document;
+      })
+      .catch((error) => {
+        const ref = this.refs.get(songId);
+        if (ref && !sharedSignal.aborted)
+          this.failedRefreshes.set(songId, { ref, at: this.now() });
+        throw error;
+      })
+      .finally(() => {
+        task.settled = true;
+        if (this.inFlightSongs.get(songId) === task)
+          this.inFlightSongs.delete(songId);
+      });
+    this.inFlightSongs.set(songId, task);
+    return this.joinInFlight(task, callerSignal);
   }
 
   private canAutomaticallyRefresh(songId: string): boolean {
@@ -269,8 +351,8 @@ export class ChordRepository {
   public async dispose(): Promise<void> {
     this.lifetime.abort();
     await Promise.allSettled([
-      ...(this.inFlight ? [this.inFlight] : []),
-      ...this.inFlightSongs.values(),
+      ...(this.inFlight ? [this.inFlight.promise] : []),
+      ...[...this.inFlightSongs.values()].map((task) => task.promise),
     ]);
     await this.cache.dispose?.();
   }

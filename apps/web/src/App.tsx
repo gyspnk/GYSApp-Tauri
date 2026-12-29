@@ -117,18 +117,20 @@ const GlobalSearch = lazy(() =>
 type Theme = ShellTheme;
 
 async function handleHardRefresh() {
-  try {
-    if ("caches" in window) {
-      const keys = await window.caches.keys();
-      await Promise.all(keys.map((key) => window.caches.delete(key)));
+  if (navigator.onLine) {
+    try {
+      if ("caches" in window) {
+        const { clearStaleShellCaches } = await import("./chunk-recovery.js");
+        await clearStaleShellCaches(window.caches);
+      }
+      if ("serviceWorker" in navigator) {
+        const registrations = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(registrations.map((reg) => reg.unregister()));
+      }
+      window.sessionStorage.removeItem("gys_chunk_reload");
+    } catch {
+      // ignore purge error
     }
-    if ("serviceWorker" in navigator) {
-      const registrations = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(registrations.map((reg) => reg.unregister()));
-    }
-    window.sessionStorage.clear();
-  } catch {
-    // ignore purge error
   }
   window.location.reload();
 }
@@ -254,13 +256,15 @@ function Navigation({ locale }: { locale: Locale }) {
   const location = useLocation();
   useEffect(() => {
     let cancelled = false;
+    let disposeWarm: (() => void) | undefined;
     void import("./route-preload.js")
       .then((module) => {
-        if (!cancelled) module.warmNavigation();
+        if (!cancelled) disposeWarm = module.warmNavigation();
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
+      disposeWarm?.();
     };
   }, []);
   const activePath = useMemo(
@@ -804,7 +808,10 @@ function Shell({
       <div
         className={`workspace${sidebarCollapsed ? " is-sidebar-collapsed" : ""}${sidebarAnimating ? " is-sidebar-animating" : ""}`}
       >
-        <aside className="navigation-shell">
+        <aside
+          className="navigation-shell"
+          aria-label={translate(locale, "shell.navigation")}
+        >
           <button
             className="sidebar-collapse-toggle"
             type="button"

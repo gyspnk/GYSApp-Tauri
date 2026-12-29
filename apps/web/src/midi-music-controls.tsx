@@ -137,7 +137,7 @@ export function MidiMusicControls({
       <div
         className={`media-transpose${reader ? " transpose-control" : ""}`}
         role="group"
-        aria-label="Transpose"
+        aria-label={translate(locale, "media.transpose")}
       >
         <StepButton
           onStep={() => onTransposeChange(transpose - 1)}

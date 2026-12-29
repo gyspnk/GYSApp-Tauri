@@ -22,7 +22,7 @@ class Cursor {
   public bytesOf(length: number): Uint8Array {
     if (length < 0 || this.remaining() < length)
       throw new Error("truncated MIDI data");
-    const value = this.bytes.slice(this.offset, this.offset + length);
+    const value = this.bytes.subarray(this.offset, this.offset + length);
     this.offset += length;
     return value;
   }
@@ -45,6 +45,7 @@ function parseTrack(bytes: Uint8Array): {
   channel: number;
   events: RawMidiEvent[];
   tempo?: number;
+  tempoTick?: number;
 } {
   const cursor = new Cursor(bytes);
   const events: RawMidiEvent[] = [];
@@ -52,6 +53,7 @@ function parseTrack(bytes: Uint8Array): {
   let runningStatus: number | undefined;
   let channel = 0;
   let tempo: number | undefined;
+  let tempoTick: number | undefined;
   while (cursor.remaining() > 0) {
     tick += cursor.variableLength();
     let status = cursor.u8();
@@ -63,6 +65,8 @@ function parseTrack(bytes: Uint8Array): {
     } else if (status < 0xf0) {
       runningStatus = status;
       channel = status & 0x0f;
+    } else if (status <= 0xf7 || status === 0xff) {
+      runningStatus = undefined;
     }
     const command = status & 0xf0;
     if (command === 0x80 || command === 0x90) {
@@ -83,7 +87,10 @@ function parseTrack(bytes: Uint8Array): {
       const payload = cursor.bytesOf(length);
       if (metaType === 0x51 && payload.byteLength === 3) {
         const micros = (payload[0]! << 16) | (payload[1]! << 8) | payload[2]!;
-        if (micros > 0) tempo = 60_000_000 / micros;
+        if (micros > 0 && (tempoTick === undefined || tick < tempoTick)) {
+          tempo = 60_000_000 / micros;
+          tempoTick = tick;
+        }
       }
       if (metaType === 0x2f) break;
     } else if (status === 0xf0 || status === 0xf7) {
@@ -96,7 +103,9 @@ function parseTrack(bytes: Uint8Array): {
       cursor.bytesOf(command === 0xd0 ? 1 : 2);
     }
   }
-  return tempo === undefined ? { channel, events } : { channel, events, tempo };
+  return tempo === undefined || tempoTick === undefined
+    ? { channel, events }
+    : { channel, events, tempo, tempoTick };
 }
 
 export class MidiParser {
@@ -115,13 +124,21 @@ export class MidiParser {
     const ppq = division & 0x8000 ? 480 : Math.max(1, division & 0x7fff);
     const tracks: RawMidi["tracks"] = [];
     let tempo = 120;
+    let tempoTick: number | undefined;
     for (let index = 0; index < trackCount; index += 1) {
       if (ascii(cursor.bytesOf(4)) !== "MTrk")
         throw new Error("MIDI track header is missing");
       const length = cursor.u32();
       const parsed = parseTrack(cursor.bytesOf(length));
       tracks.push({ channel: parsed.channel, events: parsed.events });
-      if (parsed.tempo) tempo = parsed.tempo;
+      if (
+        parsed.tempo !== undefined &&
+        parsed.tempoTick !== undefined &&
+        (tempoTick === undefined || parsed.tempoTick < tempoTick)
+      ) {
+        tempo = parsed.tempo;
+        tempoTick = parsed.tempoTick;
+      }
     }
     return { ppq, tempo, tracks };
   }

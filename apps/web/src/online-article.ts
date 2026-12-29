@@ -187,12 +187,39 @@ export function getCachedArticle(url: string): OnlineArticle | undefined {
   return stored;
 }
 
+const MAX_STORED_ARTICLES = 8;
+
+function pruneStoredArticles(storage: Storage): void {
+  const entries: Array<{ key: string; fetchedAtMs: number }> = [];
+  for (let index = 0; index < storage.length; index += 1) {
+    const key = storage.key(index);
+    if (!key?.startsWith(ARTICLE_STORAGE_PREFIX)) continue;
+    let fetchedAtMs = 0;
+    try {
+      const parsed = JSON.parse(storage.getItem(key) ?? "") as {
+        fetchedAt?: string;
+      };
+      const ms = parsed.fetchedAt ? Date.parse(parsed.fetchedAt) : 0;
+      fetchedAtMs = Number.isFinite(ms) ? ms : 0;
+    } catch {
+      fetchedAtMs = 0;
+    }
+    entries.push({ key, fetchedAtMs });
+  }
+  if (entries.length <= MAX_STORED_ARTICLES) return;
+  entries.sort((left, right) => left.fetchedAtMs - right.fetchedAtMs);
+  for (const stale of entries.slice(0, entries.length - MAX_STORED_ARTICLES)) {
+    storage.removeItem(stale.key);
+  }
+}
+
 function setCachedArticle(url: string, article: OnlineArticle) {
   rememberArticle(url, article);
   if (typeof window === "undefined") return;
   const serialized = JSON.stringify(article);
   try {
     window.localStorage.setItem(`${ARTICLE_STORAGE_PREFIX}${url}`, serialized);
+    pruneStoredArticles(window.localStorage);
     try {
       window.sessionStorage.removeItem(`${ARTICLE_STORAGE_PREFIX}${url}`);
     } catch {
@@ -207,6 +234,7 @@ function setCachedArticle(url: string, article: OnlineArticle) {
       `${ARTICLE_STORAGE_PREFIX}${url}`,
       serialized,
     );
+    pruneStoredArticles(window.sessionStorage);
   } catch {
     // ignore quota error
   }

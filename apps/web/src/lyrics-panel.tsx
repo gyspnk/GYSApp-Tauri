@@ -20,6 +20,7 @@ import { translate, type Locale } from "./i18n.js";
 import type { HymnCatalogEntry } from "@gys/contracts";
 import { createSnapshotSelector } from "./snapshot-selector.js";
 import { getHymnPdfMeta } from "./hymn-pdf-meta.js";
+import { useDialogFocus } from "./dialog-focus.js";
 
 const readLyricsMidiState = createSnapshotSelector(
   midiPlayer.snapshot,
@@ -167,6 +168,17 @@ export function LyricsPanel({
   const gestureFont = useGestureFont(verseTextRef);
   const gestureTarget = useRef<HTMLElement | null>(null);
   const controlsToggle = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+
+  useDialogFocus({
+    open: true,
+    dialogRef,
+    openerRef,
+    onClose,
+    initialFocusSelector:
+      ".lyrics-play-toggle:not(:disabled), .lyrics-ctrl-btn",
+  });
 
   useEffect(() => {
     writeValue(FONT_SIZE_KEY, fontSize);
@@ -405,6 +417,8 @@ export function LyricsPanel({
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       className="lyrics-panel"
       role="dialog"
       aria-modal="true"

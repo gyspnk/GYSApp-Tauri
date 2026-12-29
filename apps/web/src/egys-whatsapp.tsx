@@ -94,6 +94,7 @@ export function EgysWhatsApp({
     let retries = 0;
     let unmatchedLogged = false;
     let wasHidden = false;
+    let probeInFlight = false;
     let connectFn: (() => void) | undefined;
     const onVisibilityChange = () => {
       if (document.visibilityState === "hidden") {
@@ -113,14 +114,19 @@ export function EgysWhatsApp({
         retries = 0;
         connectFn?.();
       }
-      if (launched) {
-        void onComplete(controller.signal).then(
-          () => {
-            storeReference("");
-            stop(false);
-          },
-          () => undefined,
-        );
+      if (launched && !probeInFlight) {
+        probeInFlight = true;
+        void onComplete(controller.signal)
+          .then(
+            () => {
+              storeReference("");
+              stop(false);
+            },
+            () => undefined,
+          )
+          .finally(() => {
+            probeInFlight = false;
+          });
       }
     };
     const onOnline = () => {
@@ -181,7 +187,19 @@ export function EgysWhatsApp({
       activeSocket?.close(1000, "Confirming");
       setStatus("Memverifikasi akun");
       const sleep = (delay: number) =>
-        new Promise((resolve) => window.setTimeout(resolve, delay));
+        new Promise<void>((resolve) => {
+          if (controller.signal.aborted) {
+            resolve();
+            return;
+          }
+          const done = () => {
+            window.clearTimeout(timer);
+            controller.signal.removeEventListener("abort", done);
+            resolve();
+          };
+          const timer = window.setTimeout(done, delay);
+          controller.signal.addEventListener("abort", done, { once: true });
+        });
       // Send the number the WhatsApp frame reported, which is what the
       // provider's own login page posts; the reference is judged against it.
       const requestConfirm = () =>

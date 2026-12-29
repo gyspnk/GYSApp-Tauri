@@ -70,7 +70,8 @@ service cloud.firestore {
         && data.version is int
         && data.version == 4
         && data.settingsJson is string
-        && data.settingsJson.size() <= 262144
+        && data.settingsJson.size() >= 2
+        && data.settingsJson.toUtf8().size() <= 262144
         && data.settingsHash is string
         && data.settingsHash.size() >= 1
         && data.settingsHash.size() <= 32

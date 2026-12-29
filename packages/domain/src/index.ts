@@ -5,7 +5,6 @@ type CacheEntry = {
   document: ChordDocumentV2;
   bytes: number;
   pinned: boolean;
-  lastAccess: number;
 };
 
 export type ChordCacheStats = {
@@ -18,14 +17,14 @@ export type ChordCacheStats = {
 export class MemoryChordCache {
   private readonly entries = new Map<string, CacheEntry>();
   private usedBytes = 0;
-  private sequence = 0;
 
   public constructor(private readonly limitBytes = 25 * 1024 * 1024) {}
 
   public async get(songId: string): Promise<ChordDocumentV2 | undefined> {
     const entry = this.entries.get(songId);
     if (!entry) return undefined;
-    entry.lastAccess = ++this.sequence;
+    this.entries.delete(songId);
+    this.entries.set(songId, entry);
     return entry.document;
   }
 
@@ -37,16 +36,18 @@ export class MemoryChordCache {
     if (bytes.byteLength > this.limitBytes)
       throw new Error("chord exceeds cache limit");
     const previous = this.entries.get(ref.songId);
-    if (previous) this.usedBytes -= previous.bytes;
+    if (previous) {
+      this.usedBytes -= previous.bytes;
+      this.entries.delete(ref.songId);
+    }
     this.entries.set(ref.songId, {
       ref,
       document,
       bytes: bytes.byteLength,
       pinned: previous?.pinned ?? false,
-      lastAccess: ++this.sequence,
     });
     this.usedBytes += bytes.byteLength;
-    this.gc();
+    await this.gc();
   }
 
   public async remove(songId: string): Promise<void> {
@@ -87,13 +88,12 @@ export class MemoryChordCache {
   }
 
   public async gc(): Promise<void> {
-    while (this.usedBytes > this.limitBytes) {
-      const candidate = [...this.entries.values()]
-        .filter((entry) => !entry.pinned)
-        .sort((left, right) => left.lastAccess - right.lastAccess)[0];
-      if (!candidate) break;
-      this.usedBytes -= candidate.bytes;
-      this.entries.delete(candidate.ref.songId);
+    if (this.usedBytes <= this.limitBytes) return;
+    for (const [songId, entry] of this.entries) {
+      if (this.usedBytes <= this.limitBytes) break;
+      if (entry.pinned) continue;
+      this.usedBytes -= entry.bytes;
+      this.entries.delete(songId);
     }
   }
 }
@@ -107,15 +107,23 @@ export interface AudibleSession {
 
 export class MediaCoordinator {
   private current: AudibleSession | undefined;
+  private startGeneration = 0;
 
   public async start(session: AudibleSession): Promise<void> {
     if (this.current?.id === session.id) return;
-    if (this.current) await this.current.pause();
+    const generation = ++this.startGeneration;
+    const previous = this.current;
+    if (previous) await previous.pause();
+    if (this.startGeneration !== generation) {
+      await session.pause();
+      return;
+    }
     this.current = session;
   }
 
   public async stop(id?: string): Promise<void> {
     if (!this.current || (id !== undefined && this.current.id !== id)) return;
+    this.startGeneration += 1;
     const active = this.current;
     this.current = undefined;
     await active.stop();
@@ -155,17 +163,24 @@ const MIDI_MAX_TEMPO = 220;
 
 export function normalizeMidi(midi: RawMidi): NormalizedMidi {
   const events = midi.tracks.flatMap((track) =>
-    track.events.map((event) => ({
-      ...event,
-      channel: Math.max(0, Math.min(15, event.channel ?? track.channel)),
-    })),
+    track.events.map((event) => {
+      const rawChannel = event.channel ?? track.channel;
+      return {
+        ...event,
+        channel: Number.isFinite(rawChannel)
+          ? Math.max(0, Math.min(15, Math.trunc(rawChannel)))
+          : 0,
+      };
+    }),
   );
   events.sort((left, right) => left.tick - right.tick);
-  return {
-    ppq: Math.max(1, Math.trunc(midi.ppq)),
-    tempo: Math.max(MIDI_MIN_TEMPO, Math.min(MIDI_MAX_TEMPO, midi.tempo)),
-    events,
-  };
+  const ppq = Number.isFinite(midi.ppq)
+    ? Math.max(1, Math.trunc(midi.ppq))
+    : 480;
+  const tempo = Number.isFinite(midi.tempo)
+    ? Math.max(MIDI_MIN_TEMPO, Math.min(MIDI_MAX_TEMPO, midi.tempo))
+    : 120;
+  return { ppq, tempo, events };
 }
 
 export type { ChordDocumentV2, ChordRef };

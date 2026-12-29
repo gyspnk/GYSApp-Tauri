@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile, mkdir, writeFile } from "node:fs/promises";
+import { readFile, mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { request, type Page } from "@playwright/test";
@@ -8,6 +8,12 @@ import { request, type Page } from "@playwright/test";
 // the application's integrity checks and PDF/chord rendering, without repeatedly
 // downloading a 4.7 MB book or depending on browser-to-CDN CORS behavior.
 const pending = new Map<string, Promise<Buffer>>();
+const MAX_ATTEMPTS = 4;
+
+function retryDelayMs(attempt: number): number {
+  return 250 * 2 ** (attempt - 1) + Math.floor(Math.random() * 250);
+}
+
 async function pinnedBytes(url: string, sha256: string, size: number) {
   const existing = pending.get(sha256);
   if (existing) return existing;
@@ -41,23 +47,59 @@ async function pinnedBytes(url: string, sha256: string, size: number) {
         : {}),
     });
     try {
-      const response = await client.get(url, {
-        timeout: 30_000,
-        maxRetries: 2,
-      });
-      if (!response.ok())
-        throw new Error(`Pinned reader asset HTTP ${response.status()}`);
-      const bytes = await response.body();
-      if (!valid(bytes))
-        throw new Error("Pinned reader fixture integrity mismatch");
-      await mkdir(cache, { recursive: true });
-      await writeFile(file, bytes);
-      return bytes;
+      let lastError: unknown;
+      for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+        try {
+          const response = await client.get(url, {
+            timeout: 30_000,
+          });
+          if (!response.ok()) {
+            const status = response.status();
+            lastError = new Error(`Pinned reader asset HTTP ${status}`);
+            if ((status === 429 || status >= 500) && attempt < MAX_ATTEMPTS) {
+              await new Promise((resolve) =>
+                setTimeout(resolve, retryDelayMs(attempt)),
+              );
+              continue;
+            }
+            throw lastError;
+          }
+          const bytes = await response.body();
+          if (!valid(bytes)) {
+            throw new Error("Pinned reader fixture integrity mismatch");
+          }
+          await mkdir(cache, { recursive: true });
+          const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`;
+          try {
+            await writeFile(tmp, bytes);
+            await rename(tmp, file);
+          } catch (error) {
+            await unlink(tmp).catch(() => undefined);
+            throw error;
+          }
+          return bytes;
+        } catch (error) {
+          lastError = error;
+          const message =
+            error instanceof Error ? error.message : String(error);
+          const nonRetryable =
+            message.includes("integrity mismatch") ||
+            /HTTP (?!429|5\d\d)\d{3}/.test(message);
+          if (nonRetryable || attempt >= MAX_ATTEMPTS) throw error;
+          await new Promise((resolve) =>
+            setTimeout(resolve, retryDelayMs(attempt)),
+          );
+        }
+      }
+      throw lastError ?? new Error("Pinned reader asset download failed");
     } finally {
       await client.dispose();
     }
   })();
   pending.set(sha256, loading);
+  loading.catch(() => {
+    if (pending.get(sha256) === loading) pending.delete(sha256);
+  });
   return loading;
 }
 

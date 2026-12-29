@@ -105,6 +105,7 @@ const IDB_STORE = "kv";
 const IDB_KEY = "saved-playlists";
 
 let hydrated = false;
+let revision = 0;
 let playlists: SavedPlaylist[] = [];
 let snapshotCache: SavedPlaylist[] | undefined;
 
@@ -112,29 +113,41 @@ function invalidateSnapshotCache(): void {
   snapshotCache = undefined;
 }
 
+function safeGetItem(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
 function backupToIDB(): void {
   if (typeof indexedDB === "undefined") return;
   try {
     const request = indexedDB.open(IDB_DB, 1);
     request.onupgradeneeded = () => {
-      request.result.createObjectStore(IDB_STORE);
+      if (!request.result.objectStoreNames.contains(IDB_STORE)) {
+        request.result.createObjectStore(IDB_STORE);
+      }
     };
+    request.onerror = () => undefined;
+    request.onblocked = () => undefined;
     request.onsuccess = () => {
       const db = request.result;
-      if (!db.objectStoreNames.contains(IDB_STORE)) return;
+      if (!db.objectStoreNames.contains(IDB_STORE)) {
+        db.close();
+        return;
+      }
       try {
         const tx = db.transaction(IDB_STORE, "readwrite");
-        let activePlaylistId: string | null = null;
-        try {
-          activePlaylistId = localStorage.getItem(ACTIVE_KEY);
-        } catch {
-          // The playlist backup still survives when local storage is blocked.
-        }
+        const activePlaylistId = safeGetItem(ACTIVE_KEY);
         tx.objectStore(IDB_STORE).put(
           { playlists, activePlaylistId, savedAt: Date.now() },
           IDB_KEY,
         );
         tx.oncomplete = () => db.close();
+        tx.onerror = () => db.close();
+        tx.onabort = () => db.close();
       } catch {
         db.close();
       }
@@ -146,61 +159,109 @@ function backupToIDB(): void {
 
 function restoreFromIDB(): void {
   if (typeof indexedDB === "undefined" || typeof window === "undefined") return;
-  const shouldRestorePlaylists = localStorage.getItem(STORAGE_KEY) === null;
-  const shouldRestoreActivePlaylist = localStorage.getItem(ACTIVE_KEY) === null;
+  const shouldRestorePlaylists = safeGetItem(STORAGE_KEY) === null;
+  const shouldRestoreActivePlaylist = safeGetItem(ACTIVE_KEY) === null;
   if (!shouldRestorePlaylists && !shouldRestoreActivePlaylist) return;
-  const request = indexedDB.open(IDB_DB, 1);
-  request.onupgradeneeded = () => {
-    request.result.createObjectStore(IDB_STORE);
-  };
-  request.onsuccess = () => {
-    const db = request.result;
-    if (!db.objectStoreNames.contains(IDB_STORE)) return;
-    const tx = db.transaction(IDB_STORE, "readonly");
-    const get = tx.objectStore(IDB_STORE).get(IDB_KEY);
-    get.onsuccess = () => {
-      db.close();
-      const backup = get.result as
-        | {
-            playlists?: SavedPlaylist[];
-            activePlaylistId?: string | null;
-          }
-        | undefined;
-      if (!backup?.playlists) return;
-      let restored = false;
-      if (localStorage.getItem(STORAGE_KEY) === null) {
-        playlists = backup.playlists;
-        invalidateSnapshotCache();
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(playlists));
-        } catch {
-          // Keep the in-memory copy only.
-        }
-        restored = true;
+  const restoreRevision = revision;
+  try {
+    const request = indexedDB.open(IDB_DB, 1);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains(IDB_STORE)) {
+        request.result.createObjectStore(IDB_STORE);
       }
-      if (
-        localStorage.getItem(ACTIVE_KEY) === null &&
-        backup.activePlaylistId &&
-        backup.playlists.some(
-          (playlist) => playlist.id === backup.activePlaylistId,
-        )
-      ) {
-        try {
-          localStorage.setItem(ACTIVE_KEY, backup.activePlaylistId);
-          restored = true;
-        } catch {
-          // Keep the active selection in the IndexedDB backup.
-        }
-      }
-      if (restored) window.dispatchEvent(new CustomEvent(EVENT_NAME));
     };
-  };
+    request.onerror = () => undefined;
+    request.onblocked = () => undefined;
+    request.onsuccess = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(IDB_STORE)) {
+        db.close();
+        return;
+      }
+      try {
+        const tx = db.transaction(IDB_STORE, "readonly");
+        const get = tx.objectStore(IDB_STORE).get(IDB_KEY);
+        let closed = false;
+        const closeDb = () => {
+          if (closed) return;
+          closed = true;
+          db.close();
+        };
+        tx.oncomplete = closeDb;
+        tx.onerror = closeDb;
+        tx.onabort = closeDb;
+        get.onerror = closeDb;
+        get.onsuccess = () => {
+          closeDb();
+          if (revision !== restoreRevision) return;
+          const backup = get.result as
+            | {
+                playlists?: SavedPlaylist[];
+                activePlaylistId?: string | null;
+              }
+            | undefined;
+          if (!backup?.playlists) return;
+          let restored = false;
+          if (safeGetItem(STORAGE_KEY) === null) {
+            playlists = backup.playlists;
+            invalidateSnapshotCache();
+            try {
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(playlists));
+            } catch {
+              // Keep the in-memory copy only.
+            }
+            restored = true;
+          }
+          if (
+            safeGetItem(ACTIVE_KEY) === null &&
+            backup.activePlaylistId &&
+            backup.playlists.some(
+              (playlist) => playlist.id === backup.activePlaylistId,
+            )
+          ) {
+            try {
+              localStorage.setItem(ACTIVE_KEY, backup.activePlaylistId);
+              restored = true;
+            } catch {
+              // Keep the active selection in the IndexedDB backup.
+            }
+          }
+          if (restored) window.dispatchEvent(new CustomEvent(EVENT_NAME));
+        };
+      } catch {
+        db.close();
+      }
+    };
+  } catch {
+    // Restore is best-effort.
+  }
+}
+
+function receiveStorage(event: StorageEvent): void {
+  if (
+    event.key !== STORAGE_KEY &&
+    event.key !== ACTIVE_KEY &&
+    event.key !== null
+  )
+    return;
+  if (event.storageArea && event.storageArea !== localStorage) return;
+  if (event.key === STORAGE_KEY || event.key === null) {
+    revision += 1;
+    try {
+      const parsed: unknown = JSON.parse(event.newValue ?? "[]");
+      playlists = Array.isArray(parsed) ? (parsed as SavedPlaylist[]) : [];
+    } catch {
+      return;
+    }
+    invalidateSnapshotCache();
+  }
+  window.dispatchEvent(new CustomEvent(EVENT_NAME));
 }
 
 function hydrate(): void {
   if (hydrated || typeof window === "undefined") return;
   hydrated = true;
-  const serialized = localStorage.getItem(STORAGE_KEY);
+  const serialized = safeGetItem(STORAGE_KEY);
   if (serialized) {
     try {
       const parsed: unknown = JSON.parse(serialized);
@@ -214,6 +275,7 @@ function hydrate(): void {
 
 function persist(): void {
   if (typeof window === "undefined") return;
+  revision += 1;
   invalidateSnapshotCache();
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(playlists));
@@ -241,10 +303,10 @@ export function subscribeSavedPlaylists(listener: () => void): () => void {
   if (typeof window === "undefined") return () => undefined;
   const onChange = () => listener();
   window.addEventListener(EVENT_NAME, onChange);
-  window.addEventListener("storage", onChange);
+  window.addEventListener("storage", receiveStorage);
   return () => {
     window.removeEventListener(EVENT_NAME, onChange);
-    window.removeEventListener("storage", onChange);
+    window.removeEventListener("storage", receiveStorage);
   };
 }
 

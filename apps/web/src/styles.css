@@ -63,7 +63,7 @@
 
 /* Keep Kidung, Suara Sejati, and Literatur search/filter toolbars persistent while scrolling */
 .hymn-page > .kidung-index-toolbar,
-.suara-page > .suara-toolbar,
+.suara-page .suara-toolbar,
 .literature-toolbar {
   position: sticky;
   top: var(--topbar-height);
@@ -80,7 +80,7 @@
 
 @media (max-width: 599px) {
   .hymn-page > .kidung-index-toolbar,
-  .suara-page > .suara-toolbar,
+  .suara-page .suara-toolbar,
   .literature-toolbar {
     padding: 8px 12px;
     margin-inline: -12px;
@@ -195,7 +195,7 @@
 .quick-nav-item.is-selected {
   border-color: var(--blue);
   background: var(--blue);
-  color: var(--on-accent);
+  color: var(--on-accent-strong, var(--on-accent));
   font-weight: 700;
   box-shadow: var(--shadow-sm);
   transform: scale(1.06);
@@ -205,8 +205,6 @@
   z-index: calc(var(--z-modal) + 12);
   border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
   background: color-mix(in srgb, var(--surface-glass) 92%, var(--surface));
-  -webkit-backdrop-filter: blur(18px) saturate(1.4);
-  backdrop-filter: blur(18px) saturate(1.4);
 }
 
 /* ── Polished Bible Menu Bacaan Drawer & Internal Settings Controls ── */
@@ -219,8 +217,6 @@
 .reader-hamburger-drawer {
   border-left: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
   background: color-mix(in srgb, var(--surface-glass) 96%, var(--surface));
-  -webkit-backdrop-filter: blur(22px) saturate(1.45);
-  backdrop-filter: blur(22px) saturate(1.45);
 }
 
 .hamburger-drawer-header {
@@ -399,12 +395,30 @@
 :root[data-theme="amoled"] .quick-nav-item.is-selected {
   border-color: var(--blue);
   background: var(--blue);
-  color: var(--on-accent);
+  color: var(--on-accent-strong, var(--on-accent));
 }
 
 :root[data-theme="dark"] .reader-hamburger-backdrop,
 :root[data-theme="amoled"] .reader-hamburger-backdrop {
   background: rgba(2, 6, 14, 0.56);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] .quick-nav-item {
+    border-color: color-mix(in srgb, var(--line) 72%, transparent);
+    background: color-mix(in srgb, var(--surface-elevated) 72%, transparent);
+    color: var(--ink);
+  }
+
+  :root[data-theme="system"] .quick-nav-item.is-selected {
+    border-color: var(--blue);
+    background: var(--blue);
+    color: var(--on-accent-strong, var(--on-accent));
+  }
+
+  :root[data-theme="system"] .reader-hamburger-backdrop {
+    background: rgba(2, 6, 14, 0.56);
+  }
 }
 
 :root[data-theme="sepia"] .quick-nav-item {
@@ -550,4 +564,15 @@
 .more-page .primary-button:active:not(:disabled),
 .more-page :is(.quiet-button, .secondary-button):active:not(:disabled) {
   transform: scale(0.98);
+}
+
+@media (pointer: coarse) {
+  .lyrics-ctrl-btn,
+  .lyrics-hdr-btn,
+  .pdf-key-btn,
+  .reader-back-pill,
+  .typography-step-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }

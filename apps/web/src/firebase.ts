@@ -1,6 +1,20 @@
 import { getApp, getApps, initializeApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+import {
+  getAuth,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+} from "firebase/auth";
+import {
+  doc,
+  getDoc,
+  getFirestore,
+  onSnapshot,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from "firebase/firestore";
 import firebaseConfig from "./firebase-applet-config.json";
 
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
@@ -8,6 +22,17 @@ const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+export {
+  doc,
+  getDoc,
+  onAuthStateChanged,
+  onSnapshot,
+  serverTimestamp,
+  setDoc,
+  signInWithPopup,
+  signOut,
+  updateDoc,
+};
 
 export enum OperationType {
   CREATE = "create",
@@ -25,6 +50,11 @@ export interface FirestoreErrorInfo {
   signedIn: boolean;
 }
 
+function redactFirestorePath(path: string | null): string | null {
+  if (!path) return path;
+  return path.replace(/^((?:cloudSync|users)\/)[^/]+/, "$1[redacted]");
+}
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
@@ -33,7 +63,7 @@ export function handleFirestoreError(
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     operationType,
-    path,
+    path: redactFirestorePath(path),
     signedIn: Boolean(auth.currentUser),
   };
   const serialized = JSON.stringify(errInfo);

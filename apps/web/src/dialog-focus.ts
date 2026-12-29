@@ -155,13 +155,31 @@ export function useDialogFocus({
         ? dialogLayers.lastIndexOf(dialogLayer)
         : -1;
       if (layerIndex >= 0) dialogLayers.splice(layerIndex, 1);
-      // StrictMode replays effects while the dialog is still mounted.
-      if (dialogRef.current || !wasOpenRef.current) return;
+    };
+  }, [dialogRef, initialFocusSelector, open, openerRef]);
+
+  useEffect(() => {
+    if (open) {
+      wasOpenRef.current = true;
+      return;
+    }
+    if (!wasOpenRef.current) return;
+    wasOpenRef.current = false;
+    const frame = window.requestAnimationFrame(() => {
+      restoreDialogFocus(openerRef, fallbackSelectorRef.current);
+      openerRef.current = null;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [open, openerRef]);
+
+  useEffect(() => {
+    return () => {
+      if (!wasOpenRef.current) return;
       wasOpenRef.current = false;
       window.requestAnimationFrame(() => {
         restoreDialogFocus(openerRef, fallbackSelectorRef.current);
         openerRef.current = null;
       });
     };
-  }, [dialogRef, initialFocusSelector, open, openerRef]);
+  }, [openerRef]);
 }

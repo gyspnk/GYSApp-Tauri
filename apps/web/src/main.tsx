@@ -95,6 +95,11 @@ function releaseBootSplash() {
   const root = document.documentElement;
   if (root.dataset.boot === "ready") return;
   root.dataset.boot = "ready";
+  try {
+    window.sessionStorage.removeItem("gys_chunk_reload");
+  } catch {
+    // Ignore restricted sessionStorage.
+  }
   const splash = document.getElementById("boot-splash");
   if (!splash) {
     mountDeferredUiEnhancements();

@@ -211,7 +211,7 @@ export function describeUnmatchedTrackingFrame(
   });
   const keys = [...Object.keys(record), ...nested].sort().join(",");
   const raw = JSON.stringify(payload)
-    .replace(/[0-9]{5,}/g, "…")
+    .replace(/[0-9]{4,}/g, "…")
     .slice(0, 300);
   return `unmatched frame for ${reference.length} digit reference (keys=${keys}) ${raw}`;
 }

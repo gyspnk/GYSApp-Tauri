@@ -478,9 +478,9 @@ test.describe("Quiet Sanctuary accessibility release gate", () => {
     await page.getByRole("combobox", { name: "Language", exact: true }).click();
     await page.getByRole("option", { name: "中文", exact: true }).click();
     await expect(
-      page.getByRole("button", { name: "打开信仰要点 1笔记" }),
+      page.getByRole("button", { name: "打开信仰要点 1 的笔记" }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "打开信仰要点 1笔记" }).click();
+    await page.getByRole("button", { name: "打开信仰要点 1 的笔记" }).click();
     await expect(page.getByRole("dialog", { name: "要点 1" })).toBeVisible();
     await expect(
       page.getByRole("button", { name: "关闭信仰要点" }),
@@ -848,11 +848,10 @@ for (const theme of ["dark", "sepia", "amoled"]) {
 const THEME_ROUTES = [
   "/",
   "/bible",
-  "/bible/kejadian/1",
+  "/bible?book=kejadian&chapter=1",
   "/kidung",
   "/kidung?section=playlist",
   "/kidung/hymn-001",
-  "/kidung?section=playlist",
   "/suara",
   "/suara/147-menapaki-tiga-iman",
   "/iman",
@@ -867,6 +866,8 @@ for (const theme of ["light", "dark", "sepia", "amoled"]) {
     page,
   }) => {
     test.setTimeout(300_000);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.route(/^https:\/\//, (route) => route.abort());
     await page.addInitScript((value) => {
       window.localStorage.setItem(
         "gys-shell-settings-v1",
@@ -876,7 +877,13 @@ for (const theme of ["light", "dark", "sepia", "amoled"]) {
     for (const route of THEME_ROUTES) {
       await page.goto(`/GYSApp-Tauri${route}`);
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-      await page.waitForTimeout(900);
+      await expect(page.locator("#main-content")).toBeVisible();
+      await page.evaluate(async () => {
+        await document.fonts?.ready;
+        await new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        );
+      });
       const results = await new AxeBuilder({ page })
         .withTags(["wcag2aa"])
         .analyze();

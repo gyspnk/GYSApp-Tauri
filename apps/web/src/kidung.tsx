@@ -661,7 +661,7 @@ export function HymnDetail({
   );
   useEffect(() => {
     return () => {
-      if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+      if (pdfUrl?.startsWith("blob:")) URL.revokeObjectURL(pdfUrl);
     };
   }, [pdfUrl]);
   useEffect(() => {
@@ -1542,7 +1542,7 @@ export function HymnDetail({
       setPdfSource(asset.source);
       setPdfVersion(asset.sourceVersion);
       setPdfUrl((previous) => {
-        if (previous) URL.revokeObjectURL(previous);
+        if (previous?.startsWith("blob:")) URL.revokeObjectURL(previous);
         return nextUrl;
       });
       setPdfStatus("ready");
@@ -2158,7 +2158,7 @@ export function HymnDetail({
                             "kidung.decreaseSpacing",
                           )}
                         >
-                          − Spasi
+                          {translate(locale, "kidung.spacingDecreaseShort")}
                         </button>
                         <button
                           type="button"
@@ -2182,7 +2182,7 @@ export function HymnDetail({
                             "kidung.increaseSpacing",
                           )}
                         >
-                          + Spasi
+                          {translate(locale, "kidung.spacingIncreaseShort")}
                         </button>
                         <button
                           type="button"
@@ -2542,11 +2542,15 @@ export function HymnDetail({
                       >
                         <div className="pdf-key-control">
                           <button
+                            id="pdf-key-trigger"
                             type="button"
                             className="viewer-chrome-button pdf-key-btn"
                             onClick={() => setPdfKeyMenuOpen((open) => !open)}
                             aria-expanded={pdfKeyMenuOpen}
                             aria-haspopup="listbox"
+                            aria-controls={
+                              pdfKeyMenuPresent ? "pdf-key-listbox" : undefined
+                            }
                             aria-label={translate(locale, "kidung.key")}
                             title={translate(locale, "kidung.key")}
                           >
@@ -2555,12 +2559,50 @@ export function HymnDetail({
                           {pdfKeyMenuPresent && (
                             <div
                               ref={pdfKeyMenuRef}
+                              id="pdf-key-listbox"
                               className="pdf-key-dropdown"
                               data-menu-open={pdfKeyMenuOpen}
                               inert={!pdfKeyMenuOpen}
                               aria-hidden={!pdfKeyMenuOpen}
                               role="listbox"
                               aria-label={translate(locale, "kidung.key")}
+                              onKeyDown={(event) => {
+                                const options = Array.from(
+                                  event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                                    'button[role="option"]:not(:disabled)',
+                                  ),
+                                );
+                                if (!options.length) return;
+                                const currentIndex = options.indexOf(
+                                  document.activeElement as HTMLButtonElement,
+                                );
+                                if (event.key === "ArrowDown") {
+                                  event.preventDefault();
+                                  options[
+                                    (currentIndex + 1 + options.length) %
+                                      options.length
+                                  ]?.focus();
+                                } else if (event.key === "ArrowUp") {
+                                  event.preventDefault();
+                                  options[
+                                    (currentIndex - 1 + options.length) %
+                                      options.length
+                                  ]?.focus();
+                                } else if (event.key === "Home") {
+                                  event.preventDefault();
+                                  options[0]?.focus();
+                                } else if (event.key === "End") {
+                                  event.preventDefault();
+                                  options[options.length - 1]?.focus();
+                                } else if (event.key === "Escape") {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                  setPdfKeyMenuOpen(false);
+                                  document
+                                    .getElementById("pdf-key-trigger")
+                                    ?.focus({ preventScroll: true });
+                                }
+                              }}
                             >
                               {Array.from({ length: 12 }, (_, value) => (
                                 <button
@@ -2582,6 +2624,9 @@ export function HymnDetail({
                                       ),
                                     );
                                     setPdfKeyMenuOpen(false);
+                                    document
+                                      .getElementById("pdf-key-trigger")
+                                      ?.focus({ preventScroll: true });
                                   }}
                                 >
                                   {chordKeyName(value, accidental)}
