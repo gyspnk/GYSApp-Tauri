@@ -104,9 +104,11 @@ test("a refusing Edge relay speaks through the device voice without an error", a
     )
     .toBeGreaterThanOrEqual(3);
 
-  // "TTS sistem" is the player's own name for the device voice; the visible
-  // verse progress proves the player is not in its error state.
-  await expect(media.locator(".media-meta small")).toContainText("TTS sistem");
+  // The visible verse progress and active label prove the player switched to
+  // the device voice without entering an error state.
+  await expect(media.locator(".media-meta small")).toContainText(
+    "Membacakan Alkitab",
+  );
   await expect(media.locator(".media-meta > span")).toHaveText(
     /Ayat \d+ dari 31/,
   );

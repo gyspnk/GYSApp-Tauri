@@ -2037,27 +2037,6 @@ export function BiblePage({ locale }: { locale: Locale }) {
               </div>,
               fixedOverlayRoot(),
             )}
-          <div className="reader-pagination">
-            <button
-              className="quiet-button"
-              type="button"
-              onClick={() => navigateBy(-1)}
-              disabled={!findNextTarget(books, book, chapter, -1)}
-            >
-              {translate(locale, "bible.previous")}
-            </button>
-            <span>
-              {book.name} {chapter}
-            </span>
-            <button
-              className="quiet-button"
-              type="button"
-              onClick={() => navigateBy(1)}
-              disabled={!nextTarget}
-            >
-              {translate(locale, "bible.next")}
-            </button>
-          </div>
         </section>
       )}
       <BibleNotesPopup
@@ -2140,11 +2119,6 @@ export function BiblePage({ locale }: { locale: Locale }) {
                     )}`
                   : cleanVerse(toolbarVerse)}
               </span>
-              {!multiMode && (
-                <small className="selected-verse-hint">
-                  {translate(locale, "bible.multiHint")}
-                </small>
-              )}
             </div>
             <div className="selected-verse-actions">
               <button

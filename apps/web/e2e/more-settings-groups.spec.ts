@@ -15,11 +15,7 @@ test("settings read as three labelled groups with compact, touch-sized rows", as
   const list = page.locator(".more-settings-list");
   await expect(list).toBeVisible();
 
-  for (const label of [
-    "Akun & tampilan",
-    "Konten & unduhan",
-    "Tentang & Bantuan",
-  ]) {
+  for (const label of ["Akun & tampilan", "Konten & unduhan", "Bantuan"]) {
     await expect(
       list.getByRole("heading", { name: label, exact: true }),
     ).toBeVisible();

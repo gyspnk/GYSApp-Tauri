@@ -596,9 +596,6 @@ export function FaithPage({ locale }: { locale: Locale }) {
                   onClick={(event) => event.stopPropagation()}
                 >
                   <div className="faith-modal-header">
-                    <span className="faith-selection-number">
-                      {active.number.padStart(2, "0")}
-                    </span>
                     <strong>
                       {translate(locale, "faith.topic", {
                         number: active.number,
@@ -622,13 +619,16 @@ export function FaithPage({ locale }: { locale: Locale }) {
                     >
                       {translate(locale, "faith.copySection")}
                     </button>
-                    <button
-                      className="quiet-button"
-                      type="button"
-                      onClick={share}
-                    >
-                      {translate(locale, "faith.copyShare")}
-                    </button>
+                    {typeof navigator !== "undefined" &&
+                      typeof navigator.share === "function" && (
+                        <button
+                          className="quiet-button"
+                          type="button"
+                          onClick={share}
+                        >
+                          {translate(locale, "faith.copyShare")}
+                        </button>
+                      )}
                     <button
                       className={`quiet-button${hasNote(active.number) ? " has-note" : ""}`}
                       type="button"
@@ -648,11 +648,8 @@ export function FaithPage({ locale }: { locale: Locale }) {
                         </button>
                         {activeProgress && (
                           <span className="faith-read-more-progress">
-                            {translate(locale, "faith.progress", {
+                            {translate(locale, "faith.resumeProgress", {
                               page: activeProgress.page,
-                            })}{" "}
-                            ·{" "}
-                            {translate(locale, "faith.progressTitle", {
                               percent: activeProgress.percent,
                             })}
                           </span>
@@ -683,10 +680,11 @@ export function FaithPage({ locale }: { locale: Locale }) {
             >
               <div className="bible-notes-header">
                 <div>
-                  <small>{translate(locale, "faith.note")}</small>
                   <strong>
                     {active
-                      ? `${translate(locale, "faith.topic", { number: active.number })}`
+                      ? translate(locale, "faith.topic", {
+                          number: active.number,
+                        })
                       : translate(locale, "faith.note")}
                   </strong>
                 </div>
@@ -707,12 +705,7 @@ export function FaithPage({ locale }: { locale: Locale }) {
               <div className="bible-notes-body">
                 {active && (
                   <div className="bible-selection-panel">
-                    <strong>
-                      {translate(locale, "faith.topic", {
-                        number: active.number,
-                      })}{" "}
-                      · {active.text.split(/[.!?]/)[0]}
-                    </strong>
+                    <strong>{active.text.split(/[.!?]/)[0]}</strong>
                     <label className="bible-note-field">
                       <span>{translate(locale, "faith.note")}</span>
                       <textarea

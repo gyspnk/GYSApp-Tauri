@@ -39,7 +39,6 @@ import {
   signOutEgys,
   subscribeEgysProfile,
   trackEgysProfileSeen,
-  type EgysSessionTrace,
 } from "./egys.js";
 import { EgysGoogleButton } from "./egys-google-button.js";
 import { EgysWhatsApp } from "./egys-whatsapp.js";
@@ -114,9 +113,7 @@ function distributedAssetStateLabel(
     case "available":
       return translate(locale, "more.assetNotDownloaded");
     case "installed":
-      return translate(locale, "more.assetStored", {
-        version: asset.installedVersion ?? asset.item?.version ?? "?",
-      });
+      return translate(locale, "more.assetStored");
     case "update":
       return translate(locale, "more.assetUpdateAvailable", {
         version: asset.item?.version ?? "?",
@@ -161,7 +158,9 @@ function DistributedAssetPanel({
     () =>
       ASSET_GROUPS.map((group) => ({
         ...group,
-        items: assets.filter((asset) => asset.kind === group.key),
+        items: assets.filter(
+          (asset) => asset.kind === group.key && asset.state !== "bundled",
+        ),
       })).filter((group) => group.items.length > 0),
     [assets],
   );
@@ -174,9 +173,9 @@ function DistributedAssetPanel({
         </div>
       </div>
       {!downloadAvailable && (
-        <div className="inline-error" role="status">
+        <p className="catalog-note distributed-download-note" role="status">
           {translate(locale, "more.downloadUnavailable")}
-        </div>
+        </p>
       )}
       <div className="distributed-assets-list">
         {loading && (
@@ -184,7 +183,7 @@ function DistributedAssetPanel({
             {translate(locale, "more.loadingAssets")}
           </small>
         )}
-        {!loading && assets.length === 0 && (
+        {!loading && groups.length === 0 && (
           <small className="account-sync-note">
             {translate(locale, "more.noAdditionalAssets")}
           </small>
@@ -198,6 +197,10 @@ function DistributedAssetPanel({
             </div>
             {group.items.map((asset) => {
               const busy = busyCode === asset.code;
+              const displayTitle =
+                asset.kind === "soundfont"
+                  ? translate(locale, "more.soundfontPackTitle")
+                  : asset.title;
               const percent =
                 busy && progress?.total
                   ? Math.min(
@@ -211,7 +214,7 @@ function DistributedAssetPanel({
                     className="distributed-asset-copy"
                     title={distributedAssetStateLabel(locale, asset)}
                   >
-                    <strong>{asset.title}</strong>
+                    <strong>{displayTitle}</strong>
                     <small>
                       {asset.state === "update"
                         ? `${distributedAssetStateLabel(locale, asset)}${
@@ -231,7 +234,7 @@ function DistributedAssetPanel({
                           locale,
                           "more.assetDownloadAction",
                           {
-                            title: asset.title,
+                            title: displayTitle,
                           },
                         )}
                       />
@@ -261,14 +264,14 @@ function DistributedAssetPanel({
                             asset.state === "update"
                               ? "more.assetUpdateAction"
                               : "more.assetRedownloadAction",
-                            { title: asset.title },
+                            { title: displayTitle },
                           )}
                           title={translate(
                             locale,
                             asset.state === "update"
                               ? "more.assetUpdateAction"
                               : "more.assetRedownloadAction",
-                            { title: asset.title },
+                            { title: displayTitle },
                           )}
                         >
                           <Icon name="download" size={18} />
@@ -296,11 +299,11 @@ function DistributedAssetPanel({
                           locale,
                           "more.assetDownloadAction",
                           {
-                            title: asset.title,
+                            title: displayTitle,
                           },
                         )}
                         title={translate(locale, "more.assetDownloadAction", {
-                          title: asset.title,
+                          title: displayTitle,
                         })}
                       >
                         <Icon name="download" size={18} />
@@ -421,9 +424,6 @@ export function MorePage({
   const [accountProfile, setAccountProfile] = useState<
     AccountProfile | undefined
   >(() => readCachedEgysProfile());
-  const [egysSession, setEgysSession] = useState<EgysSessionTrace | undefined>(
-    () => readEgysSessionTrace(),
-  );
   const [accountLoading, setAccountLoading] = useState(
     () => !readCachedEgysProfile(),
   );
@@ -431,7 +431,6 @@ export function MorePage({
     () =>
       subscribeEgysProfile(() => {
         setAccountProfile(readCachedEgysProfile());
-        setEgysSession(readEgysSessionTrace());
       }),
     [],
   );
@@ -587,7 +586,7 @@ export function MorePage({
           setEgysUnavailable(false);
           if (profile) {
             saveEgysProfile(profile);
-            setEgysSession(trackEgysProfileSeen(profile));
+            trackEgysProfileSeen(profile);
           }
           show(
             profile
@@ -619,7 +618,6 @@ export function MorePage({
     const cached = readCachedEgysProfile();
     if (cached) {
       setAccountProfile(cached);
-      setEgysSession(readEgysSessionTrace());
     } else {
       // Check if there is an existing session trace to reconstruct active profile
       const trace = readEgysSessionTrace();
@@ -645,12 +643,11 @@ export function MorePage({
           setAccountProfile(profile);
           saveEgysProfile(profile);
           setEgysUnavailable(false);
-          setEgysSession(trackEgysProfileSeen(profile));
+          trackEgysProfileSeen(profile);
         } else {
           clearEgysProfile();
           clearEgysSessionTrace();
           setAccountProfile(undefined);
-          setEgysSession(undefined);
         }
       })
       .catch((error: unknown) => {
@@ -669,7 +666,7 @@ export function MorePage({
     if (!profile) throw new Error("e-GYS profile was not returned");
     setAccountProfile(profile);
     saveEgysProfile(profile);
-    setEgysSession(trackEgysProfileSeen(profile));
+    trackEgysProfileSeen(profile);
     setEgysProvider(undefined);
     setWhatsAppNotice("");
   }, []);
@@ -722,7 +719,9 @@ export function MorePage({
         .catch((error) => {
           if (generation !== providerGeneration.current) return;
           setEgysGoogleError(
-            error instanceof Error ? error.message : "Apple login unavailable",
+            error instanceof Error
+              ? error.message
+              : translate(locale, "more.appleUnavailable"),
           );
         });
   };
@@ -737,7 +736,7 @@ export function MorePage({
         if (!profile) throw new Error("e-GYS profile was not returned");
         setAccountProfile(profile);
         saveEgysProfile(profile);
-        setEgysSession(trackEgysProfileSeen(profile));
+        trackEgysProfileSeen(profile);
         show(translate(locale, "more.greeting", { name: profile.displayName }));
       } catch (error) {
         recordDiagnostic("error", "egys.google-login.complete", error);
@@ -1232,29 +1231,20 @@ export function MorePage({
                       <dd>{accountProfile.membershipNo}</dd>
                     </div>
                   )}
-                  {accountProfile.memberStatus && (
-                    <div className="member-card-field">
-                      <dt>{translate(locale, "more.membershipStatus")}</dt>
-                      <dd>{accountProfile.memberStatus}</dd>
-                    </div>
-                  )}
+                  {accountProfile.memberStatus &&
+                    accountProfile.isMember !== true && (
+                      <div className="member-card-field">
+                        <dt>{translate(locale, "more.membershipStatus")}</dt>
+                        <dd>{accountProfile.memberStatus}</dd>
+                      </div>
+                    )}
                   {accountProfile.email && (
                     <div className="member-card-field">
-                      <dt>Email</dt>
+                      <dt>{translate(locale, "more.email")}</dt>
                       <dd>{accountProfile.email}</dd>
                     </div>
                   )}
                 </dl>
-                {egysSession?.userId === accountProfile.id && (
-                  <small className="member-card-trace">
-                    {translate(locale, "more.lastLogin")}{" "}
-                    {new Date(egysSession.lastSeenAt).toLocaleString(locale)} ·{" "}
-                    {translate(locale, "more.detectedSince")}{" "}
-                    {new Date(egysSession.firstLoginAt).toLocaleDateString(
-                      locale,
-                    )}
-                  </small>
-                )}
                 <div className="member-card-actions">
                   <button
                     type="button"
@@ -1262,7 +1252,6 @@ export function MorePage({
                     onClick={() => {
                       void signOutEgys().then(() => {
                         setAccountProfile(undefined);
-                        setEgysSession(undefined);
                         show(translate(locale, "more.sessionSignedOut"));
                       });
                     }}
@@ -1326,14 +1315,15 @@ export function MorePage({
                 {egysProvider === "apple" && (
                   <div className="egys-inline-login">
                     <span role={egysGoogleError ? "alert" : "status"}>
-                      {egysGoogleError || "Menunggu Apple…"}
+                      {egysGoogleError ||
+                        translate(locale, "more.appleWaiting")}
                     </span>
                     <button
                       type="button"
                       className="text-button"
                       onClick={cancelEgysProvider}
                     >
-                      Batal
+                      {translate(locale, "common.cancel")}
                     </button>
                   </div>
                 )}
@@ -1597,7 +1587,6 @@ export function MorePage({
               {storageUsage
                 ? translate(locale, "more.storageUsed", {
                     used: formatBytes(storageUsage.used, locale),
-                    quota: formatBytes(storageUsage.quota, locale),
                   })
                 : translate(locale, "more.storageUnknown")}
             </p>
@@ -1610,35 +1599,22 @@ export function MorePage({
                   <div>
                     <h2>{translate(locale, "more.localPack")}</h2>
                   </div>
-                  <span className="pack-badge">
-                    {translate(locale, "more.ready")}
-                  </span>
                 </div>
-                <p>{translate(locale, "more.localPackDescription")}</p>
-                <div className="pack-stats">
-                  <span>
-                    <strong>{manifest?.bible ?? "TB"}</strong>
-                    <small>{translate(locale, "more.translations")}</small>
-                  </span>
-                  <span>
-                    <strong>{manifest?.hymns ?? "—"}</strong>
-                    <small>{translate(locale, "more.songs")}</small>
-                  </span>
-                  <span>
-                    <strong>
-                      {manifest
-                        ? formatBytes(
-                            manifest.items.reduce(
-                              (sum, item) => sum + item.bytes,
-                              0,
-                            ),
-                            locale,
-                          )
-                        : "—"}
-                    </strong>
-                    <small>{translate(locale, "more.corePack")}</small>
-                  </span>
-                </div>
+                <p>
+                  {translate(locale, "more.localPackSummary", {
+                    bible: manifest?.bible ?? "TB",
+                    hymns: String(manifest?.hymns ?? "—"),
+                    size: manifest
+                      ? formatBytes(
+                          manifest.items.reduce(
+                            (sum, item) => sum + item.bytes,
+                            0,
+                          ),
+                          locale,
+                        )
+                      : "—",
+                  })}
+                </p>
                 <div className="pack-manager-actions">
                   <button
                     className="quiet-button"
@@ -1710,11 +1686,6 @@ export function MorePage({
               className="more-card more-card-wide device-data-tools"
               data-testid="device-data-tools"
             >
-              <div className="device-data-summary">
-                <span>
-                  <strong>{translate(locale, "more.deviceData")}</strong>
-                </span>
-              </div>
               <div className="device-data-body">
                 <div>
                   <strong>{translate(locale, "more.resetDevice")}</strong>
@@ -1742,7 +1713,9 @@ export function MorePage({
             </span>
             {cloudSync.user && (
               <span className="more-setting-summary">
-                {cloudSync.enabled ? "Live" : "Firebase"}
+                {cloudSync.enabled
+                  ? translate(locale, "cloudSync.activeShort")
+                  : translate(locale, "cloudSync.paused")}
               </span>
             )}
             <Icon name="chevronDown" size={18} />
@@ -1753,7 +1726,7 @@ export function MorePage({
         </details>
 
         <h2 className="more-settings-group">
-          {translate(locale, "more.categoryAbout")}
+          {translate(locale, "more.groupHelp")}
         </h2>
 
         <details className="more-setting-section" data-setting="about">
@@ -1764,7 +1737,6 @@ export function MorePage({
             <span className="more-setting-copy">
               <strong>{translate(locale, "more.categoryAbout")}</strong>
             </span>
-            {buildId && <span className="more-setting-summary">{buildId}</span>}
             <Icon name="chevronDown" size={18} />
           </summary>
           <div className="more-settings-content">

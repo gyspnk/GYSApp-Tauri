@@ -1146,7 +1146,7 @@ test.describe("responsive reader navigation", () => {
       page.getByRole("combobox", { name: "Tema", exact: true }),
     ).toHaveCount(0);
     const link = page.getByRole("link", {
-      name: "Tema diatur di Pengaturan Tampilan →",
+      name: "Pengaturan tampilan →",
       exact: true,
     });
     await expect(link).toHaveAttribute(
@@ -1250,9 +1250,6 @@ test.describe("responsive reader navigation", () => {
         await speechToggle.click();
         await expect(
           page.getByRole("combobox", { name: selected.engine, exact: true }),
-        ).toBeVisible();
-        await expect(
-          page.getByPlaceholder(selected.endpoint, { exact: true }),
         ).toBeVisible();
         await expect.poll(() => hasNoHorizontalOverflow(page)).toBe(true);
       }

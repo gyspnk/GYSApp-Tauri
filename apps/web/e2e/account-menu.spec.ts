@@ -62,7 +62,10 @@ for (const width of [390, 768, 1440]) {
       route.fulfill({ json: { ok: true } }),
     );
     await menu.getByRole("button", { name: "Keluar", exact: true }).click();
-    await expect(menu.locator(".account-menu-provider")).toHaveCount(2);
+    await expect(
+      menu.getByRole("link", { name: "Metode masuk lainnya", exact: true }),
+    ).toBeVisible();
+    await expect(menu.locator(".account-menu-provider")).toHaveCount(0);
     await expect(
       account.getByText("Maria Wijaya", { exact: true }),
     ).toHaveCount(0);
@@ -112,7 +115,9 @@ test("header Google signs in directly and refreshes its account information", as
   await expect(page.locator('[role="dialog"]')).toHaveCount(0);
 });
 
-test("the three sign-in rows share one shape", async ({ page }) => {
+test("the account popover keeps Google sign-in and one link for other methods", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   // Google draws its own control; stub one so the geometry comparison is real.
   await page.route("https://accounts.google.com/gsi/client*", (route) =>
@@ -140,33 +145,21 @@ test("the three sign-in rows share one shape", async ({ page }) => {
   await expect(menu).toHaveAttribute("data-menu-open", "true");
 
   await expect(menu.getByText("WhatsApp · Apple")).toHaveCount(0);
-  const rows = menu.locator(
-    ".account-menu-login > .egys-google-control, .account-menu-login > .account-menu-provider",
-  );
-  await expect(rows).toHaveCount(3);
-  await expect(rows.nth(1)).toContainText("WhatsApp");
-  await expect(rows.nth(2)).toContainText("Apple");
+  await expect(menu.locator(".account-menu-provider")).toHaveCount(0);
+  const google = menu.locator(".account-menu-login > .egys-google-control");
+  const other = menu.getByRole("link", {
+    name: "Metode masuk lainnya",
+    exact: true,
+  });
+  await expect(google).toBeVisible();
+  await expect(other).toBeVisible();
 
-  const boxes = await rows.evaluateAll((elements) =>
-    elements.map((element) => {
-      const box = element.getBoundingClientRect();
-      const style = getComputedStyle(element);
-      return {
-        width: Math.round(box.width),
-        height: Math.round(box.height),
-        radius: style.borderRadius,
-        // The hairline may be a border or an inset shadow: the Google row paints
-        // it with a shadow so its inner press target keeps the full 44 px.
-        hairline:
-          parseFloat(style.borderTopWidth) > 0 || /inset/.test(style.boxShadow),
-      };
-    }),
-  );
-  for (const box of boxes) {
-    expect(box.width).toBe(boxes[0]!.width);
-    expect(Math.abs(box.height - boxes[0]!.height)).toBeLessThanOrEqual(1);
-    expect(box.height).toBeGreaterThanOrEqual(44);
-    expect(box.hairline, "every row paints one hairline").toBe(true);
-  }
-  expect(boxes[1]!.radius).toBe(boxes[2]!.radius);
+  const [googleBox, otherBox] = await Promise.all([
+    google.boundingBox(),
+    other.boundingBox(),
+  ]);
+  expect(googleBox!.height).toBeGreaterThanOrEqual(44);
+  expect(otherBox!.height).toBeGreaterThanOrEqual(44);
+  expect(Math.round(googleBox!.width)).toBeGreaterThan(200);
+  expect(Math.round(otherBox!.width)).toBeGreaterThan(200);
 });

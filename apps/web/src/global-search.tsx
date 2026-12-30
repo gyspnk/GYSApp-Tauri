@@ -14,6 +14,7 @@ import {
   SauhPostSchema,
   SuaraSejatiFeedSchema,
   type LiteratureCatalog,
+  type LiteratureCategory,
   type HymnCatalogEntry,
   type SauhPost,
   type SuaraSejatiFeed,
@@ -21,6 +22,10 @@ import {
 import { translate, type Locale } from "./i18n.js";
 import { Icon, type IconName } from "./icons.js";
 import { recordDiagnostic } from "./diagnostics.js";
+import {
+  literatureCategoryLabel,
+  literatureCategoryLabels,
+} from "./literature-catalog.js";
 import {
   bibleBookNames,
   bibleVerseEntries,
@@ -147,7 +152,7 @@ function createIndex(
       id: item.id,
       kind: "suara",
       title: item.title,
-      detail: "Suara Sejati · tjc.org",
+      detail: "Suara Sejati",
       searchText,
       searchTextLower: searchText.toLowerCase(),
       href: `/suara/${encodeURIComponent(item.id)}`,
@@ -482,7 +487,7 @@ export function GlobalSearch({
     // Keep the polite live region mounted with a real sentence: assistive
     // technology needs a stable node, and an empty one is invisible.
     if (normalized.length < 2) {
-      return translate(locale, "search.hint");
+      return "";
     }
     if (!mergedResults.length) {
       return translate(locale, "search.empty", { query: normalized });
@@ -659,7 +664,17 @@ export function GlobalSearch({
                       {entry.kind === "hymn"
                         ? `${translate(locale, "nav.kidung")} · ${entry.detail}`
                         : entry.kind === "literature"
-                          ? `${translate(locale, "literature.title")} · ${entry.detail}`
+                          ? `${translate(locale, "literature.title")} · ${
+                              Object.hasOwn(
+                                literatureCategoryLabels,
+                                entry.detail,
+                              )
+                                ? literatureCategoryLabel(
+                                    locale,
+                                    entry.detail as LiteratureCategory | "all",
+                                  )
+                                : entry.detail
+                            }`
                           : entry.detail}
                     </small>
                   </span>

@@ -165,33 +165,6 @@ export function HymnSettingsPanel({ locale }: { locale: Locale }) {
         </label>
         <div className="kidung-settings-controls">
           <Select
-            value={viewPrefs.preloadCount}
-            onChange={(value) =>
-              applyViewPrefs({ ...viewPrefs, preloadCount: value })
-            }
-            label={translate(locale, "kidung.settingsPreloadCount")}
-            options={[
-              {
-                value: 1,
-                label: translate(locale, "kidung.settingsPreloadCountOption", {
-                  count: 1,
-                }),
-              },
-              {
-                value: 2,
-                label: translate(locale, "kidung.settingsPreloadCountOption", {
-                  count: 2,
-                }),
-              },
-              {
-                value: 3,
-                label: translate(locale, "kidung.settingsPreloadCountOption", {
-                  count: 3,
-                }),
-              },
-            ]}
-          />
-          <Select
             value={defaultPdfLayout}
             onChange={(value) => {
               setDefaultPdfLayout(value);

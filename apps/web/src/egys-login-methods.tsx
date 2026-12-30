@@ -131,21 +131,29 @@ export function EgysLoginMethods({
       </div>
       {googleAvailable && originNeedsGuidance && (
         <div className="egys-provider-guidance">
-          <p className="egys-google-origin-note" role="status">
-            {translate(locale, "more.googleOriginMismatch")}
-          </p>
-          <div className="egys-google-origin-row">
-            <code className="egys-google-origin-current">{origin}</code>
-            <button
-              type="button"
-              className="quiet-button egys-google-origin-copy"
-              onClick={copyOrigin}
-            >
-              {copied
-                ? translate(locale, "more.googleOriginCopied")
-                : translate(locale, "more.googleOriginCopy")}
-            </button>
-          </div>
+          {import.meta.env.DEV ? (
+            <>
+              <p className="egys-google-origin-note" role="status">
+                {translate(locale, "more.googleOriginMismatch")}
+              </p>
+              <div className="egys-google-origin-row">
+                <code className="egys-google-origin-current">{origin}</code>
+                <button
+                  type="button"
+                  className="quiet-button egys-google-origin-copy"
+                  onClick={copyOrigin}
+                >
+                  {copied
+                    ? translate(locale, "more.googleOriginCopied")
+                    : translate(locale, "more.googleOriginCopy")}
+                </button>
+              </div>
+            </>
+          ) : (
+            <p className="egys-google-origin-note" role="status">
+              {translate(locale, "more.googleOriginUnavailable")}
+            </p>
+          )}
         </div>
       )}
     </>

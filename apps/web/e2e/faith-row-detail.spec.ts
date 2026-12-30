@@ -35,8 +35,8 @@ test("the row keeps the statement and the sheet owns the PDF position", async ({
   const readMore = sheet.locator(".faith-read-more");
   await expect(readMore).toBeVisible();
   const position = sheet.locator(".faith-read-more-progress");
-  await expect(position).toContainText(/halaman 4/);
-  await expect(position).toContainText(/Progres 40%/);
+  await expect(position).toContainText(/Hal\. 4/);
+  await expect(position).toContainText(/40%/);
 });
 
 test("the statement reaches the page width instead of stopping at a measure", async ({

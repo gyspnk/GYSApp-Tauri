@@ -15,7 +15,6 @@ test("the offline row reports what the platform actually holds", async ({
   await page.goto("/GYSApp-Tauri/lainnya?section=offline");
   const note = page.locator(".more-storage-note");
   await expect(note).toContainText("12");
-  await expect(note).toContainText("1.024");
 });
 
 test("an honest unknown beats a made-up number", async ({ page }) => {

@@ -363,9 +363,6 @@ export function BibleHeader({
                               <span className="hamburger-section-label">
                                 {translate(locale, "bible.textSize")}
                               </span>
-                              <span className="hamburger-size-badge">
-                                {bibleHeader.fontSize}px
-                              </span>
                             </div>
                             <div className="hamburger-typography-stepper">
                               <button
@@ -598,30 +595,34 @@ export function BibleHeader({
                                     </Link>
                                   </p>
 
-                                  {speechSnapshot.engine === "edge" && (
-                                    <label className="drawer-speech-row">
-                                      <span className="drawer-speech-label">
-                                        {translate(
-                                          locale,
-                                          "bible.gatewayEndpoint",
-                                        )}{" "}
-                                        ({translate(locale, "bible.optional")})
-                                      </span>
-                                      <input
-                                        type="url"
-                                        className="drawer-speech-input"
-                                        placeholder={translate(
-                                          locale,
-                                          "bible.edgeEndpointPlaceholder",
-                                        )}
-                                        defaultValue={getCustomEdgeEndpoint()}
-                                        onBlur={(e) => {
-                                          setCustomEdgeEndpoint(e.target.value);
-                                          void speechPlayer.loadVoices();
-                                        }}
-                                      />
-                                    </label>
-                                  )}
+                                  {import.meta.env.DEV &&
+                                    speechSnapshot.engine === "edge" && (
+                                      <label className="drawer-speech-row">
+                                        <span className="drawer-speech-label">
+                                          {translate(
+                                            locale,
+                                            "bible.gatewayEndpoint",
+                                          )}{" "}
+                                          ({translate(locale, "bible.optional")}
+                                          )
+                                        </span>
+                                        <input
+                                          type="url"
+                                          className="drawer-speech-input"
+                                          placeholder={translate(
+                                            locale,
+                                            "bible.edgeEndpointPlaceholder",
+                                          )}
+                                          defaultValue={getCustomEdgeEndpoint()}
+                                          onBlur={(e) => {
+                                            setCustomEdgeEndpoint(
+                                              e.target.value,
+                                            );
+                                            void speechPlayer.loadVoices();
+                                          }}
+                                        />
+                                      </label>
+                                    )}
 
                                   <div className="drawer-speech-row">
                                     <div className="drawer-speech-row-header">

@@ -25,7 +25,7 @@ test("reset is secondary, guarded, and cancel-safe", async ({ page }) => {
   await expect(advanced).toBeVisible();
   await expect(page.locator(".more-setting-section details")).toHaveCount(0);
 
-  const reset = advanced.getByRole("button", { name: /reset perangkat/i });
+  const reset = advanced.getByRole("button", { name: /hapus data aplikasi/i });
   await expect(reset).toBeVisible();
 
   await reset.click();

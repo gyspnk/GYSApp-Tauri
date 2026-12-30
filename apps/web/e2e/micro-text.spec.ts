@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 // still reads as a label rather than a smudge.
 // The Bible's translation label sits inside a screen-reader-only heading, so it
 // is not painted and has no size to hold to a floor.
-const ROUTES = ["/", "/literatur"];
+const ROUTES = ["/sauh"];
 
 for (const width of [390, 1440]) {
   test(`eyebrows keep the micro-text floor at ${width}px`, async ({ page }) => {
@@ -23,6 +23,24 @@ for (const width of [390, 1440]) {
       );
     });
     await page.route(/^https:\/\//, (route) => route.abort());
+    await page.route("**/offline/sauh.json", (route) =>
+      route.fulfill({
+        json: {
+          items: [
+            {
+              id: "sauh-eyebrow-check",
+              title: "Renungan harian",
+              reference: "Yohanes 3:16",
+              verse: "Karena begitu besar kasih Allah akan dunia ini.",
+              body: "Konten renungan untuk pemeriksaan ukuran teks.",
+              url: "https://tjc.org/id/gerakan-baca-alkitab/sauh-eyebrow-check/",
+              updatedAt: new Date().toISOString(),
+              source: "tjc.org",
+            },
+          ],
+        },
+      }),
+    );
 
     for (const route of ROUTES) {
       await page.goto(`/GYSApp-Tauri${route}`);

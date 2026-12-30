@@ -426,8 +426,7 @@ export function SauhPage({ locale }: { locale: Locale }) {
           <>
             <p className="date-line">
               {translate(locale, "sauh.title")} ·{" "}
-              {translate(locale, "sauh.today")} ·{" "}
-              {translate(locale, "sauh.directSource")}
+              {translate(locale, "sauh.today")}
             </p>
             <h1>{state.post.title}</h1>
             <LazyImage

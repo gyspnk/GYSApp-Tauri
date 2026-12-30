@@ -114,12 +114,6 @@ export function HymnPlaylistPage({
   );
   const isPlayingQueue = isQueueSongActive && player.status === "playing";
   const autoNextMode = getAutoNextMode();
-  const isShuffleActive =
-    autoNextMode === "shuffle-playlist" || autoNextMode === "shuffle-all";
-  const isRepeatActive =
-    autoNextMode === "playlist" ||
-    autoNextMode === "one" ||
-    autoNextMode === "all";
 
   const handleTogglePlayQueue = () => {
     if (playlist.items.length === 0) return;
@@ -140,14 +134,6 @@ export function HymnPlaylistPage({
     if (!target) return;
     selectMidiPlaylistItem(targetIndex);
     void playMidiPlaylistItem(target.songId).catch(() => undefined);
-  };
-
-  const handleToggleShuffle = () => {
-    applyAutoNextMode(isShuffleActive ? "playlist" : "shuffle-playlist");
-  };
-
-  const handleToggleRepeat = () => {
-    applyAutoNextMode(isRepeatActive ? "off" : "playlist");
   };
 
   const importPlaylist = async (file: File | undefined) => {
@@ -304,142 +290,123 @@ export function HymnPlaylistPage({
               </h2>
               <p className="kidung-queue-hero-subtitle">
                 {playlist.items.length > 0
-                  ? `${translate(locale, "kidung.settingsSongCount", { count: playlist.items.length })} · ${
+                  ? `${translate(locale, "kidung.settingsSongCount", { count: playlist.items.length })}${
                       isPlayingQueue
-                        ? translate(locale, "kidung.selected")
-                        : translate(locale, "kidung.readyToPlay")
+                        ? ` · ${translate(locale, "kidung.selected")}`
+                        : ""
                     }`
                   : translate(locale, "kidung.emptyPlaylistBody")}
               </p>
             </div>
-            <div className="kidung-queue-transport">
-              <button
-                type="button"
-                className="icon-button kidung-queue-transport-btn"
-                aria-label={translate(locale, "media.previousSong")}
-                title={translate(locale, "media.previousSong")}
-                disabled={playlist.items.length < 2}
-                onClick={() =>
-                  void playPreviousMidiPlaylistItem().catch(() => undefined)
-                }
-              >
-                <Icon name="skipPrevious" size={18} />
-              </button>
-              <button
-                type="button"
-                className="primary-button kidung-queue-play-btn"
-                disabled={playlist.items.length === 0}
-                onClick={handleTogglePlayQueue}
-              >
-                <Icon name={isPlayingQueue ? "pause" : "play"} size={18} />
-                <span>
-                  {isPlayingQueue
-                    ? translate(locale, "shell.pause")
-                    : translate(locale, "shell.play")}
-                </span>
-              </button>
-              <button
-                type="button"
-                className="icon-button kidung-queue-transport-btn"
-                aria-label={translate(locale, "media.nextSong")}
-                title={translate(locale, "media.nextSong")}
-                disabled={playlist.items.length < 2}
-                onClick={() =>
-                  void playNextMidiPlaylistItem().catch(() => undefined)
-                }
-              >
-                <Icon name="skipNext" size={18} />
-              </button>
-              {isQueueSongActive && (
+            {playlist.items.length > 0 && (
+              <div className="kidung-queue-transport">
                 <button
                   type="button"
                   className="icon-button kidung-queue-transport-btn"
-                  aria-label={translate(locale, "media.stopMidi")}
-                  title={translate(locale, "media.stopMidi")}
-                  onClick={() => void midiPlayer.stop()}
+                  aria-label={translate(locale, "media.previousSong")}
+                  title={translate(locale, "media.previousSong")}
+                  disabled={playlist.items.length < 2}
+                  onClick={() =>
+                    void playPreviousMidiPlaylistItem().catch(() => undefined)
+                  }
                 >
-                  <Icon name="stop" size={17} />
+                  <Icon name="skipPrevious" size={18} />
                 </button>
-              )}
-            </div>
+                <button
+                  type="button"
+                  className="primary-button kidung-queue-play-btn"
+                  onClick={handleTogglePlayQueue}
+                >
+                  <Icon name={isPlayingQueue ? "pause" : "play"} size={18} />
+                  <span>
+                    {isPlayingQueue
+                      ? translate(locale, "shell.pause")
+                      : translate(locale, "shell.play")}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="icon-button kidung-queue-transport-btn"
+                  aria-label={translate(locale, "media.nextSong")}
+                  title={translate(locale, "media.nextSong")}
+                  disabled={playlist.items.length < 2}
+                  onClick={() =>
+                    void playNextMidiPlaylistItem().catch(() => undefined)
+                  }
+                >
+                  <Icon name="skipNext" size={18} />
+                </button>
+                {isQueueSongActive && (
+                  <button
+                    type="button"
+                    className="icon-button kidung-queue-transport-btn"
+                    aria-label={translate(locale, "media.stopMidi")}
+                    title={translate(locale, "media.stopMidi")}
+                    onClick={() => void midiPlayer.stop()}
+                  >
+                    <Icon name="stop" size={17} />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
-          <div className="kidung-queue-options">
-            <Select
-              value={autoNextMode}
-              onChange={(mode) => applyAutoNextMode(mode)}
-              label={translate(locale, "kidung.playNext")}
-              options={[
-                {
-                  value: "off",
-                  label: translate(locale, "kidung.playNext.off"),
-                },
-                {
-                  value: "number",
-                  label: translate(locale, "kidung.playNext.number"),
-                },
-                {
-                  value: "playlist",
-                  label: translate(locale, "kidung.playNext.playlist"),
-                },
-                {
-                  value: "one",
-                  label: translate(locale, "kidung.playNext.one"),
-                },
-                {
-                  value: "all",
-                  label: translate(locale, "kidung.playNext.all"),
-                },
-                {
-                  value: "shuffle-all",
-                  label: translate(locale, "kidung.playNext.shuffleAll"),
-                },
-                {
-                  value: "shuffle-playlist",
-                  label: translate(locale, "kidung.playNext.shufflePlaylist"),
-                },
-              ]}
-            />
-            <button
-              type="button"
-              className={`kidung-queue-chip${isRepeatActive ? " is-active" : ""}`}
-              aria-pressed={isRepeatActive}
-              onClick={handleToggleRepeat}
-            >
-              <Icon name="repeat" size={15} />
-              <span>{translate(locale, "kidung.playNext.playlist")}</span>
-            </button>
-            <button
-              type="button"
-              className={`kidung-queue-chip${isShuffleActive ? " is-active" : ""}`}
-              aria-pressed={isShuffleActive}
-              onClick={handleToggleShuffle}
-            >
-              <Icon name="swapVert" size={15} />
-              <span>
-                {translate(locale, "kidung.playNext.shufflePlaylist")}
-              </span>
-            </button>
-            <div className="kidung-queue-hero-actions">
-              <button
-                className="quiet-button"
-                type="button"
-                onClick={saveQueueAsPlaylist}
-                disabled={playlist.items.length === 0}
-              >
-                <Icon name="bookmark" size={15} />
-                <span>{translate(locale, "kidung.saveAsPlaylist")}</span>
-              </button>
-              <button
-                className="text-button kidung-clear-playlist"
-                type="button"
-                onClick={() => clearMidiPlaylist()}
-                disabled={playlist.items.length === 0}
-              >
-                {translate(locale, "kidung.clearPlaylist")}
-              </button>
+          {playlist.items.length > 0 && (
+            <div className="kidung-queue-options">
+              <Select
+                value={autoNextMode}
+                onChange={(mode) => applyAutoNextMode(mode)}
+                label={translate(locale, "kidung.playNext")}
+                options={[
+                  {
+                    value: "off",
+                    label: translate(locale, "kidung.playNext.off"),
+                  },
+                  {
+                    value: "number",
+                    label: translate(locale, "kidung.playNext.number"),
+                  },
+                  {
+                    value: "playlist",
+                    label: translate(locale, "kidung.playNext.playlist"),
+                  },
+                  {
+                    value: "one",
+                    label: translate(locale, "kidung.playNext.one"),
+                  },
+                  {
+                    value: "all",
+                    label: translate(locale, "kidung.playNext.all"),
+                  },
+                  {
+                    value: "shuffle-all",
+                    label: translate(locale, "kidung.playNext.shuffleAll"),
+                  },
+                  {
+                    value: "shuffle-playlist",
+                    label: translate(locale, "kidung.playNext.shufflePlaylist"),
+                  },
+                ]}
+              />
+              <div className="kidung-queue-hero-actions">
+                <button
+                  className="quiet-button"
+                  type="button"
+                  onClick={saveQueueAsPlaylist}
+                >
+                  <Icon name="bookmark" size={15} />
+                  <span>{translate(locale, "kidung.saveAsPlaylist")}</span>
+                </button>
+                <button
+                  className="text-button kidung-clear-playlist"
+                  type="button"
+                  onClick={() => clearMidiPlaylist()}
+                >
+                  {translate(locale, "kidung.clearPlaylist")}
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           {catalog.status === "ready" && (
             <div className="kidung-queue-quickadd">
@@ -570,13 +537,9 @@ export function HymnPlaylistPage({
                         )}
                         {item.title}
                       </strong>
-                      <small>
-                        {isPlayingItem
-                          ? translate(locale, "kidung.selected")
-                          : isCurrent
-                            ? translate(locale, "kidung.selected")
-                            : translate(locale, "kidung.readyToPlay")}
-                      </small>
+                      {(isPlayingItem || isCurrent) && (
+                        <small>{translate(locale, "kidung.selected")}</small>
+                      )}
                     </span>
                   </button>
                   <div
@@ -586,34 +549,6 @@ export function HymnPlaylistPage({
                       title: item.title,
                     })}
                   >
-                    <button
-                      className="icon-button kidung-queue-row-btn"
-                      type="button"
-                      aria-label={translate(locale, "kidung.moveUp", {
-                        title: item.title,
-                      })}
-                      title={translate(locale, "kidung.moveUp", {
-                        title: item.title,
-                      })}
-                      onClick={() => moveMidiPlaylistItem(index, index - 1)}
-                      disabled={index === 0}
-                    >
-                      <Icon name="chevronUp" size={16} />
-                    </button>
-                    <button
-                      className="icon-button kidung-queue-row-btn"
-                      type="button"
-                      aria-label={translate(locale, "kidung.moveDown", {
-                        title: item.title,
-                      })}
-                      title={translate(locale, "kidung.moveDown", {
-                        title: item.title,
-                      })}
-                      onClick={() => moveMidiPlaylistItem(index, index + 1)}
-                      disabled={index === playlist.items.length - 1}
-                    >
-                      <Icon name="chevronDown" size={16} />
-                    </button>
                     <details className="kidung-row-menu">
                       <summary
                         aria-label={translate(locale, "kidung.songOptions", {

@@ -214,7 +214,7 @@ test("More audio settings link opens the existing Bible voice controls", async (
   // The link is labelled for what it opens (the drawer's engine/gateway),
   // not with the settings page's own title.
   await audio
-    .getByRole("link", { name: "Mesin & gateway suara di laci Alkitab →" })
+    .getByRole("link", { name: "Pengaturan suara lanjutan di Alkitab →" })
     .click();
 
   await expect(page.locator(".reader-hamburger-drawer")).toBeVisible({

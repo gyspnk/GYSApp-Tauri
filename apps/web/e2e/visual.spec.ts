@@ -254,7 +254,7 @@ for (const surface of surfaces) {
       if (surface.name === "assets") {
         const topbar = await page.locator(".topbar").boundingBox();
         const heading = await page
-          .getByRole("heading", { name: "Manajemen Aset" })
+          .getByRole("heading", { name: "Unduhan Tambahan" })
           .boundingBox();
         expect(topbar).not.toBeNull();
         expect(heading).not.toBeNull();

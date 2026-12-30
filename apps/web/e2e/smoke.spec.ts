@@ -87,9 +87,7 @@ test("home and more fixed chrome follows English and Chinese locales", async ({
   await expect(
     page.getByRole("heading", { level: 1, name: "Home" }),
   ).toBeVisible();
-  await expect(page.locator(".home-suara-section .date-line")).toHaveText(
-    "Testimonies",
-  );
+  await expect(page.locator(".home-suara-section h2")).toHaveText("True Voice");
   await expect(page.getByText("Kesaksian", { exact: true })).toHaveCount(0);
 
   await page.goto("/GYSApp-Tauri/lainnya");
@@ -308,7 +306,7 @@ test("faith topics search, open summary, and persist a personal note", async ({
     .fill("Renungan dari pokok dasar kepercayaan.");
   await page.getByRole("button", { name: "Simpan catatan" }).click();
   await expect(
-    page.getByRole("status").filter({ hasText: "disimpan" }),
+    page.getByRole("status").filter({ hasText: "tersimpan" }),
   ).toBeVisible();
 
   await page.reload();
@@ -366,7 +364,7 @@ test("offline pack manager keeps one update action and version check", async ({
   ).toBeVisible();
   await expect(
     page.getByRole("button", {
-      name: /Verifikasi & simpan paket|Unduh .* pembaruan/,
+      name: /Perbarui data offline|Unduh .* pembaruan/,
     }),
   ).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Periksa versi" })).toHaveCount(
@@ -1107,7 +1105,7 @@ test("device reset clears browser preferences, durable blobs, and app caches", a
   const deviceData = page.getByTestId("device-data-tools");
   await expect(deviceData.locator("summary")).toHaveCount(0);
   await deviceData
-    .getByRole("button", { name: "Reset perangkat", exact: true })
+    .getByRole("button", { name: "Hapus data aplikasi", exact: true })
     .click();
   await page.getByRole("dialog").locator(".confirm-dialog-confirm").click();
   await expect(page.getByText(/Data lokal GYS sudah direset/)).toBeVisible({

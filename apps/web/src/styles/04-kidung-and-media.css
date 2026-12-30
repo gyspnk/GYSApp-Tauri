@@ -3471,7 +3471,6 @@ body:has(.hymn-detail-page.is-text-viewer)
   align-items: center;
   gap: 8px;
 }
-.hymn-key-description,
 .hymn-pdf-unmapped,
 .hymn-soundfont-active,
 .hymn-all-verses-summary,

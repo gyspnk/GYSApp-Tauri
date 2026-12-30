@@ -33,7 +33,6 @@ test("Sauh route keeps semantic chrome localized and contained", async ({
       back: "Kembali ke beranda",
       title: "Sauh Bagi Jiwa",
       today: "hari ini",
-      direct: "sumber langsung TJC",
       source: "Buka di tjc.org →",
       alt: "Ilustrasi Renungan lintas bahasa",
     },
@@ -41,7 +40,6 @@ test("Sauh route keeps semantic chrome localized and contained", async ({
       back: "Back to Home",
       title: "Sauh Bagi Jiwa",
       today: "today",
-      direct: "direct TJC source",
       source: "Open tjc.org →",
       alt: "Illustration of Renungan lintas bahasa",
     },
@@ -49,7 +47,6 @@ test("Sauh route keeps semantic chrome localized and contained", async ({
       back: "返回主页",
       title: "生命之锚",
       today: "今日",
-      direct: "TJC 直接来源",
       source: "在 tjc.org 打开 →",
       alt: "Renungan lintas bahasa 的插图",
     },
@@ -105,7 +102,7 @@ test("Sauh route keeps semantic chrome localized and contained", async ({
       page.locator(".sauh-article").getByRole("link", { name: copy.back }),
     ).toBeVisible();
     await expect(page.locator(".sauh-article .date-line")).toHaveText(
-      `${copy.title} · ${copy.today} · ${copy.direct}`,
+      `${copy.title} · ${copy.today}`,
     );
     await expect(
       page.getByRole("heading", { name: "Renungan lintas bahasa" }),

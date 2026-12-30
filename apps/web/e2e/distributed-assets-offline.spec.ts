@@ -91,7 +91,7 @@ test("an installed Bible remains readable after an offline app restart", async (
   });
   await expect(downloadButton).toBeEnabled();
   await downloadButton.click();
-  await expect(page.getByText(/Tersimpan · v2026\.05\.21/)).toBeVisible({
+  await expect(page.getByText("Tersimpan", { exact: true })).toBeVisible({
     timeout: 45_000,
   });
   expect(packageRequests).toHaveLength(1);
@@ -253,7 +253,7 @@ test("an optional hymnal persists offline and can be removed and reinstalled", a
   await page
     .getByRole("button", { name: "Unduh Hymne (English Version)" })
     .click();
-  await expect(page.getByText(/Tersimpan · v2026\.05\.21/)).toBeVisible({
+  await expect(page.getByText("Tersimpan", { exact: true })).toBeVisible({
     timeout: 15_000,
   });
   expect(packageRequests).toHaveLength(1);
@@ -295,7 +295,7 @@ test("an optional hymnal persists offline and can be removed and reinstalled", a
   await page
     .getByRole("button", { name: "Unduh Hymne (English Version)" })
     .click();
-  await expect(page.getByText(/Tersimpan · v2026\.05\.21/)).toBeVisible({
+  await expect(page.getByText("Tersimpan", { exact: true })).toBeVisible({
     timeout: 15_000,
   });
   expect(packageRequests).toHaveLength(2);

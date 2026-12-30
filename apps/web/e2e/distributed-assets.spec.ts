@@ -16,7 +16,7 @@ test.describe("distributed asset UI", () => {
 
     await page.goto("/GYSApp-Tauri/lainnya?section=data");
     await expect(
-      page.getByRole("heading", { name: "Manajemen Aset", exact: true }),
+      page.getByRole("heading", { name: "Unduhan Tambahan", exact: true }),
     ).toBeVisible({ timeout: 15_000 });
     await expect(
       page.getByText("King James Version", { exact: true }),
@@ -290,7 +290,9 @@ test.describe("distributed Bible lifecycle", () => {
       await expect(downloadButton).toBeVisible();
       if (await downloadButton.isDisabled()) {
         await expect(
-          installerPage.locator(".distributed-assets-card > .inline-error"),
+          installerPage.locator(
+            ".distributed-assets-card > .distributed-download-note",
+          ),
         ).toContainText("Unduhan tambahan belum tersedia");
         await expect(downloadButton).toBeDisabled();
         test.skip(
@@ -300,7 +302,7 @@ test.describe("distributed Bible lifecycle", () => {
       }
       await downloadButton.click();
       await expect(
-        installerPage.getByText(/Tersimpan · v2026\.05\.21/),
+        installerPage.getByText("Tersimpan", { exact: true }),
       ).toBeVisible({ timeout: 45_000 });
       await installerPage.close();
 
@@ -380,7 +382,7 @@ test.describe("distributed Bible lifecycle", () => {
       await expect(downloadButton).toBeVisible();
       if (await downloadButton.isDisabled()) {
         await expect(
-          page.locator(".distributed-assets-card > .inline-error"),
+          page.locator(".distributed-assets-card > .distributed-download-note"),
         ).toContainText("Unduhan tambahan belum tersedia");
         await expect(downloadButton).toBeDisabled();
         test.skip(
@@ -389,7 +391,7 @@ test.describe("distributed Bible lifecycle", () => {
         );
       }
       await downloadButton.click();
-      await expect(page.getByText(/Tersimpan · v2026\.05\.21/)).toBeVisible({
+      await expect(page.getByText("Tersimpan", { exact: true })).toBeVisible({
         timeout: 45_000,
       });
 
@@ -437,7 +439,7 @@ test.describe("distributed Bible lifecycle", () => {
     });
     await expect(reinstallButton).toBeEnabled();
     await reinstallButton.click();
-    await expect(page.getByText(/Tersimpan · v2026\.05\.21/)).toBeVisible({
+    await expect(page.getByText("Tersimpan", { exact: true })).toBeVisible({
       timeout: 45_000,
     });
     expect(packageRequests).toHaveLength(2);

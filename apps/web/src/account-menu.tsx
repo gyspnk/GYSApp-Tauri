@@ -17,7 +17,6 @@ import {
 import { createPlatformServices } from "./platform.js";
 import { translate, type Locale } from "./i18n.js";
 import { Icon } from "./icons.js";
-import { ProviderMark } from "./egys-login-methods.js";
 import { useMenuPresence } from "./use-menu-presence.js";
 import { EgysGoogleButton } from "./egys-google-button.js";
 
@@ -77,14 +76,8 @@ export function AccountMenu({ locale }: { locale: Locale }) {
       setError("");
       try {
         await action();
-      } catch (error) {
-        // Surface the provider's own reason; the generic copy hid real
-        // failures (expired session, rejected OAuth, blocked popup).
-        setError(
-          error instanceof Error && error.message.trim()
-            ? error.message
-            : translate(locale, "more.profileReadFailed"),
-        );
+      } catch {
+        setError(translate(locale, "more.loginFailed"));
       } finally {
         setBusy(false);
       }
@@ -171,30 +164,16 @@ export function AccountMenu({ locale }: { locale: Locale }) {
               ) : (
                 <EgysGoogleButton locale={locale} onCredential={googleLogin} />
               )}
-              {/* Same shape as Google's own button: one bordered row per
-                  provider, so WhatsApp and Apple are not a second-class link. */}
-              <Link
-                className="account-menu-provider"
-                to="/lainnya?section=account"
-                aria-label={translate(locale, "more.whatsappLogin")}
-              >
-                <ProviderMark provider="whatsapp" />
-                <span>WhatsApp</span>
-              </Link>
-              <Link
-                className="account-menu-provider"
-                to="/lainnya?section=account"
-                aria-label={translate(locale, "more.appleLogin")}
-              >
-                <ProviderMark provider="apple" />
-                <span>Apple</span>
-              </Link>
             </div>
           )}
           <div className="account-popover-actions">
             <Link to="/lainnya?section=account">
               <Icon name="settings" size={18} />
-              <span>{translate(locale, "more.accountEgys")}</span>
+              <span>
+                {profile
+                  ? translate(locale, "more.accountEgys")
+                  : translate(locale, "more.otherSignInMethods")}
+              </span>
               <Icon name="chevronRight" size={16} />
             </Link>
             <button

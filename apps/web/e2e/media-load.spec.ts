@@ -167,7 +167,7 @@ test("literature PDF failure exposes retry inside the application reader shell",
   await page.goto("/GYSApp-Tauri/literatur");
   const pdfLink = page
     .locator(".literature-row")
-    .filter({ hasText: /PDF\s*·/ })
+    .filter({ has: page.locator("small", { hasText: /^PDF\b/ }) })
     .first();
   await expect(pdfLink).toBeVisible({
     timeout: 15_000,
@@ -335,7 +335,7 @@ test("literature PDF stays inline and resumes the last page", async ({
   await page.goto("/GYSApp-Tauri/literatur");
   const pdfLink = page
     .locator(".literature-row")
-    .filter({ hasText: /PDF\s*·/ })
+    .filter({ has: page.locator("small", { hasText: /^PDF\b/ }) })
     .first();
   await expect(pdfLink).toBeVisible({ timeout: 15_000 });
   await pdfLink.click();
@@ -348,9 +348,8 @@ test("literature PDF stays inline and resumes the last page", async ({
   await expect(page.locator(".pdf-reader")).toHaveCount(0);
   const resume = page
     .locator(".literature-row")
-    .filter({ hasText: /PDF\s*·/ })
+    .filter({ has: page.locator("small", { hasText: /^PDF\b/ }) })
     .first();
-  await expect(resume).toContainText(/Lanjut.*halaman 1/i);
   await resume.click();
   await expect(page.locator(".pdf-reader")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(".pdf-toolbar")).toContainText("Halaman 1 / 1");
