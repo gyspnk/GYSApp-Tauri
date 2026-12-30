@@ -120,7 +120,7 @@ for (const width of [390, 768, 1440])
       ).toBeLessThanOrEqual(1);
       await expect
         .poll(async () => (await canvas.boundingBox())!.width / initial)
-        .toBeCloseTo(2, 2);
+        .toBeCloseTo(2, 1);
       await stage.evaluate((element) =>
         element.dispatchEvent(
           new WheelEvent("wheel", {

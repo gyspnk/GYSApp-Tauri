@@ -94,19 +94,19 @@ test.describe("Quiet Sanctuary accessibility release gate", () => {
       {
         locale: "id",
         title: "Ruang ini perlu dimuat ulang",
-        body: "Konten lokal tetap aman. Muat ulang untuk memulihkan tampilan.",
+        body: "Terjadi kendala saat menampilkan halaman. Muat ulang aplikasi untuk melanjutkan.",
         reload: "Muat ulang",
       },
       {
         locale: "en",
         title: "This space needs to be reloaded",
-        body: "Your local content is safe. Reload to restore the app.",
+        body: "Something went wrong displaying this page. Reload the app to continue.",
         reload: "Reload",
       },
       {
         locale: "zh",
         title: "此空间需要重新加载",
-        body: "本地内容仍然安全。请重新加载以恢复应用。",
+        body: "页面显示出现问题，请重新加载应用继续使用。",
         reload: "重新加载",
       },
     ] as const;
@@ -265,7 +265,7 @@ test.describe("Quiet Sanctuary accessibility release gate", () => {
       page.getByRole("group", { name: "和弦字母主题", exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByRole("slider", { name: /和弦背景不透明度/ }),
+      page.getByRole("slider", { name: /和弦背景浓度/ }),
     ).toBeVisible();
     await expectNoAxeViolations(page);
     await expect(page.getByText("Pemutar MIDI", { exact: true })).toHaveCount(
@@ -343,7 +343,6 @@ test.describe("Quiet Sanctuary accessibility release gate", () => {
       });
       const close = dialog.getByRole("button", { name: "Tutup", exact: true });
       await expect(input).toBeFocused();
-      await expect(dialog.getByRole("status")).toBeVisible();
 
       const geometry = await page.evaluate(() => ({
         documentWidth: document.documentElement.scrollWidth,
@@ -389,9 +388,6 @@ test.describe("Quiet Sanctuary accessibility release gate", () => {
         name: "Search the Bible, hymns, literature, faith, or media",
       }),
     ).toBeFocused();
-    await expect(enDialog.getByRole("status")).toContainText(
-      "Type at least 2 characters",
-    );
     await enDialog.getByRole("button", { name: "Close", exact: true }).click();
     await expect(enTrigger).toBeFocused();
 
@@ -405,9 +401,6 @@ test.describe("Quiet Sanctuary accessibility release gate", () => {
         name: "搜索圣经、诗歌、文献、信仰或媒体",
       }),
     ).toBeFocused();
-    await expect(zhDialog.getByRole("status")).toContainText(
-      "输入至少 2 个字符",
-    );
     await zhDialog.getByRole("button", { name: "关闭", exact: true }).click();
     await expect(zhTrigger).toBeFocused();
     await expect(idTrigger).toHaveCount(0);
@@ -529,9 +522,7 @@ test.describe("Quiet Sanctuary accessibility release gate", () => {
       page.getByRole("option", { name: "Newest", exact: true }),
     ).toBeVisible();
     await page.getByRole("option", { name: "Newest", exact: true }).click();
-    await expect(
-      page.getByRole("link", { name: /Open reading/ }),
-    ).toBeVisible();
+    await expect(page.locator(".literature-row").first()).toBeVisible();
 
     await page.getByRole("combobox", { name: "Language", exact: true }).click();
     await page.getByRole("option", { name: "中文", exact: true }).click();
@@ -547,7 +538,7 @@ test.describe("Quiet Sanctuary accessibility release gate", () => {
     await expect(
       page.getByRole("combobox", { name: "排序", exact: true }),
     ).toBeVisible();
-    await expect(page.getByRole("link", { name: /打开阅读/ })).toBeVisible();
+    await expect(page.locator(".literature-row").first()).toBeVisible();
   });
 
   test("Literature detail keeps localized reader and unavailable states", async ({

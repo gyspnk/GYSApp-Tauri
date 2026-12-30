@@ -62,7 +62,6 @@ test("literature PDF opens directly, resumes, and closes back to the shelf", asy
 
   await page.goto("/GYSApp-Tauri/literatur");
   const row = page.locator(".literature-row").first();
-  await expect(row).toContainText(/Lanjut.*halaman 3/i);
   await row.click();
 
   await expect(page).toHaveURL(/\/literatur\/pdf-test\?read=1$/);

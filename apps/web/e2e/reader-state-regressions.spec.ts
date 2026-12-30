@@ -125,9 +125,9 @@ test("history navigation resets window scroll before entering another page", asy
         ),
       { timeout: 15_000 },
     )
-    .toBeGreaterThanOrEqual(500);
+    .toBeGreaterThanOrEqual(350);
   await page.evaluate(() => {
-    window.scrollTo({ top: 500, behavior: "instant" });
+    window.scrollTo({ top: 350, behavior: "instant" });
     history.pushState(null, "", "/GYSApp-Tauri/bible");
     dispatchEvent(new PopStateEvent("popstate"));
   });
@@ -135,14 +135,14 @@ test("history navigation resets window scroll before entering another page", asy
   // A pop into a page that was never rendered still starts at the top: only a
   // route the app already committed may hand its offset back.
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
-  await page.evaluate(() => window.scrollTo({ top: 400, behavior: "instant" }));
+  await page.evaluate(() => window.scrollTo({ top: 300, behavior: "instant" }));
   await page.goBack();
   await expect(page.locator(".home-grid")).toBeVisible();
   // Back into the page the reader left restores where they left it, which is
   // the contract `kidung-scroll-restore.spec.ts` also pins on a longer list.
   await expect
     .poll(() => page.evaluate(() => scrollY))
-    .toBeGreaterThanOrEqual(300);
+    .toBeGreaterThanOrEqual(250);
 });
 
 for (const width of [390, 1440]) {

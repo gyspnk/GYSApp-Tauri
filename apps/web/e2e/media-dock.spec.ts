@@ -531,7 +531,9 @@ test("browser Auto uses a system voice when direct Edge speech is unavailable", 
       ),
     )
     .toContain("gys-online-id");
-  await expect(page.locator(".media-meta small")).toContainText("TTS sistem");
+  await expect(page.locator(".media-meta small")).toContainText(
+    "Membacakan Alkitab",
+  );
 });
 
 test("browser Local uses only an installed local voice", async ({ page }) => {
@@ -545,7 +547,9 @@ test("browser Local uses only an installed local voice", async ({ page }) => {
       ),
     )
     .toContain("gys-local-id");
-  await expect(page.locator(".media-meta small")).toContainText("TTS lokal");
+  await expect(page.locator(".media-meta small")).toContainText(
+    "Membacakan Alkitab",
+  );
   const spokenVoiceIds = await page.evaluate(
     () =>
       (window as Window & { __gysSpokenVoiceIds?: string[] })
