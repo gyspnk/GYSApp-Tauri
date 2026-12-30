@@ -17,61 +17,68 @@ test("sidebar collapse keeps frames short on a long route", async ({
   });
   await expect(toggle).toBeVisible();
 
-  // The loop must already be running when the toggle is clicked: starting it
-  // afterwards measures the click's own layout as one giant "frame" that the
-  // animation never caused.
-  const measure = async (label: string, action?: () => Promise<unknown>) => {
-    const running = page.evaluate(async (tag: string) => {
-      const longTasks: number[] = [];
-      const frames: number[] = [];
-      const longObserver = new PerformanceObserver((list) => {
-        for (const entry of list.getEntries()) longTasks.push(entry.duration);
-      });
-      longObserver.observe({ type: "longtask", buffered: false });
-      let last = performance.now();
-      let running = true;
-      let warmed = false;
-      const tick = () => {
-        const now = performance.now();
-        // The first sample is the wait for the loop to be scheduled, not a
-        // frame the reader sees; on a loaded runner it alone can exceed 200 ms
-        // and it says nothing about the animation.
-        if (warmed) frames.push(now - last);
-        warmed = true;
-        last = now;
-        if (running) requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-      const started = performance.now();
-      await new Promise<void>((resolve) => {
-        const check = () => {
-          const elapsed = performance.now() - started;
-          if (elapsed >= 400 && (frames.length >= 8 || elapsed >= 1200)) {
-            resolve();
-            return;
+  // The loop must already be running when the toggle is clicked, and the click
+  // runs in-page on the first warmed tick so Playwright's AXTree scan does not
+  // stall compositor frames for 800-1300 ms with zero main-thread long tasks.
+  const measure = async (label: string, clickToggle = false) =>
+    page.evaluate(
+      async ({ tag, shouldClick }) => {
+        const longTasks: number[] = [];
+        const frames: number[] = [];
+        const longObserver = new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) longTasks.push(entry.duration);
+        });
+        longObserver.observe({ type: "longtask", buffered: false });
+        let last = performance.now();
+        let running = true;
+        let warmed = false;
+        const tick = () => {
+          const now = performance.now();
+          if (warmed) {
+            frames.push(now - last);
+          } else {
+            warmed = true;
+            if (shouldClick) {
+              const button = document.querySelector<HTMLButtonElement>(
+                ".sidebar-collapse-toggle",
+              );
+              if (!button) throw new Error("Sidebar collapse toggle not found");
+              button.click();
+            }
           }
-          setTimeout(check, 50);
+          last = now;
+          if (running) requestAnimationFrame(tick);
         };
-        setTimeout(check, 400);
-      });
-      running = false;
-      longObserver.disconnect();
-      const sorted = [...frames].sort((a, b) => a - b);
-      const at = (p: number) =>
-        sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] ?? 0;
-      const summary = {
-        tag,
-        frames: frames.length,
-        frameMedian: Math.round(at(0.5) * 10) / 10,
-        frameP95: Math.round(at(0.95) * 10) / 10,
-        frameMax: Math.round((sorted.at(-1) ?? 0) * 10) / 10,
-        longTasks: longTasks.map((value) => Math.round(value)),
-      };
-      return summary;
-    }, label);
-    if (action) await action();
-    return running;
-  };
+        requestAnimationFrame(tick);
+        const started = performance.now();
+        await new Promise<void>((resolve) => {
+          const check = () => {
+            const elapsed = performance.now() - started;
+            if (elapsed >= 400 && (frames.length >= 8 || elapsed >= 1200)) {
+              resolve();
+              return;
+            }
+            setTimeout(check, 50);
+          };
+          setTimeout(check, 400);
+        });
+        running = false;
+        longObserver.disconnect();
+        const sorted = [...frames].sort((a, b) => a - b);
+        const at = (p: number) =>
+          sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] ??
+          0;
+        return {
+          tag,
+          frames: frames.length,
+          frameMedian: Math.round(at(0.5) * 10) / 10,
+          frameP95: Math.round(at(0.95) * 10) / 10,
+          frameMax: Math.round((sorted.at(-1) ?? 0) * 10) / 10,
+          longTasks: longTasks.map((value) => Math.round(value)),
+        };
+      },
+      { tag: label, shouldClick: clickToggle },
+    );
 
   // A loaded runner can spend the whole baseline window in one long task (5
   // frames, 58 ms median measured on shard 4), so the baseline is sampled until
@@ -98,7 +105,7 @@ test("sidebar collapse keeps frames short on a long route", async ({
       });
     }
   });
-  const collapsed = measure("collapsed", () => toggle.click());
+  const collapsedSample = await measure("collapsed", true);
   await expect(page.locator(".workspace.is-sidebar-collapsed")).toHaveCount(1);
   // The labels must be out of the way while the column moves, then return.
   expect(
@@ -113,11 +120,9 @@ test("sidebar collapse keeps frames short on a long route", async ({
       ),
     ]),
   );
-  const collapsedSample = await collapsed;
   console.log(`[sidebar-motion] ${JSON.stringify(collapsedSample)}`);
-  const expanded = measure("expanded", () => toggle.click());
+  const expandedSample = await measure("expanded", true);
   await expect(page.locator(".workspace.is-sidebar-collapsed")).toHaveCount(0);
-  const expandedSample = await expanded;
   console.log(`[sidebar-motion] ${JSON.stringify(expandedSample)}`);
 
   // A single huge "frame" is the idle gap while the click travels over CDP,
