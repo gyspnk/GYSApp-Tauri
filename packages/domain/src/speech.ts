@@ -9,8 +9,12 @@ export class SpeechOrchestrator {
 
   public async offlineStatus(): Promise<boolean> {
     for (const provider of this.providers) {
-      const status = await provider.status();
-      if (status.available && status.offline) return true;
+      try {
+        const status = await provider.status();
+        if (status.available && status.offline) return true;
+      } catch {
+        // Treat a throwing provider status probe as unavailable.
+      }
     }
     return false;
   }
@@ -29,7 +33,14 @@ export class SpeechOrchestrator {
     let lastError: unknown;
     for (const provider of this.providers) {
       signal?.throwIfAborted();
-      const status = await provider.status();
+      let status: Awaited<ReturnType<SpeechProvider["status"]>>;
+      try {
+        status = await provider.status();
+      } catch (error) {
+        signal?.throwIfAborted();
+        lastError = error;
+        continue;
+      }
       signal?.throwIfAborted();
       if (!status.available) continue;
       try {

@@ -489,15 +489,8 @@ async function writeCloudDoc(
   mode: "create" | "update",
   settings: Record<string, string>,
 ): Promise<{ settingsHash: string; updatedAtIso: string }> {
-  const {
-    db,
-    doc,
-    setDoc,
-    updateDoc,
-    serverTimestamp,
-    OperationType,
-    handleFirestoreError,
-  } = bundle;
+  const { OperationType, handleFirestoreError, loadFirestore } = bundle;
+  const { db, doc, setDoc, updateDoc, serverTimestamp } = await loadFirestore();
   const path = `${CLOUD_SYNC_COLLECTION}/${uid}`;
   const docRef = doc(db, CLOUD_SYNC_COLLECTION, uid);
   const sanitized = sanitizeSettingsForCloud(settings);
@@ -634,8 +627,11 @@ async function attachDocListener(uid: string): Promise<void> {
 
   const bundle = await loadFirebaseBundle();
   if (activeUid !== uid || docListenerGeneration !== generation) return;
+  const firestore = await bundle.loadFirestore();
+  if (activeUid !== uid || docListenerGeneration !== generation) return;
 
-  const { db, doc, onSnapshot, OperationType, handleFirestoreError } = bundle;
+  const { OperationType, handleFirestoreError } = bundle;
+  const { db, doc, onSnapshot } = firestore;
   const path = `${CLOUD_SYNC_COLLECTION}/${uid}`;
   const docRef = doc(db, CLOUD_SYNC_COLLECTION, uid);
 
@@ -782,10 +778,11 @@ export async function syncCloudNow(
       const path = `${CLOUD_SYNC_COLLECTION}/${uid}`;
 
       try {
-        const docRef = bundle.doc(bundle.db, CLOUD_SYNC_COLLECTION, uid);
+        const { db, doc, getDoc } = await bundle.loadFirestore();
+        const docRef = doc(db, CLOUD_SYNC_COLLECTION, uid);
         let docSnap;
         try {
-          docSnap = await bundle.getDoc(docRef);
+          docSnap = await getDoc(docRef);
         } catch (error) {
           throw bundle.handleFirestoreError(
             error,

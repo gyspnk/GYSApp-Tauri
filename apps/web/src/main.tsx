@@ -10,6 +10,7 @@ import { installRouteSectionDeepLinks } from "./route-section-deeplink.js";
 import { runStorageMigrations } from "./storage.js";
 import { initializeUiPreferences } from "./ui-preferences.js";
 import { clearStaleShellCaches } from "./chunk-recovery.js";
+import "./accent-color.js";
 import "./styles.css";
 
 runStorageMigrations();

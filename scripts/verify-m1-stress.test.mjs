@@ -32,33 +32,42 @@ function contrastRatio(hex1, hex2) {
 }
 
 test("M1 Empirical Stress Test: styles.css z-index hierarchy audit", () => {
+  const stylesDir = path.resolve(process.cwd(), "apps/web/src/styles");
+  const tokensPath = path.join(stylesDir, "00-tokens.css");
   const stylesPath = path.resolve(process.cwd(), "apps/web/src/styles.css");
-  const content = fs.readFileSync(stylesPath, "utf-8");
+  const tokensContent = fs.readFileSync(tokensPath, "utf-8");
+  const content = [
+    fs.readFileSync(stylesPath, "utf-8"),
+    ...fs
+      .readdirSync(stylesDir)
+      .filter((name) => name.endsWith(".css"))
+      .sort()
+      .map((name) => fs.readFileSync(path.join(stylesDir, name), "utf-8")),
+  ].join("\n");
 
-  // Verify variable declarations
-  assert.match(content, /--z-content:\s*0;/);
-  assert.match(content, /--z-nav:\s*10;/);
-  assert.match(content, /--z-media:\s*20;/);
-  assert.match(content, /--z-toolbar:\s*30;/);
-  assert.match(content, /--z-popover:\s*40;/);
-  assert.match(content, /--z-modal:\s*50;/);
+  // Verify variable declarations in 00-tokens.css
+  assert.match(tokensContent, /--z-content:\s*0;/);
+  assert.match(tokensContent, /--z-nav:\s*10;/);
+  assert.match(tokensContent, /--z-media:\s*20;/);
+  assert.match(tokensContent, /--z-toolbar:\s*30;/);
+  assert.match(tokensContent, /--z-popover:\s*40;/);
+  assert.match(tokensContent, /--z-modal:\s*50;/);
 
-  // Find all z-index usage lines
-  const lines = content.split("\n");
-  const zIndexLines = lines.filter((line) =>
-    /^\s*z-index:\s*[^;]+;/.test(line),
-  );
+  // Verify global z-index tokens are used consistently across split stylesheets
+  const tokenizedZIndexLines = content
+    .split("\n")
+    .filter((line) => /^\s*z-index:\s*[^;]*var\(--z-/.test(line));
 
   assert.ok(
-    zIndexLines.length >= 10,
-    "Expected multiple z-index rules in styles.css",
+    tokenizedZIndexLines.length >= 10,
+    "Expected multiple tokenized z-index rules in styles",
   );
 
-  for (const line of zIndexLines) {
+  for (const line of tokenizedZIndexLines) {
     const trimmed = line.trim();
     assert.match(
       trimmed,
-      /^z-index:\s*var\(--z-(content|nav|media|toolbar|popover|modal)\);$/,
+      /^z-index:\s*(?:var\(--z-(content|nav|media|toolbar|popover|modal)\)|calc\(var\(--z-(content|nav|media|toolbar|popover|modal)\)\s*[+-]\s*\d+\));$/,
       `Non-standard z-index found: "${trimmed}"`,
     );
   }

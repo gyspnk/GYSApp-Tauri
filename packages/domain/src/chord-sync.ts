@@ -109,38 +109,38 @@ export class ChordRepository {
       );
     }
     task.consumers += 1;
-    let released = false;
-    const onAbort = () => {
-      if (released) return;
-      released = true;
-      task.consumers -= 1;
-      if (task.consumers <= 0 && !task.settled) {
-        task.controller.abort(callerSignal.reason);
-      }
-    };
-    callerSignal.addEventListener("abort", onAbort, { once: true });
     return new Promise<T>((resolve, reject) => {
-      const rejectOnAbort = () =>
-        reject(
-          callerSignal.reason ?? new DOMException("Aborted", "AbortError"),
-        );
-      callerSignal.addEventListener("abort", rejectOnAbort, { once: true });
+      let active = true;
+      const release = (aborted: boolean) => {
+        if (!active) return false;
+        active = false;
+        callerSignal.removeEventListener("abort", onAbort);
+        task.consumers -= 1;
+        if (aborted && task.consumers <= 0 && !task.settled) {
+          task.controller.abort(callerSignal.reason);
+        }
+        return true;
+      };
+      const onAbort = () => {
+        if (release(true)) {
+          reject(
+            callerSignal.reason ?? new DOMException("Aborted", "AbortError"),
+          );
+        }
+      };
+      callerSignal.addEventListener("abort", onAbort, { once: true });
+      if (callerSignal.aborted) {
+        onAbort();
+        return;
+      }
       task.promise.then(
         (value) => {
-          callerSignal.removeEventListener("abort", rejectOnAbort);
-          resolve(value);
+          if (release(false)) resolve(value);
         },
         (error) => {
-          callerSignal.removeEventListener("abort", rejectOnAbort);
-          reject(error);
+          if (release(false)) reject(error);
         },
       );
-    }).finally(() => {
-      callerSignal.removeEventListener("abort", onAbort);
-      if (!released) {
-        released = true;
-        task.consumers -= 1;
-      }
     });
   }
 
@@ -303,8 +303,11 @@ export class ChordRepository {
     const manifest = await this.refreshManifest(signal);
     const negativeKey = `${manifest.sourceCommit}:${songId}`;
     const now = this.now();
-    for (const [key, recordedAt] of this.negative) {
-      if (now - recordedAt >= NEGATIVE_RETENTION_MS) this.negative.delete(key);
+    if (this.negative.size > 128) {
+      for (const [key, recordedAt] of this.negative) {
+        if (now - recordedAt >= NEGATIVE_RETENTION_MS)
+          this.negative.delete(key);
+      }
     }
     const recordedAt = this.negative.get(negativeKey);
     if (recordedAt !== undefined && now - recordedAt < NEGATIVE_RETENTION_MS)
@@ -327,7 +330,6 @@ export class ChordRepository {
       return cached;
     const fetched = await this.upstream.fetchChord(ref, signal);
     signal?.throwIfAborted();
-    const document = ChordDocumentV2Schema.parse(fetched.document);
     if (fetched.bytes.byteLength !== ref.size)
       throw new ChordIntegrityError(
         `expected ${ref.size} bytes, received ${fetched.bytes.byteLength}`,
@@ -336,6 +338,7 @@ export class ChordRepository {
       (await sha256(fetched.bytes)).toLowerCase() !== ref.sha256.toLowerCase()
     )
       throw new ChordIntegrityError(`sha256 mismatch for ${ref.path}`);
+    const document = ChordDocumentV2Schema.parse(fetched.document);
     if (
       "songId" in document &&
       (document.songId !== songId || document.sourceCommit !== ref.sourceCommit)

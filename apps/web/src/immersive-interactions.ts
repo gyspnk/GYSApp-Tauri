@@ -1,31 +1,31 @@
 /** Suppress browser content actions while keeping form editing usable. */
 export function installImmersiveInteractions(): () => void {
-  const prevent = (event: Event) => event.preventDefault();
-  const select = (event: Event) => {
+  const isEditable = (event: Event) => {
     const target = event.target;
-    if (
+    return (
       target instanceof Element &&
-      target.closest('input, textarea, [contenteditable="true"]')
-    )
-      return;
+      Boolean(target.closest('input, textarea, [contenteditable="true"]'))
+    );
+  };
+  const allowEditable = (event: Event) => {
+    if (isEditable(event)) return;
     event.preventDefault();
   };
   const keyboard = (event: KeyboardEvent) => {
     if (!(event.ctrlKey || event.metaKey)) return;
     const key = event.key.toLowerCase();
-    if (key === "c") event.preventDefault();
-    else if (key === "a") select(event);
+    if (key === "c" || key === "a") allowEditable(event);
   };
-  document.addEventListener("contextmenu", prevent);
-  document.addEventListener("copy", prevent);
-  document.addEventListener("selectstart", select);
-  document.addEventListener("dragstart", select);
+  document.addEventListener("contextmenu", allowEditable);
+  document.addEventListener("copy", allowEditable);
+  document.addEventListener("selectstart", allowEditable);
+  document.addEventListener("dragstart", allowEditable);
   document.addEventListener("keydown", keyboard);
   return () => {
-    document.removeEventListener("contextmenu", prevent);
-    document.removeEventListener("copy", prevent);
-    document.removeEventListener("selectstart", select);
-    document.removeEventListener("dragstart", select);
+    document.removeEventListener("contextmenu", allowEditable);
+    document.removeEventListener("copy", allowEditable);
+    document.removeEventListener("selectstart", allowEditable);
+    document.removeEventListener("dragstart", allowEditable);
     document.removeEventListener("keydown", keyboard);
   };
 }

@@ -19,7 +19,7 @@ const themes = (process.env.SHOT_THEMES ?? "light,dark")
   .split(",")
   .map((value) => value.trim());
 const locale = process.env.SHOT_LOCALE ?? "id";
-const settleMs = Number(process.env.SHOT_SETTLE_MS ?? "900");
+const settleMs = Number(process.env.SHOT_SETTLE_MS ?? "250");
 
 const routes = [
   {
@@ -89,23 +89,26 @@ const concurrency = Math.max(
   Math.min(Number(process.env.SHOT_CONCURRENCY ?? "3"), 6),
 );
 
-const tasks = [];
+const groups = [];
+let totalShots = 0;
 for (const theme of themes) {
   for (const width of widths) {
     const height = width < 600 ? 844 : width < 1000 ? 1024 : 900;
-    for (const route of routes) tasks.push({ theme, width, height, route });
+    const entries = routes.map((route) => ({
+      index: totalShots++,
+      route,
+    }));
+    groups.push({ theme, width, height, entries });
   }
 }
 
-const manifest = new Array(tasks.length);
+const manifest = new Array(totalShots);
 let failures = 0;
-let next = 0;
+let nextGroup = 0;
 
-async function capture(browser) {
-  while (next < tasks.length) {
-    const index = next++;
-    const { theme, width, height, route } = tasks[index];
-    const file = `${route.slug}-${width}-${theme}.png`;
+async function captureGroup(browser) {
+  while (nextGroup < groups.length) {
+    const { theme, width, height, entries } = groups[nextGroup++];
     const context = await browser.newContext({
       viewport: { width, height },
       deviceScaleFactor: 1,
@@ -113,6 +116,7 @@ async function capture(browser) {
       reducedMotion: "reduce",
       colorScheme: theme === "dark" || theme === "amoled" ? "dark" : "light",
     });
+    await context.route(/^https:\/\//, (route) => route.abort());
     await context.addInitScript(
       ([storedTheme, storedLocale]) => {
         try {
@@ -132,89 +136,101 @@ async function capture(browser) {
     );
     const page = await context.newPage();
     try {
-      await page.goto(`${baseUrl}${route.path}`, {
-        waitUntil: "domcontentloaded",
-        timeout: 45_000,
-      });
-      if (route.marker) {
-        await page
-          .locator(route.marker.split(",")[0].trim())
-          .first()
-          .waitFor({ state: "visible", timeout: 20_000 });
+      for (const { index, route } of entries) {
+        const file = `${route.slug}-${width}-${theme}.png`;
+        try {
+          await page.goto(`${baseUrl}${route.path}`, {
+            waitUntil: "domcontentloaded",
+            timeout: 45_000,
+          });
+          if (route.marker) {
+            await page
+              .locator(route.marker.split(",")[0].trim())
+              .first()
+              .waitFor({ state: "visible", timeout: 20_000 });
+          }
+          // Wait briefly for in-flight local fetches without blocking on aborted
+          // external origins.
+          const settled = await page
+            .waitForLoadState("networkidle", { timeout: 6_000 })
+            .then(() => true)
+            .catch(() => false);
+          await page.evaluate(async () => {
+            await document.fonts.ready;
+            await new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(resolve)),
+            );
+          });
+          if (settleMs > 0) await page.waitForTimeout(settleMs);
+          const metrics = await page.evaluate(() => {
+            const root = document.documentElement;
+            const frame = document.querySelector(".app-frame");
+            return {
+              theme: root.dataset.theme ?? null,
+              scrollWidth: root.scrollWidth,
+              clientWidth: root.clientWidth,
+              scrollHeight: root.scrollHeight,
+              frameWidth: frame
+                ? Math.round(frame.getBoundingClientRect().width)
+                : null,
+            };
+          });
+          const shot = async (name) =>
+            page.screenshot({
+              path: path.join(outDir, name),
+              animations: "disabled",
+              caret: "hide",
+            });
+          await shot(file);
+          const stepShots = [];
+          for (const step of route.steps ?? []) {
+            await page.locator(step.click).first().click({ timeout: 15_000 });
+            await page
+              .locator(step.wait)
+              .first()
+              .waitFor({ state: "visible", timeout: 30_000 });
+            await page.evaluate(async () => {
+              await document.fonts.ready;
+              await new Promise((resolve) =>
+                requestAnimationFrame(() => requestAnimationFrame(resolve)),
+              );
+            });
+            if (settleMs > 0) await page.waitForTimeout(settleMs);
+            const name = `${step.slug}-${width}-${theme}.png`;
+            await shot(name);
+            const stepOverflow = await page.evaluate(
+              () =>
+                document.documentElement.scrollWidth -
+                document.documentElement.clientWidth,
+            );
+            if (stepOverflow > 0) failures += 1;
+            stepShots.push({ file: name, overflow: stepOverflow });
+          }
+          const overflow = metrics.scrollWidth - metrics.clientWidth;
+          if (overflow > 0) failures += 1;
+          manifest[index] = {
+            file,
+            route: route.path,
+            width,
+            height,
+            theme,
+            overflow,
+            settled,
+            ...metrics,
+            ...(stepShots.length ? { steps: stepShots } : {}),
+          };
+        } catch (error) {
+          failures += 1;
+          manifest[index] = {
+            file,
+            route: route.path,
+            width,
+            height,
+            theme,
+            error: error instanceof Error ? error.message : String(error),
+          };
+        }
       }
-      // A route marker only proves the shell mounted; the shelf, verse and
-      // catalogue arrive over fetch afterwards. Waiting for the network to go
-      // quiet captures the loaded design instead of the skeleton, and the
-      // manifest records whether that wait succeeded so a slow route is
-      // visible in the artifact rather than silently screenshotted early.
-      const settled = await page
-        .waitForLoadState("networkidle", { timeout: 12_000 })
-        .then(() => true)
-        .catch(() => false);
-      await page.evaluate(() => document.fonts.ready);
-      await page.waitForTimeout(settleMs);
-      const metrics = await page.evaluate(() => {
-        const root = document.documentElement;
-        const frame = document.querySelector(".app-frame");
-        return {
-          theme: root.dataset.theme ?? null,
-          scrollWidth: root.scrollWidth,
-          clientWidth: root.clientWidth,
-          scrollHeight: root.scrollHeight,
-          frameWidth: frame
-            ? Math.round(frame.getBoundingClientRect().width)
-            : null,
-        };
-      });
-      const shot = async (name) =>
-        page.screenshot({
-          path: path.join(outDir, name),
-          animations: "disabled",
-          caret: "hide",
-        });
-      await shot(file);
-      const stepShots = [];
-      for (const step of route.steps ?? []) {
-        await page.locator(step.click).first().click({ timeout: 15_000 });
-        await page
-          .locator(step.wait)
-          .first()
-          .waitFor({ state: "visible", timeout: 30_000 });
-        await page.evaluate(() => document.fonts.ready);
-        await page.waitForTimeout(400);
-        const name = `${step.slug}-${width}-${theme}.png`;
-        await shot(name);
-        const stepOverflow = await page.evaluate(
-          () =>
-            document.documentElement.scrollWidth -
-            document.documentElement.clientWidth,
-        );
-        if (stepOverflow > 0) failures += 1;
-        stepShots.push({ file: name, overflow: stepOverflow });
-      }
-      const overflow = metrics.scrollWidth - metrics.clientWidth;
-      if (overflow > 0) failures += 1;
-      manifest[index] = {
-        file,
-        route: route.path,
-        width,
-        height,
-        theme,
-        overflow,
-        settled,
-        ...metrics,
-        ...(stepShots.length ? { steps: stepShots } : {}),
-      };
-    } catch (error) {
-      failures += 1;
-      manifest[index] = {
-        file,
-        route: route.path,
-        width,
-        height,
-        theme,
-        error: error instanceof Error ? error.message : String(error),
-      };
     } finally {
       await page.close();
       await context.close();
@@ -222,11 +238,16 @@ async function capture(browser) {
   }
 }
 
-const browsers = await Promise.all(
-  Array.from({ length: concurrency }, () => chromium.launch()),
-);
-await Promise.all(browsers.map((browser) => capture(browser)));
-await Promise.all(browsers.map((browser) => browser.close()));
+const browser = await chromium.launch();
+try {
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, groups.length) }, () =>
+      captureGroup(browser),
+    ),
+  );
+} finally {
+  await browser.close();
+}
 
 await writeFile(
   path.join(outDir, "manifest.json"),

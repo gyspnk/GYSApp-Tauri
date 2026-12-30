@@ -1,5 +1,40 @@
-import { z } from "zod";
+import * as z from "zod";
 import distributedAssets from "./distributed-assets.json" with { type: "json" };
+
+export const HttpUrlSchema = z
+  .string()
+  .url()
+  .refine((value) => {
+    try {
+      const protocol = new URL(value).protocol;
+      return protocol === "http:" || protocol === "https:";
+    } catch {
+      return false;
+    }
+  }, "URL must use http or https");
+
+const isSafeRelativePath = (value: string) =>
+  !value.startsWith("/") &&
+  !value.includes("\\") &&
+  !value.includes("\0") &&
+  !value.split("/").some((segment) => segment === "..");
+
+const isSafeFileName = (value: string) =>
+  value !== "." &&
+  value !== ".." &&
+  !value.includes("/") &&
+  !value.includes("\\") &&
+  !value.includes("\0");
+
+export const SafeRelativePathSchema = z
+  .string()
+  .min(1)
+  .refine(isSafeRelativePath, "asset paths cannot escape their root");
+
+export const SafeFileNameSchema = z
+  .string()
+  .min(1)
+  .refine(isSafeFileName, "file name must be a single path segment");
 
 export const Sha256Schema = z
   .string()
@@ -11,13 +46,7 @@ export const SourceCommitSchema = z
 export const UpstreamMusicItemSchema = z.object({
   id: z.string().min(1),
   kind: z.enum(["midi", "pdf", "chord", "soundfont", "metadata", "asset"]),
-  path: z
-    .string()
-    .min(1)
-    .refine(
-      (value) => !value.includes(".."),
-      "asset paths cannot escape their root",
-    ),
+  path: SafeRelativePathSchema,
   size: z.number().int().nonnegative(),
   sha256: Sha256Schema,
 });
@@ -33,7 +62,7 @@ export type UpstreamMusicItem = z.infer<typeof UpstreamMusicItemSchema>;
 
 export const ChordRefSchema = z.object({
   songId: z.string().min(1),
-  path: z.string().min(1),
+  path: SafeRelativePathSchema,
   sourceCommit: SourceCommitSchema,
   size: z.number().int().nonnegative(),
   sha256: Sha256Schema,
@@ -112,8 +141,8 @@ export const HymnCatalogEntrySchema = z.object({
   title: z.string().min(1),
   verses: z.array(z.string().min(1)).min(1),
   lyrics: z.string().min(1),
-  midiPath: z.string().min(1),
-  pdfPath: z.string().min(1),
+  midiPath: SafeRelativePathSchema,
+  pdfPath: SafeRelativePathSchema,
   pdfPage: z.number().int().positive().optional(),
   pdfPages: z.number().int().positive().optional(),
   chordRef: ChordRefSchema.optional(),
@@ -141,8 +170,8 @@ export const LiteratureItemSchema = z.object({
   category: LiteratureCategorySchema,
   title: z.string().min(1),
   description: z.string().default(""),
-  url: z.string().url(),
-  imageUrl: z.string().url().optional(),
+  url: HttpUrlSchema,
+  imageUrl: HttpUrlSchema.optional(),
   format: z.enum(["article", "issue", "pdf"]).default("article"),
   publishedAt: z.string().datetime({ offset: true }).optional(),
   updatedAt: z.string().datetime({ offset: true }),
@@ -290,7 +319,7 @@ export const OnlineContentSchema = z.object({
   title: z.string().min(1),
   body: z.string(),
   updatedAt: z.string().datetime({ offset: true }),
-  url: z.string().url().optional(),
+  url: HttpUrlSchema.optional(),
 });
 export type OnlineContent = z.infer<typeof OnlineContentSchema>;
 
@@ -301,8 +330,8 @@ export const SauhPostSchema = z.object({
   reference: z.string().min(1).optional(),
   verse: z.string().min(1).optional(),
   body: z.string().min(1),
-  url: z.string().url(),
-  imageUrl: z.string().url().optional(),
+  url: HttpUrlSchema,
+  imageUrl: HttpUrlSchema.optional(),
   imageSrcSet: z.string().min(1).optional(),
   updatedAt: z.string().datetime({ offset: true }),
   source: z.literal("tjc.org"),
@@ -313,8 +342,8 @@ export const SuaraSejatiPostSchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
   excerpt: z.string().min(1),
-  url: z.string().url(),
-  imageUrl: z.string().url().optional(),
+  url: HttpUrlSchema,
+  imageUrl: HttpUrlSchema.optional(),
   publishedAt: z.string().datetime({ offset: true }),
   source: z.literal("tjc.org"),
 });
@@ -335,7 +364,7 @@ export const OnlineArticleSchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
   body: z.string().min(1),
-  url: z.string().url(),
+  url: HttpUrlSchema,
   source: z.literal("tjc.org"),
   fetchedAt: z.string().datetime({ offset: true }),
 });
@@ -367,8 +396,8 @@ export const AssetManifestItemSchema = z.object({
   id: z.string().min(1),
   kind: AssetKindSchema,
   source: AssetSourceSchema,
-  path: z.string().min(1),
-  url: z.string().url().optional(),
+  path: SafeRelativePathSchema,
+  url: HttpUrlSchema.optional(),
   version: z.string().min(1),
   sha256: Sha256Schema.optional(),
   bytes: z.number().int().nonnegative().optional(),
@@ -398,8 +427,8 @@ export const DistributedAssetPackageSchema = z.object({
   code: z.string().min(1),
   version: z.string().min(1),
   fileName: z.string().min(1),
-  downloadUrl: z.string().url(),
-  installFileName: z.string().min(1),
+  downloadUrl: HttpUrlSchema,
+  installFileName: SafeFileNameSchema,
   sizeBytes: z.number().int().positive(),
   checksumSha256: Sha256Schema,
 });
@@ -413,7 +442,7 @@ export const DistributedAssetMetadataSchema = z.object({
   sourceRepo: z.literal("ThenGB/GYSAPP-Fork"),
   sourceCommit: SourceCommitSchema,
   path: z.string().min(1),
-  downloadUrl: z.string().url(),
+  downloadUrl: HttpUrlSchema,
   sizeBytes: z.number().int().positive(),
   checksumSha256: Sha256Schema,
 });
@@ -425,9 +454,9 @@ export const DistributedAssetCatalogItemSchema = z.object({
   bundledByDefault: z.boolean(),
   version: z.string().min(1),
   releaseTag: z.string().min(1),
-  fileName: z.string().min(1),
-  downloadUrl: z.string().url(),
-  installFileName: z.string().min(1),
+  fileName: SafeFileNameSchema,
+  downloadUrl: HttpUrlSchema,
+  installFileName: SafeFileNameSchema,
   sizeBytes: z.number().int().positive(),
   checksumSha256: Sha256Schema,
   metadata: DistributedAssetMetadataSchema.optional(),
@@ -447,7 +476,7 @@ export const DistributedAssetDefinitionSchema = z.object({
   metadata: DistributedAssetMetadataSchema.optional(),
 });
 export const DistributedAssetConfigSchema = z.object({
-  manifestUrls: z.record(DistributedAssetTrackSchema, z.string().url()),
+  manifestUrls: z.record(DistributedAssetTrackSchema, HttpUrlSchema),
   definitions: z.array(DistributedAssetDefinitionSchema),
 });
 export const DISTRIBUTED_ASSET_CONFIG =
@@ -478,7 +507,7 @@ export const AccountProfileSchema = z.object({
   personId: z.string().min(1).optional(),
   displayName: z.string().min(1),
   email: z.string().email().optional(),
-  avatarUrl: z.string().url().optional(),
+  avatarUrl: HttpUrlSchema.optional(),
   branchCode: z.string().min(1).optional(),
   branchName: z.string().min(1).optional(),
   membershipNo: z.string().min(1).optional(),

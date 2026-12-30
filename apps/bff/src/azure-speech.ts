@@ -39,7 +39,7 @@ export function buildAzureSsml(request: EdgeTtsRequest): string {
   const close = prosody.length ? "</prosody>" : "";
   return [
     '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="en-US">',
-    `<voice name="${request.voice}">`,
+    `<voice name="${escapeSsml(request.voice)}">`,
     open,
     escapeSsml(request.text),
     close,
@@ -48,7 +48,11 @@ export function buildAzureSsml(request: EdgeTtsRequest): string {
 }
 
 export function azureSpeechUrl(region: string): string {
-  return `https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`;
+  const normalized = region.trim().toLowerCase();
+  if (!/^[a-z0-9-]{2,32}$/.test(normalized)) {
+    throw new Error("Invalid Azure speech region");
+  }
+  return `https://${normalized}.tts.speech.microsoft.com/cognitiveservices/v1`;
 }
 
 export async function synthesizeAzureSpeech(
@@ -64,7 +68,7 @@ export async function synthesizeAzureSpeech(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), AZURE_SPEECH_TIMEOUT_MS);
   const abort = () => controller.abort();
-  options.signal?.addEventListener("abort", abort);
+  options.signal?.addEventListener("abort", abort, { once: true });
   try {
     const response = await fetchImpl(azureSpeechUrl(options.region), {
       method: "POST",

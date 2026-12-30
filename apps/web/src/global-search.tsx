@@ -538,7 +538,15 @@ export function GlobalSearch({
             <Icon name="cancel" size={20} />
           </button>
         </div>
-        <form onSubmit={submit} role="search" className="global-search-form">
+        <form
+          onSubmit={(event) => {
+            submit(event);
+            const first = mergedResults[0];
+            if (first) openResult(first);
+          }}
+          role="search"
+          className="global-search-form"
+        >
           <label className="sr-only" htmlFor="global-search-input">
             {translate(locale, "search.label")}
           </label>
@@ -549,6 +557,20 @@ export function GlobalSearch({
             id="global-search-input"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+              const buttons =
+                dialogRef.current?.querySelectorAll<HTMLButtonElement>(
+                  ".global-search-result",
+                );
+              if (!buttons?.length) return;
+              event.preventDefault();
+              const target =
+                event.key === "ArrowDown"
+                  ? buttons[0]
+                  : buttons[buttons.length - 1];
+              target?.focus();
+            }}
             placeholder={translate(locale, "search.placeholder")}
             autoComplete="off"
           />
@@ -596,13 +618,31 @@ export function GlobalSearch({
             className="global-search-results"
             aria-label={translate(locale, "search.results")}
           >
-            {mergedResults.map((entry) => (
+            {mergedResults.map((entry, idx) => (
               <li key={`${entry.kind}-${entry.id}`}>
                 <button
                   type="button"
                   className="global-search-result"
                   data-kind={entry.kind}
                   onClick={() => openResult(entry)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "ArrowDown" && event.key !== "ArrowUp")
+                      return;
+                    const buttons =
+                      dialogRef.current?.querySelectorAll<HTMLButtonElement>(
+                        ".global-search-result",
+                      );
+                    if (!buttons?.length) return;
+                    event.preventDefault();
+                    if (event.key === "ArrowDown") {
+                      const next = buttons[idx + 1] ?? buttons[0];
+                      next?.focus();
+                    } else if (idx === 0) {
+                      inputRef.current?.focus();
+                    } else {
+                      buttons[idx - 1]?.focus();
+                    }
+                  }}
                 >
                   <span className="search-result-mark" aria-hidden="true">
                     <Icon name={resultIcons[entry.kind]} size={18} />

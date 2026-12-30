@@ -59,10 +59,11 @@ jobs:
       web: ${{ steps.filter.outputs.web }}
       native: ${{ steps.filter.outputs.native }}
       tree: ${{ steps.tree.outputs.hash }}
+      source_hash: ${{ steps.source-hash.outputs.hash }}
       verified: ${{ steps.marker.outputs.verified }}
       verified_run: ${{ steps.marker.outputs.run }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - id: filter
@@ -139,12 +140,24 @@ jobs:
           hash=$(git ls-tree -r HEAD | sha256sum | cut -d' ' -f1)
           echo "hash=$hash" >> "$GITHUB_OUTPUT"
           echo "tree: $hash"
+      - id: source-hash
+        name: Hash the build inputs
+        run: |
+          set -eu
+          hash=$(git ls-tree -r HEAD -- \
+            apps/web/src apps/web/public apps/web/scripts apps/web/tsconfig.json \
+            apps/web/index.html apps/web/vite.config.ts \
+            apps/web/package.json apps/bff/src apps/bff/package.json \
+            packages scripts pnpm-lock.yaml package.json pnpm-workspace.yaml \
+            tsconfig.json | sha256sum | cut -d' ' -f1)
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+          echo "source_hash: $hash"
       # A run that already verified this exact tree makes the browser suites
       # redundant. The marker only exists after a green browser job, and the
       # cache key is the tree, so a stale marker cannot name other content.
       - id: cache
         name: Look for a verified run of this tree
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .ci/verified
           key: verified-tree-${{ steps.tree.outputs.hash }}
@@ -163,13 +176,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.21.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -180,9 +191,16 @@ jobs:
       - run: pnpm css:dead --check
       # Nor may a replaced component leave its module behind.
       - run: pnpm modules:dead --check
+      - name: Cache Prettier results
+        uses: actions/cache@v6
+        with:
+          path: node_modules/.cache/prettier
+          key: prettier-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', '.prettierrc*', '.prettierignore') }}
+          restore-keys: |
+            prettier-${{ runner.os }}-
       - name: Check formatting with actionable diffs
         run: |
-          if ! pnpm format:check; then
+          if ! pnpm exec prettier --check --cache .; then
             pnpm exec prettier --write .
             git diff -- .
             exit 1
@@ -201,28 +219,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.21.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - id: source-hash
-        name: Hash the source tree
-        run: |
-          hash=$(git ls-tree -r HEAD -- \
-            apps/web/src apps/web/public apps/web/scripts apps/web/tsconfig.json \
-            apps/web/index.html apps/web/vite.config.ts \
-            apps/web/package.json apps/bff/src apps/bff/package.json \
-            packages scripts pnpm-lock.yaml package.json pnpm-workspace.yaml \
-            tsconfig.json | sha256sum | cut -d' ' -f1)
-          echo "hash=$hash" >> "$GITHUB_OUTPUT"
       - name: Restore a previously verified build for this exact tree
         id: build-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             apps/web/dist
@@ -232,7 +240,10 @@ jobs:
             packages/testkit/dist
             apps/web/tsconfig.tsbuildinfo
             apps/bff/tsconfig.tsbuildinfo
-          key: build-${{ runner.os }}-${{ steps.source-hash.outputs.hash }}
+            packages/contracts/tsconfig.tsbuildinfo
+            packages/domain/tsconfig.tsbuildinfo
+            packages/testkit/tsconfig.tsbuildinfo
+          key: build-${{ runner.os }}-${{ needs.changes.outputs.source_hash }}
       - name: Build and typecheck once
         if: steps.build-cache.outputs.cache-hit != 'true'
         run: pnpm build
@@ -243,7 +254,7 @@ jobs:
       - run: pnpm verify:native-assets
       - run: pnpm verify:bundle
       - name: Upload verified build outputs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-build-${{ github.run_id }}
           path: |
@@ -258,35 +269,25 @@ jobs:
   unit:
     # The suites need the built packages, and they used to sit inside
     # `web-build`, which put them on the critical path of every browser job.
-    # They now restore the same verified build in parallel, so the browser
-    # shards start as soon as the build exists.
+    # They now restore the verified build read-only in parallel and build only
+    # `build:test-deps` when cold so they never poison the full build cache.
     needs: changes
     if: ${{ github.event_name != 'workflow_dispatch' && needs.changes.result == 'success' && needs.changes.outputs.web == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.21.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - id: source-hash
-        name: Hash the source tree
-        run: |
-          hash=$(git ls-tree -r HEAD -- \
-            apps/web/src apps/web/public apps/web/scripts apps/web/tsconfig.json \
-            apps/web/index.html apps/web/vite.config.ts \
-            apps/web/package.json apps/bff/src apps/bff/package.json \
-            packages scripts pnpm-lock.yaml package.json pnpm-workspace.yaml \
-            tsconfig.json | sha256sum | cut -d' ' -f1)
-          echo "hash=$hash" >> "$GITHUB_OUTPUT"
-      - name: Restore the verified build for this exact tree
+      - name: Restore the verified build for this exact tree (read-only)
         id: build-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             apps/web/dist
@@ -296,10 +297,13 @@ jobs:
             packages/testkit/dist
             apps/web/tsconfig.tsbuildinfo
             apps/bff/tsconfig.tsbuildinfo
-          key: build-${{ runner.os }}-${{ steps.source-hash.outputs.hash }}
-      - name: Build when the cache is cold
+            packages/contracts/tsconfig.tsbuildinfo
+            packages/domain/tsconfig.tsbuildinfo
+            packages/testkit/tsconfig.tsbuildinfo
+          key: build-${{ runner.os }}-${{ needs.changes.outputs.source_hash }}
+      - name: Build test dependencies when the cache is cold
         if: steps.build-cache.outputs.cache-hit != 'true'
-        run: pnpm build
+        run: pnpm build:test-deps
       - name: Run unit and policy suites
         run: pnpm test
 
@@ -315,30 +319,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.21.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - id: source-hash
-        name: Hash the source tree
-        run: |
-          hash=$(git ls-tree -r HEAD -- \
-            apps/web/src apps/web/public apps/web/scripts apps/web/tsconfig.json \
-            apps/web/index.html apps/web/vite.config.ts \
-            apps/web/package.json apps/bff/src apps/bff/package.json \
-            packages scripts pnpm-lock.yaml package.json pnpm-workspace.yaml \
-            tsconfig.json | sha256sum | cut -d' ' -f1)
-          echo "hash=$hash" >> "$GITHUB_OUTPUT"
       - name: Restore a previously verified build for this exact tree
         id: build-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             apps/web/dist
@@ -348,7 +342,10 @@ jobs:
             packages/testkit/dist
             apps/web/tsconfig.tsbuildinfo
             apps/bff/tsconfig.tsbuildinfo
-          key: build-${{ runner.os }}-${{ steps.source-hash.outputs.hash }}
+            packages/contracts/tsconfig.tsbuildinfo
+            packages/domain/tsconfig.tsbuildinfo
+            packages/testkit/tsconfig.tsbuildinfo
+          key: build-${{ runner.os }}-${{ needs.changes.outputs.source_hash }}
       # Building here removes the hand-off: the job that runs the browser
       # contracts no longer waits for another job to upload an artifact.
       - name: Build and typecheck once
@@ -364,16 +361,18 @@ jobs:
       # Playwright's apt/font bootstrap and download only the headless browser
       # payload actually exercised by CI. The browser contract below proves the
       # runner remains sufficient on every image revision.
-      - uses: actions/cache@v4
+      - id: playwright-cache
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Cache pinned reader E2E fixtures
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: /tmp/gysapp-pinned-reader-fixtures
           key: pinned-reader-fixtures-${{ hashFiles('apps/web/public/offline/music-lock.json', 'apps/web/public/offline/fork-hymnal-manifest.json') }}
-      - run: pnpm --filter @gys/web exec playwright install --only-shell chromium
+      - if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm --filter @gys/web exec playwright install --only-shell chromium
       - name: Run the browser contracts this range can affect
         env:
           GYS_E2E_PREBUILT: "1"
@@ -386,14 +385,15 @@ jobs:
         run: node scripts/test-e2e-selective.mjs --config=playwright.ci.config.ts
       - name: Upload selective browser diagnostics on failure
         if: ${{ failure() || cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-selective-failures-${{ github.run_id }}
           path: apps/web/test-results
           if-no-files-found: ignore
+          retention-days: 7
       - name: Upload selective visual QA previews
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ui-preview-selective-${{ github.run_id }}
           path: apps/web/test-results/ui-preview
@@ -419,47 +419,54 @@ jobs:
         # trims the critical path without changing the suite.
         shard: [1, 2, 3, 4]
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.21.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Restore verified build outputs
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: e2e-build-${{ github.run_id }}
           path: .
       # CI runs Chromium headlessly. The hosted image already provides the
       # runtime libraries, so skip redundant apt/font installation and fetch
       # only the headless shell used by Playwright.
-      - uses: actions/cache@v4
+      - id: playwright-cache
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Cache pinned reader E2E fixtures
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: /tmp/gysapp-pinned-reader-fixtures
           key: pinned-reader-fixtures-${{ hashFiles('apps/web/public/offline/music-lock.json', 'apps/web/public/offline/fork-hymnal-manifest.json') }}
-      - run: pnpm --filter @gys/web exec playwright install --only-shell chromium
+      - if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm --filter @gys/web exec playwright install --only-shell chromium
       - name: Run full browser shard ${{ matrix.shard }}/4
         env:
           GYS_E2E_PREBUILT: "1"
-        run: pnpm --filter @gys/web exec playwright test --config=playwright.ci.config.ts --shard=${{ matrix.shard }}/4
+        shell: bash
+        run: |
+          mapfile -t specs < <(node scripts/e2e-shard-plan.mjs --shard-index="${{ matrix.shard }}" --shard-total=4)
+          echo "Shard ${{ matrix.shard }}/4 running ${#specs[@]} specs"
+          pnpm --filter @gys/web exec playwright test --config=playwright.ci.config.ts "${specs[@]}"
       - name: Upload shard diagnostics on failure
         if: ${{ failure() || cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-shard-${{ matrix.shard }}-failures-${{ github.run_id }}
           path: apps/web/test-results
           if-no-files-found: ignore
+          retention-days: 7
       - name: Upload full-suite visual QA previews
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ui-preview-full-${{ matrix.shard }}-${{ github.run_id }}
           path: apps/web/test-results/ui-preview
@@ -538,7 +545,7 @@ jobs:
       - name: Remember the verified tree
         if: ${{ needs.changes.outputs.verified != 'true' && (needs.e2e-selective.result == 'success' || needs.e2e-shard.result == 'success') }}
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .ci/verified
           key: verified-tree-${{ needs.changes.outputs.tree }}
@@ -552,25 +559,27 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.21.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Restore verified build outputs
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: e2e-build-${{ github.run_id }}
           path: .
-      - uses: actions/cache@v4
+      - id: playwright-cache
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
-      - run: pnpm --filter @gys/web exec playwright install --only-shell chromium
+      - if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm --filter @gys/web exec playwright install --only-shell chromium
       - name: Measure the warm-navigation budgets
         env:
           GYS_E2E_PREBUILT: "1"
@@ -595,27 +604,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.21.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - uses: actions/cache@v4
+      - id: playwright-cache
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
-      - run: pnpm --filter @gys/web exec playwright install --only-shell chromium
+      - if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm --filter @gys/web exec playwright install --only-shell chromium
       - name: Regenerate the visual baselines
         env:
           GYS_E2E_PREBUILT: "1"
         run: pnpm --filter @gys/web exec playwright test e2e/visual.spec.ts e2e/visual-reading.spec.ts e2e/visual-consistency-matrix.spec.ts --update-snapshots=all --workers=2 --retries=0
       - name: Upload the regenerated baselines for review
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: visual-baselines-${{ github.run_id }}
           path: apps/web/e2e/**/*-snapshots
@@ -626,7 +637,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Scan repository history for secrets
@@ -638,7 +649,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       # Formatting does not need dependency artifacts. Fail here before paying
       # the warm-cache restore cost when a Rust file only needs rustfmt.
@@ -664,15 +675,16 @@ jobs:
   # and publishes artifacts instead of gating every push. `--ref` selects the
   # branch, and the artifacts are downloaded with `gh run download`.
   qa-artifacts:
+    needs: changes
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.qa }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.21.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -680,20 +692,9 @@ jobs:
       # Reuse the build produced by the push/PR run for this exact tree. A
       # repeat dispatch on an unchanged tree then skips the build entirely,
       # which is the difference between a ~2 minute and a ~4 minute job.
-      - name: Hash the build inputs
-        id: source-hash
-        run: |
-          set -eu
-          hash=$(git ls-tree -r HEAD -- \
-            apps/web/src apps/web/public apps/web/scripts apps/web/tsconfig.json \
-            apps/web/index.html apps/web/vite.config.ts \
-            apps/web/package.json apps/bff/src apps/bff/package.json \
-            packages scripts pnpm-lock.yaml package.json pnpm-workspace.yaml \
-            tsconfig.json | sha256sum | cut -d' ' -f1)
-          echo "hash=$hash" >> "$GITHUB_OUTPUT"
       - name: Restore a previously verified build for this exact tree
         id: build-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             apps/web/dist
@@ -703,18 +704,23 @@ jobs:
             packages/testkit/dist
             apps/web/tsconfig.tsbuildinfo
             apps/bff/tsconfig.tsbuildinfo
-          key: build-${{ runner.os }}-${{ steps.source-hash.outputs.hash }}
+            packages/contracts/tsconfig.tsbuildinfo
+            packages/domain/tsconfig.tsbuildinfo
+            packages/testkit/tsconfig.tsbuildinfo
+          key: build-${{ runner.os }}-${{ needs.changes.outputs.source_hash }}
       - name: Build the workspace
         if: steps.build-cache.outputs.cache-hit != 'true'
         run: pnpm build
       - run: pnpm verify:bundle
       # The hosted image already provides Chromium runtime libraries; fetch
       # only the headless shell, as the other browser jobs do.
-      - uses: actions/cache@v4
+      - id: playwright-cache
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
-      - run: pnpm --filter @gys/web exec playwright install --only-shell chromium
+      - if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm --filter @gys/web exec playwright install --only-shell chromium
       - name: Serve the built app
         run: |
           set -eu
@@ -780,7 +786,7 @@ jobs:
           echo "all QA checks passed"
       - name: Upload route screenshots
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ui-screenshots-${{ github.run_id }}
           path: apps/web/ui-screenshots
@@ -788,7 +794,7 @@ jobs:
           retention-days: 7
       - name: Upload audit reports
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ui-audit-${{ github.run_id }}
           path: |

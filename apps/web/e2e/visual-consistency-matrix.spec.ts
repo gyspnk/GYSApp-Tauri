@@ -274,67 +274,104 @@ function inspectGeometry(
   }
 }
 
-test("primary routes visual consistency matrix", async ({ page }, testInfo) => {
-  await prepare(page);
-  const findings: string[] = [];
-  const cases: CaseResult[] = [];
-  let activeCase = "setup";
-  const caseErrors = new Map<string, string[]>();
-  page.on("pageerror", (error) => {
-    caseErrors.get(activeCase)?.push(`pageerror: ${error.message}`);
-  });
-  page.on("console", (message) => {
-    if (
-      message.type() === "error" &&
-      !message.text().includes("Failed to load resource: net::ERR_FAILED")
-    ) {
-      caseErrors.get(activeCase)?.push(`console: ${message.text()}`);
-    }
-  });
+const localeSampleViewport = new Map<string, Viewport>([
+  ["home", viewports[1]],
+  ["bible", viewports[2]],
+  ["kidung", viewports[3]],
+  ["iman", viewports[1]],
+  ["literatur", viewports[2]],
+  ["suara", viewports[1]],
+  ["lainnya", viewports[2]],
+]);
 
-  const runCase = async (
-    route: Route,
-    viewport: Viewport,
-    locale: Locale,
-    theme: Theme,
-    screenshot: boolean,
-  ) => {
-    const id = caseId(route, viewport, locale, theme);
-    activeCase = id;
-    caseErrors.set(id, []);
-    await page.setViewportSize({
-      width: viewport.width,
-      height: viewport.height,
+const themeSampleViewport = new Map<string, Viewport>([
+  ["home", viewports[1]],
+  ["bible", viewports[2]],
+  ["kidung", viewports[3]],
+  ["iman", viewports[1]],
+]);
+
+for (const route of routes) {
+  test(`visual consistency matrix: ${route.id}`, async ({ page }, testInfo) => {
+    await prepare(page);
+    const findings: string[] = [];
+    const cases: CaseResult[] = [];
+    let activeCase = "setup";
+    const caseErrors = new Map<string, string[]>();
+    page.on("pageerror", (error) => {
+      caseErrors.get(activeCase)?.push(`pageerror: ${error.message}`);
     });
-    await page.goto(
-      `/GYSApp-Tauri${route.path}?__gys_locale=${locale}&__gys_theme=${theme}`,
-    );
-    try {
-      await page.locator(route.ready).first().waitFor({
-        state: "visible",
-        timeout: 20_000,
+    page.on("console", (message) => {
+      if (
+        message.type() === "error" &&
+        !message.text().includes("Failed to load resource: net::ERR_FAILED")
+      ) {
+        caseErrors.get(activeCase)?.push(`console: ${message.text()}`);
+      }
+    });
+
+    const runCase = async (
+      viewport: Viewport,
+      locale: Locale,
+      theme: Theme,
+      screenshot: boolean,
+    ) => {
+      const id = caseId(route, viewport, locale, theme);
+      activeCase = id;
+      caseErrors.set(id, []);
+      await page.setViewportSize({
+        width: viewport.width,
+        height: viewport.height,
       });
-      await page.evaluate(() => document.fonts.ready);
-      const geometry = await readGeometry(page);
-      const errors = caseErrors.get(id) ?? [];
-      cases.push({
-        id,
-        route: route.path,
-        viewport: viewport.name,
-        locale,
-        theme,
-        geometry,
-        errors,
-      });
-      inspectGeometry(geometry, id, findings);
-      findings.push(...errors.map((error) => `${id}: ${error}`));
-      addFinding(
-        findings,
-        (await page.locator("html").getAttribute("data-theme")) === theme,
-        `${id}: expected theme ${theme}`,
+      await page.goto(
+        `/GYSApp-Tauri${route.path}?__gys_locale=${locale}&__gys_theme=${theme}`,
       );
-      if (screenshot) {
-        await testInfo.attach(`matrix-${id}.png`, {
+      try {
+        await page.locator(route.ready).first().waitFor({
+          state: "visible",
+          timeout: 20_000,
+        });
+        await page.evaluate(() => document.fonts.ready);
+        const geometry = await readGeometry(page);
+        const errors = caseErrors.get(id) ?? [];
+        cases.push({
+          id,
+          route: route.path,
+          viewport: viewport.name,
+          locale,
+          theme,
+          geometry,
+          errors,
+        });
+        inspectGeometry(geometry, id, findings);
+        findings.push(...errors.map((error) => `${id}: ${error}`));
+        addFinding(
+          findings,
+          (await page.locator("html").getAttribute("data-theme")) === theme,
+          `${id}: expected theme ${theme}`,
+        );
+        if (screenshot) {
+          await testInfo.attach(`matrix-${id}.png`, {
+            body: await page.screenshot({
+              animations: "disabled",
+              caret: "hide",
+            }),
+            contentType: "image/png",
+          });
+        }
+      } catch (error) {
+        const errors = caseErrors.get(id) ?? [];
+        cases.push({
+          id,
+          route: route.path,
+          viewport: viewport.name,
+          locale,
+          theme,
+          errors,
+        });
+        findings.push(`${id}: route did not become ready (${String(error)})`);
+        findings.push(...errors.map((entry) => `${id}: ${entry}`));
+        await testInfo.attach(`matrix-${id}-failure.png`, {
           body: await page.screenshot({
             animations: "disabled",
             caret: "hide",
@@ -342,61 +379,30 @@ test("primary routes visual consistency matrix", async ({ page }, testInfo) => {
           contentType: "image/png",
         });
       }
-    } catch (error) {
-      const errors = caseErrors.get(id) ?? [];
-      cases.push({
-        id,
-        route: route.path,
-        viewport: viewport.name,
-        locale,
-        theme,
-        errors,
-      });
-      findings.push(`${id}: route did not become ready (${String(error)})`);
-      findings.push(...errors.map((entry) => `${id}: ${entry}`));
-      await testInfo.attach(`matrix-${id}-failure.png`, {
-        body: await page.screenshot({ animations: "disabled", caret: "hide" }),
-        contentType: "image/png",
-      });
-    }
-  };
+    };
 
-  for (const route of routes) {
     for (const viewport of viewports) {
-      await runCase(route, viewport, "id", "light", true);
+      await runCase(viewport, "id", "light", true);
     }
-  }
 
-  const localeSamples = [
-    { route: routes[0], viewport: viewports[1] },
-    { route: routes[1], viewport: viewports[2] },
-    { route: routes[2], viewport: viewports[3] },
-    { route: routes[3], viewport: viewports[1] },
-    { route: routes[4], viewport: viewports[2] },
-    { route: routes[5], viewport: viewports[1] },
-    { route: routes[6], viewport: viewports[2] },
-  ] as const;
-  for (const sample of localeSamples) {
-    for (const locale of representativeLocales) {
-      await runCase(sample.route, sample.viewport, locale, "light", false);
+    const localeVp = localeSampleViewport.get(route.id);
+    if (localeVp) {
+      for (const locale of representativeLocales) {
+        await runCase(localeVp, locale, "light", false);
+      }
     }
-  }
 
-  const themeSamples = [
-    { route: routes[0], viewport: viewports[1] },
-    { route: routes[1], viewport: viewports[2] },
-    { route: routes[2], viewport: viewports[3] },
-    { route: routes[3], viewport: viewports[1] },
-  ] as const;
-  for (const sample of themeSamples) {
-    for (const theme of representativeThemes) {
-      await runCase(sample.route, sample.viewport, "id", theme, false);
+    const themeVp = themeSampleViewport.get(route.id);
+    if (themeVp) {
+      for (const theme of representativeThemes) {
+        await runCase(themeVp, "id", theme, false);
+      }
     }
-  }
 
-  await testInfo.attach("visual-consistency-matrix.json", {
-    body: Buffer.from(JSON.stringify({ cases, findings }, null, 2)),
-    contentType: "application/json",
+    await testInfo.attach(`visual-consistency-matrix-${route.id}.json`, {
+      body: Buffer.from(JSON.stringify({ cases, findings }, null, 2)),
+      contentType: "application/json",
+    });
+    expect(findings, findings.join("\n")).toEqual([]);
   });
-  expect(findings, findings.join("\n")).toEqual([]);
-});
+}

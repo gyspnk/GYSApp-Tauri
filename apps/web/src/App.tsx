@@ -17,7 +17,7 @@ import {
   RouteErrorBoundary,
 } from "./route-frames.js";
 import { useReadinessMarker } from "./readiness.js";
-import { WelcomePage } from "./welcome.js";
+import { clearStaleShellCaches } from "./chunk-recovery.js";
 import { focusRouteHeading, routeTitle } from "./route-a11y.js";
 import { useMenuPresence } from "./use-menu-presence.js";
 import {
@@ -114,13 +114,18 @@ const GlobalSearch = lazy(() =>
   })),
 );
 
+const WelcomePage = lazy(() =>
+  import("./welcome.js").then(({ WelcomePage: Page }) => ({
+    default: Page,
+  })),
+);
+
 type Theme = ShellTheme;
 
 async function handleHardRefresh() {
   if (navigator.onLine) {
     try {
       if ("caches" in window) {
-        const { clearStaleShellCaches } = await import("./chunk-recovery.js");
         await clearStaleShellCaches(window.caches);
       }
       if ("serviceWorker" in navigator) {
@@ -184,6 +189,32 @@ class AppErrorBoundary extends Component<
   }
 }
 
+const THEME_COLOR_MAP = {
+  light: "#fbf8f3",
+  sepia: "#f4ecd8",
+  dark: "#101417",
+  amoled: "#000000",
+} as const;
+
+function syncThemeColorMeta(theme: Theme): void {
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (!meta) return;
+  const isDark =
+    theme === "dark" ||
+    (theme === "system" &&
+      window.matchMedia?.("(prefers-color-scheme: dark)").matches);
+  meta.setAttribute(
+    "content",
+    theme === "amoled"
+      ? THEME_COLOR_MAP.amoled
+      : isDark
+        ? THEME_COLOR_MAP.dark
+        : theme === "sepia"
+          ? THEME_COLOR_MAP.sepia
+          : THEME_COLOR_MAP.light,
+  );
+}
+
 function useAppSettings() {
   const storage = getShellSettingsStorage();
   const [settings, setSettings] = useState(() => readShellSettings(storage));
@@ -193,6 +224,12 @@ function useAppSettings() {
   }, [settings, storage]);
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = settings.theme;
+    syncThemeColorMeta(settings.theme);
+    if (settings.theme !== "system" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onScheme = () => syncThemeColorMeta("system");
+    mq.addEventListener("change", onScheme);
+    return () => mq.removeEventListener("change", onScheme);
   }, [settings.theme]);
   useEffect(() => {
     const onCloudSync = () => {
@@ -314,21 +351,15 @@ function Navigation({ locale }: { locale: Locale }) {
 function Header({
   locale,
   setLocale,
-  theme,
-  setTheme,
   onOpenSearch,
   searchTriggerRef,
   pathname,
-  onFocusPageSearch,
 }: {
   locale: Locale;
   setLocale: (value: Locale) => void;
-  theme: Theme;
-  setTheme: (value: Theme) => void;
   onOpenSearch: () => void;
   searchTriggerRef: RefObject<HTMLButtonElement | null>;
   pathname: string;
-  onFocusPageSearch: () => void;
 }) {
   if (pathname === "/bible") {
     return (
@@ -769,16 +800,6 @@ function Shell({
       searchTriggerRef.current?.focus({ preventScroll: true }),
     );
   }, []);
-  const focusPageSearch = useCallback(() => {
-    const selector =
-      location.pathname === "/bible"
-        ? "#bible-query"
-        : ".hymn-page .hymn-catalog-controls input";
-    const input = document.querySelector<HTMLInputElement>(selector);
-    if (!input) return;
-    input.scrollIntoView({ behavior: "smooth", block: "center" });
-    input.focus({ preventScroll: true });
-  }, [location.pathname]);
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
@@ -813,11 +834,11 @@ function Shell({
         {translate(locale, "shell.skipContent")}
       </a>
       <Header
-        {...{ locale, setLocale, theme, setTheme }}
+        locale={locale}
+        setLocale={setLocale}
         onOpenSearch={openSearch}
         searchTriggerRef={searchTriggerRef}
         pathname={location.pathname}
-        onFocusPageSearch={focusPageSearch}
       />
       <div
         className={`workspace${sidebarCollapsed ? " is-sidebar-collapsed" : ""}${sidebarAnimating ? " is-sidebar-animating" : ""}`}
@@ -855,7 +876,9 @@ function Shell({
             key={
               /^\/kidung\/[^/]+$/.test(location.pathname)
                 ? location.pathname
-                : `${location.pathname}${location.search}`
+                : location.pathname === "/kidung"
+                  ? `${location.pathname}?section=${new URLSearchParams(location.search).get("section") ?? ""}`
+                  : `${location.pathname}${location.search}`
             }
           >
             <RouteErrorBoundary locale={locale}>
@@ -981,12 +1004,14 @@ function RoutedApp() {
   );
   if (!settings.onboarded) {
     return (
-      <WelcomePage
-        locale={locale}
-        setLocale={settings.setLocale}
-        onDone={settings.finishWelcome}
-        onCredential={completeWelcomeLogin}
-      />
+      <Suspense fallback={null}>
+        <WelcomePage
+          locale={locale}
+          setLocale={settings.setLocale}
+          onDone={settings.finishWelcome}
+          onCredential={completeWelcomeLogin}
+        />
+      </Suspense>
     );
   }
   return (

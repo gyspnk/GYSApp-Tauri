@@ -212,70 +212,94 @@ for (const item of literature.items) {
 }
 if (literatureMissingCovers.length) {
   console.warn(
-    `Literature items without an official cover (${literatureMissingCovers.length}/${literature.items.length}):\\n${literatureMissingCovers
+    `Literature items without an official cover (${literatureMissingCovers.length}/${literature.items.length}):\n${literatureMissingCovers
       .map((item) => `${item.id} | ${item.url}`)
-      .join("\\n")}`,
+      .join("\n")}`,
   );
 }
 
-const verifiedPackById = new Map();
-for (const item of pack.items) {
-  const bytes = await readFile(join("apps/web/public", item.path));
-  const sha256 = createHash("sha256").update(bytes).digest("hex");
-  if (bytes.byteLength !== item.bytes || sha256 !== item.sha256)
-    throw new Error(`offline pack integrity drift: ${item.id}`);
-  verifiedPackById.set(item.id, item);
+const fileDigestCache = new Map();
+function digestFile(filePath) {
+  let promise = fileDigestCache.get(filePath);
+  if (!promise) {
+    promise = readFile(filePath).then((bytes) => ({
+      bytes,
+      size: bytes.byteLength,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+    }));
+    fileDigestCache.set(filePath, promise);
+  }
+  return promise;
 }
 
-let assetsUpdated = false;
-for (const item of assets.items) {
-  if (
-    typeof item.id !== "string" ||
-    !item.id ||
-    !["local", "remote"].includes(item.source) ||
-    typeof item.path !== "string" ||
-    typeof item.version !== "string" ||
-    !["available", "remote", "pinned", "stale"].includes(item.status)
-  )
-    throw new Error(`asset manifest entry is invalid: ${item.id ?? "unknown"}`);
-  if (item.source === "local") {
-    const bytes = await readFile(join("apps/web/public", item.path));
-    const sha256 = createHash("sha256").update(bytes).digest("hex");
-    if (
-      bytes.byteLength !== item.bytes ||
-      sha256 !== item.sha256 ||
-      item.version !== sha256
-    ) {
-      const packMatch = verifiedPackById.get(item.id);
-      if (
-        packMatch &&
-        packMatch.path === item.path &&
-        packMatch.bytes === bytes.byteLength &&
-        packMatch.sha256 === sha256
-      ) {
-        item.bytes = bytes.byteLength;
-        item.sha256 = sha256;
-        item.version = sha256;
-        assetsUpdated = true;
-      } else {
-        throw new Error(`asset manifest integrity drift: ${item.id}`);
-      }
-    }
-  } else if (
-    !(
-      item.url?.startsWith("https://tjc.org/") ||
-      item.url?.startsWith("https://tjcorguploads.s3.amazonaws.com/")
-    ) ||
-    !/^(?:https:\/\/tjc\.org\/|https:\/\/tjcorguploads\.s3\.amazonaws\.com\/)/.test(
-      item.path,
-    )
-  ) {
-    throw new Error(
-      `asset manifest remote source is not allowlisted: ${item.id}`,
+const fixManifest = process.argv.includes("--fix");
+const verifiedPackById = new Map();
+await Promise.all(
+  pack.items.map(async (item) => {
+    const { size, sha256 } = await digestFile(
+      join("apps/web/public", item.path),
     );
-  }
-}
-if (assetsUpdated) {
+    if (size !== item.bytes || sha256 !== item.sha256)
+      throw new Error(`offline pack integrity drift: ${item.id}`);
+    verifiedPackById.set(item.id, item);
+  }),
+);
+
+let assetsUpdated = false;
+await Promise.all(
+  assets.items.map(async (item) => {
+    if (
+      typeof item.id !== "string" ||
+      !item.id ||
+      !["local", "remote"].includes(item.source) ||
+      typeof item.path !== "string" ||
+      typeof item.version !== "string" ||
+      !["available", "remote", "pinned", "stale"].includes(item.status)
+    )
+      throw new Error(
+        `asset manifest entry is invalid: ${item.id ?? "unknown"}`,
+      );
+    if (item.source === "local") {
+      const { size, sha256 } = await digestFile(
+        join("apps/web/public", item.path),
+      );
+      if (
+        size !== item.bytes ||
+        sha256 !== item.sha256 ||
+        item.version !== sha256
+      ) {
+        const packMatch = verifiedPackById.get(item.id);
+        if (
+          fixManifest &&
+          packMatch &&
+          packMatch.path === item.path &&
+          packMatch.bytes === size &&
+          packMatch.sha256 === sha256
+        ) {
+          item.bytes = size;
+          item.sha256 = sha256;
+          item.version = sha256;
+          assetsUpdated = true;
+        } else {
+          throw new Error(`asset manifest integrity drift: ${item.id}`);
+        }
+      }
+    } else if (
+      !(
+        item.url?.startsWith("https://tjc.org/") ||
+        item.url?.startsWith("https://tjcorguploads.s3.amazonaws.com/")
+      ) ||
+      !/^(?:https:\/\/tjc\.org\/|https:\/\/tjcorguploads\.s3\.amazonaws\.com\/)/.test(
+        item.path,
+      )
+    ) {
+      throw new Error(
+        `asset manifest remote source is not allowlisted: ${item.id}`,
+      );
+    }
+  }),
+);
+if (assetsUpdated && fixManifest) {
   await writeFile(
     "apps/web/public/offline/asset-manifest.json",
     `${JSON.stringify(assets, null, 2)}\n`,
@@ -294,17 +318,18 @@ if (
   fonts.fonts.length !== 4
 )
   throw new Error("Editorial font source provenance drifted");
-for (const font of fonts.fonts) {
-  const bytes = await readFile(join(fontsRoot, font.file));
-  if (
-    bytes.length !== font.bytes ||
-    createHash("sha256").update(bytes).digest("hex") !== font.sha256
-  )
-    throw new Error(`Editorial font checksum mismatch: ${font.file}`);
-  const license = await readFile(join(fontsRoot, font.license), "utf8");
-  if (!license.includes("SIL OPEN FONT LICENSE Version 1.1"))
-    throw new Error(`Editorial font license missing: ${font.file}`);
-}
+await Promise.all(
+  fonts.fonts.map(async (font) => {
+    const [{ size, sha256 }, license] = await Promise.all([
+      digestFile(join(fontsRoot, font.file)),
+      readFile(join(fontsRoot, font.license), "utf8"),
+    ]);
+    if (size !== font.bytes || sha256 !== font.sha256)
+      throw new Error(`Editorial font checksum mismatch: ${font.file}`);
+    if (!license.includes("SIL OPEN FONT LICENSE Version 1.1"))
+      throw new Error(`Editorial font license missing: ${font.file}`);
+  }),
+);
 console.log(
   "Editorial font provenance and licenses verified (4 bundled WOFF2 assets).",
 );
@@ -312,18 +337,22 @@ console.log(
 const faithPdfs = await readJson("apps/web/public/assets/faith/manifest.json");
 if (faithPdfs.files.length !== 10)
   throw new Error("Faith PDF bundle must include ten doctrine booklets");
-for (const item of faithPdfs.files) {
-  if (
-    !/^[A-Za-z-]+\.pdf$/.test(item.file) ||
-    item.source !==
-      `https://tjcorguploads.s3.amazonaws.com/tjcorg/wp-content/uploads/sites/43/2019/10/${item.file}`
-  )
-    throw new Error("Faith PDF source is not an official booklet");
-  const bytes = await readFile(join("apps/web/public/assets/faith", item.file));
-  if (
-    bytes.length !== item.bytes ||
-    createHash("sha256").update(bytes).digest("hex") !== item.sha256 ||
-    bytes.subarray(0, 5).toString() !== "%PDF-"
-  )
-    throw new Error(`Faith PDF provenance mismatch: ${item.file}`);
-}
+await Promise.all(
+  faithPdfs.files.map(async (item) => {
+    if (
+      !/^[A-Za-z-]+\.pdf$/.test(item.file) ||
+      item.source !==
+        `https://tjcorguploads.s3.amazonaws.com/tjcorg/wp-content/uploads/sites/43/2019/10/${item.file}`
+    )
+      throw new Error("Faith PDF source is not an official booklet");
+    const { bytes, size, sha256 } = await digestFile(
+      join("apps/web/public/assets/faith", item.file),
+    );
+    if (
+      size !== item.bytes ||
+      sha256 !== item.sha256 ||
+      bytes.subarray(0, 5).toString() !== "%PDF-"
+    )
+      throw new Error(`Faith PDF provenance mismatch: ${item.file}`);
+  }),
+);

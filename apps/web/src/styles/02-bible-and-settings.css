@@ -1509,6 +1509,10 @@
     inset 0 0 0 2px var(--blue),
     var(--shadow-sm);
 }
+.accent-palette-item:has(:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
 .accent-swatch-circle {
   width: 20px;
   height: 20px;
@@ -2620,6 +2624,10 @@ details[open] > .device-data-summary > svg:last-child {
   height: 100%;
   opacity: 0;
   cursor: pointer;
+}
+.highlight-custom:has(:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
 }
 .selection-toolbar {
   display: flex;

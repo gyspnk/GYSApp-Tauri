@@ -3,6 +3,7 @@ import {
   SEC_MS_GEC_VERSION_PREFIX,
   generateSecMsGecV2,
 } from "./edge-ms-gec.js";
+import { recordDiagnostic } from "./diagnostics.js";
 import type TauriWebSocket from "@tauri-apps/plugin-websocket";
 import type { Message as TauriWebSocketMessage } from "@tauri-apps/plugin-websocket";
 
@@ -42,15 +43,15 @@ type EdgeDirectDependencies = {
   randomId?: () => string;
 };
 
+const HEADER_DECODER = new TextDecoder();
+
 function edgeDiagnostic(
   level: "info" | "warn" | "error",
   scope: string,
   message: unknown,
 ): void {
   if (typeof window === "undefined") return;
-  void import("./diagnostics.js").then(({ recordDiagnostic }) =>
-    recordDiagnostic(level, scope, message),
-  );
+  recordDiagnostic(level, scope, message);
 }
 
 export class TauriEdgeSocketAdapter implements EdgeSocket {
@@ -267,7 +268,7 @@ export function parseEdgeAudioFrame(
   const headerLength = ((bytes[0] ?? 0) << 8) | (bytes[1] ?? 0);
   const payloadOffset = 2 + headerLength;
   if (headerLength <= 0 || payloadOffset > bytes.length) return undefined;
-  const headerText = new TextDecoder().decode(bytes.subarray(2, payloadOffset));
+  const headerText = HEADER_DECODER.decode(bytes.subarray(2, payloadOffset));
   if (parsePath(headerText) !== "audio") return undefined;
   if (payloadOffset === bytes.length) return undefined;
   return bytes.slice(payloadOffset);
@@ -384,7 +385,7 @@ export async function synthesizeEdgeDirect(
       settled = true;
       cleanup();
       const blob = new Blob(
-        chunks.map((chunk) => chunk.slice().buffer as ArrayBuffer),
+        chunks.map((chunk) => chunk as Uint8Array<ArrayBuffer>),
         { type: "audio/mpeg" },
       );
       edgeDiagnostic(
@@ -419,12 +420,23 @@ export async function synthesizeEdgeDirect(
         const error =
           message.data instanceof Error
             ? message.data
-            : new Error("Edge speech socket failed");
+            : typeof message.data === "string" && message.data.trim()
+              ? new Error(message.data)
+              : new Error("Edge speech socket failed");
         fail(error);
         return;
       }
-      if (message.type === "Close")
-        fail(new Error("Edge speech connection closed before audio completed"));
+      if (message.type === "Close") {
+        const detail =
+          typeof message.data === "string" && message.data.trim()
+            ? `: ${message.data.trim()}`
+            : "";
+        fail(
+          new Error(
+            `Edge speech connection closed before audio completed${detail}`,
+          ),
+        );
+      }
     });
     const timeout = setTimeout(
       () => fail(new Error("Edge speech timed out")),

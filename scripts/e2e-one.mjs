@@ -67,6 +67,7 @@ const SKIP_DIRS = new Set([
   "test-results",
   "playwright-report",
   ".turbo",
+  ".typecheck",
   // Contracts and their snapshots are not bundle inputs: adopting a baseline
   // used to make every later run rebuild a bundle that had not changed.
   "e2e",
@@ -77,6 +78,7 @@ export function newestSource(dir, read = readdirSync, stat = statSync) {
   let newest = 0;
   for (const entry of read(dir, { withFileTypes: true })) {
     if (entry.isDirectory() && SKIP_DIRS.has(entry.name)) continue;
+    if (!entry.isDirectory() && entry.name.endsWith(".tsbuildinfo")) continue;
     const path = join(dir, entry.name);
     const time = entry.isDirectory()
       ? newestSource(path, read, stat)
@@ -109,7 +111,7 @@ export function buildCommand(env) {
   return {
     command: "pnpm",
     args: ["--filter", "@gys/web", "build"],
-    env: { ...env, GYS_ALLOW_LOCAL_HEAVY: "1" },
+    env: { ...env, GYS_ALLOW_LOCAL_HEAVY: "1", GYS_FAST_BUILD: "1" },
   };
 }
 
@@ -135,9 +137,16 @@ function main() {
   const distIndex = join(web, "dist", "index.html");
   let fresh = false;
   try {
+    const newestShared = Math.max(
+      newestSource(join(root, "packages", "contracts", "src")),
+      newestSource(join(root, "packages", "domain", "src")),
+    );
     fresh =
       process.env.GYS_E2E_FORCE_BUILD !== "1" &&
-      isFresh(statSync(distIndex).mtimeMs, newestSource(web));
+      isFresh(
+        statSync(distIndex).mtimeMs,
+        Math.max(newestSource(web), newestShared),
+      );
   } catch {
     fresh = false;
   }

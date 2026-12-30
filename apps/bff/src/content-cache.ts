@@ -26,9 +26,10 @@ export class ContentCache<T> {
     if (entry) {
       this.entries.delete(key);
       this.entries.set(key, entry);
-      if (this.now() < entry.freshUntil) return entry.value;
-      if (this.now() < entry.staleUntil) {
-        if (this.now() >= entry.retryAt && this.pending.size < this.limit) {
+      const now = this.now();
+      if (now < entry.freshUntil) return entry.value;
+      if (now < entry.staleUntil) {
+        if (now >= entry.retryAt && this.pending.size < this.limit) {
           const task = this.refresh(key, load).catch(() => undefined);
           defer?.(task);
         }
@@ -69,11 +70,13 @@ export class ContentCache<T> {
   }
 }
 
+const ETAG_ENCODER = new TextEncoder();
+
 /** Stable across refresh timestamps; any actual payload edit changes the validator. */
 export async function contentEtag(value: unknown): Promise<string> {
   const digest = await crypto.subtle.digest(
     "SHA-256",
-    new TextEncoder().encode(JSON.stringify(value)),
+    ETAG_ENCODER.encode(JSON.stringify(value)),
   );
   return `W/"${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}"`;
 }

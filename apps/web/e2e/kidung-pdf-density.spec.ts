@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { preparePinnedReaderAssets } from "./pinned-reader-fixtures.js";
 
 test.use({ hasTouch: true, serviceWorkers: "block" });
 
@@ -7,6 +8,7 @@ test("hymn PDF supports layout, orientation, and zoom controls", async ({
   page,
 }) => {
   test.setTimeout(75_000);
+  await preparePinnedReaderAssets(page);
   await page.addInitScript(() => {
     type PdfReadinessSample = {
       loading: boolean;
@@ -233,6 +235,7 @@ test("hymn PDF supports layout, orientation, and zoom controls", async ({
 test("hymn PDF toolbar collapses after idle and returns on reader input", async ({
   page,
 }) => {
+  await preparePinnedReaderAssets(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/GYSApp-Tauri/kidung/hymn-001");
   await expect(
@@ -246,8 +249,7 @@ test("hymn PDF toolbar collapses after idle and returns on reader input", async 
 
   const toolbar = reader.locator(".pdf-toolbar");
   await expect(toolbar).not.toHaveClass(/is-collapsed/);
-  await page.waitForTimeout(3_200);
-  await expect(toolbar).toHaveClass(/is-collapsed/);
+  await expect(toolbar).toHaveClass(/is-collapsed/, { timeout: 5_000 });
 
   await reader.locator(".pdf-stage").click({ position: { x: 24, y: 24 } });
   await expect(toolbar).not.toHaveClass(/is-collapsed/);
@@ -256,6 +258,7 @@ test("hymn PDF toolbar collapses after idle and returns on reader input", async 
 test("hymn PDF enters fullscreen and downloads the current PDF asset", async ({
   page,
 }) => {
+  await preparePinnedReaderAssets(page);
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto("/GYSApp-Tauri/kidung/hymn-001");
   await expect(

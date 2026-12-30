@@ -49,6 +49,25 @@ export async function configureAndroid(
     resolve(import.meta.dirname, "../apps/native/android/gysapp.pro"),
     resolve(androidRoot, "app/gysapp.pro"),
   );
+
+  const manifestPath = resolve(androidRoot, "app/src/main/AndroidManifest.xml");
+  try {
+    const manifest = await readFile(manifestPath, "utf8");
+    const nextManifest = /android:allowBackup="/.test(manifest)
+      ? manifest.replace(
+          /android:allowBackup="(?:true|false)"/,
+          'android:allowBackup="false"',
+        )
+      : manifest.replace(
+          "<application",
+          '<application android:allowBackup="false"',
+        );
+    if (nextManifest !== manifest) {
+      await writeFile(manifestPath, nextManifest);
+    }
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
 }
 
 if (

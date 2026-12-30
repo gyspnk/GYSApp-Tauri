@@ -112,33 +112,72 @@ export async function fetchSuaraSejati(
   source.searchParams.set("per_page", String(PAGE_SIZE));
   const posts: SuaraSejatiPost[] = [];
   const seen = new Set<string>();
-  let page = 1;
-  let totalPages = 1;
-  while (page <= totalPages && page <= MAX_PAGES) {
-    source.searchParams.set("page", String(page));
-    const response = await fetchAllowlistedJson(source.toString(), signal);
+  const fetchPage = async (pageNumber: number) => {
+    const pageUrl = new URL(source.toString());
+    pageUrl.searchParams.set("page", String(pageNumber));
+    const response = await fetchAllowlistedJson(pageUrl.toString(), signal);
     const value: unknown = await response.json();
     if (!Array.isArray(value)) {
-      if (page === 1) return [];
+      if (pageNumber === 1) return { value: [], headerPages: 0 };
       throw new Error("Suara Sejati source returned an invalid page");
     }
-    for (const item of value) {
+    const headerPages = Number(response.headers.get("x-wp-totalpages"));
+    return { value, headerPages };
+  };
+  const appendPage = (items: unknown[]) => {
+    for (const item of items) {
       const normalized = normalizeSuaraItem(item, posts.length);
       if (normalized && !seen.has(normalized.id)) {
         seen.add(normalized.id);
         posts.push(normalized);
       }
     }
-    const headerPages = Number(response.headers.get("x-wp-totalpages"));
-    if (Number.isInteger(headerPages) && headerPages > 0) {
-      if (headerPages > MAX_PAGES)
-        throw new Error("Suara Sejati source returned too many pages");
-      totalPages = headerPages;
-    } else {
-      totalPages = value.length < PAGE_SIZE ? page : page + 1;
+  };
+
+  const first = await fetchPage(1);
+  if (Number.isInteger(first.headerPages) && first.headerPages > MAX_PAGES)
+    throw new Error("Suara Sejati source returned too many pages");
+  if (first.value.length === 0) return [];
+  appendPage(first.value);
+
+  if (Number.isInteger(first.headerPages) && first.headerPages > 0) {
+    const totalPages = first.headerPages;
+    if (totalPages > 1) {
+      const pageNumbers = Array.from(
+        { length: totalPages - 1 },
+        (_, index) => index + 2,
+      );
+      const results = new Array<unknown[]>(pageNumbers.length);
+      let cursor = 0;
+      const concurrency = Math.min(4, pageNumbers.length);
+      await Promise.all(
+        Array.from({ length: concurrency }, async () => {
+          while (cursor < pageNumbers.length) {
+            const slot = cursor++;
+            const pageResult = await fetchPage(pageNumbers[slot]!);
+            if (
+              Number.isInteger(pageResult.headerPages) &&
+              pageResult.headerPages > MAX_PAGES
+            )
+              throw new Error("Suara Sejati source returned too many pages");
+            results[slot] = pageResult.value;
+          }
+        }),
+      );
+      for (const pageItems of results) appendPage(pageItems);
     }
-    if (value.length === 0) break;
-    page += 1;
+  } else if (first.value.length >= PAGE_SIZE) {
+    for (let page = 2; page <= MAX_PAGES; page += 1) {
+      const current = await fetchPage(page);
+      if (
+        Number.isInteger(current.headerPages) &&
+        current.headerPages > MAX_PAGES
+      )
+        throw new Error("Suara Sejati source returned too many pages");
+      if (current.value.length === 0) break;
+      appendPage(current.value);
+      if (current.value.length < PAGE_SIZE) break;
+    }
   }
   return posts.sort((left, right) =>
     right.publishedAt.localeCompare(left.publishedAt),

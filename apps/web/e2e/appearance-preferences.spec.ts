@@ -338,22 +338,23 @@ test("preferences contain enlarged text without document overflow", async ({
     .toBe(true);
 });
 
-test("Bible and Kidung stay within a phone viewport for every locale and theme at 200% text", async ({
-  page,
-}) => {
-  // 3 locales x 5 themes x 2 routes, each with a reflow settle window.
-  test.setTimeout(180_000);
-  const locales = [
-    { value: "id", bible: "Alkitab", kidung: "Kidung" },
-    { value: "en", bible: "Bible", kidung: "Hymns" },
-    { value: "zh", bible: "圣经", kidung: "诗歌" },
-  ] as const;
-  const themes = ["light", "dark", "system", "amoled", "sepia"] as const;
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/GYSApp-Tauri/lainnya");
+const ENLARGED_LOCALES = [
+  { value: "id", bible: "Alkitab", kidung: "Kidung" },
+  { value: "en", bible: "Bible", kidung: "Hymns" },
+  { value: "zh", bible: "圣经", kidung: "诗歌" },
+] as const;
+const ENLARGED_THEMES = ["light", "dark", "system", "amoled", "sepia"] as const;
 
-  for (const locale of locales) {
-    for (const theme of themes) {
+for (const locale of ENLARGED_LOCALES) {
+  test(`Bible and Kidung stay within a phone viewport at 200% text (${locale.value})`, async ({
+    page,
+  }) => {
+    // 5 themes x 2 routes, each with a reflow settle window.
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/GYSApp-Tauri/lainnya");
+
+    for (const theme of ENLARGED_THEMES) {
       await page.evaluate(
         ({ locale: nextLocale, theme: nextTheme }) => {
           const settings = JSON.stringify({
@@ -388,29 +389,27 @@ test("Bible and Kidung stay within a phone viewport for every locale and theme a
         await expect(heading).toBeVisible();
       }
     }
-  }
-});
+  });
+}
 
-test("content routes stay contained across every locale and theme at 200% text", async ({
-  page,
-}) => {
-  test.setTimeout(300_000);
-  const locales = ["id", "en", "zh"] as const;
-  const themes = ["light", "dark", "system", "amoled", "sepia"] as const;
-  const routes = [
-    { path: "/GYSApp-Tauri/", selector: ".home-grid" },
-    { path: "/GYSApp-Tauri/iman", selector: ".faith-page" },
-    { path: "/GYSApp-Tauri/literatur", selector: ".literature-page" },
-    { path: "/GYSApp-Tauri/sauh", selector: "[data-testid='sauh-page']" },
-    { path: "/GYSApp-Tauri/suara", selector: ".suara-page" },
-    { path: "/GYSApp-Tauri/lainnya", selector: ".more-page" },
-  ] as const;
+const ENLARGED_CONTENT_ROUTES = [
+  { path: "/GYSApp-Tauri/", selector: ".home-grid" },
+  { path: "/GYSApp-Tauri/iman", selector: ".faith-page" },
+  { path: "/GYSApp-Tauri/literatur", selector: ".literature-page" },
+  { path: "/GYSApp-Tauri/sauh", selector: "[data-testid='sauh-page']" },
+  { path: "/GYSApp-Tauri/suara", selector: ".suara-page" },
+  { path: "/GYSApp-Tauri/lainnya", selector: ".more-page" },
+] as const;
 
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/GYSApp-Tauri/lainnya");
+for (const locale of ["id", "en", "zh"] as const) {
+  test(`content routes stay contained at 200% text (${locale})`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/GYSApp-Tauri/lainnya");
 
-  for (const locale of locales) {
-    for (const theme of themes) {
+    for (const theme of ENLARGED_THEMES) {
       await page.evaluate(
         ({ nextLocale, nextTheme }) => {
           const settings = JSON.stringify({
@@ -425,7 +424,7 @@ test("content routes stay contained across every locale and theme at 200% text",
         { nextLocale: locale, nextTheme: theme },
       );
 
-      for (const route of routes) {
+      for (const route of ENLARGED_CONTENT_ROUTES) {
         await page.goto(route.path);
         await expect(page.locator(route.selector)).toBeVisible();
         await expect(page.locator("html")).toHaveAttribute("lang", locale);
@@ -433,8 +432,8 @@ test("content routes stay contained across every locale and theme at 200% text",
         await expectContainedAtDoubleText(page);
       }
     }
-  }
-});
+  });
+}
 
 // The forest palette kept tinting every dark surface long after the accent was
 // fixed, so the tokens themselves are measured here, in the browser, per theme.

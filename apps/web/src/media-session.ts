@@ -67,14 +67,12 @@ export class MediaSessionBridge {
     if (this.installed) return;
     this.installed = true;
     this.syncActionHandlers();
-    this.poll = window.setInterval(() => this.pollTick(), POLL_MS);
     document.addEventListener("visibilitychange", this.handleVisibilityChange);
     this.sync();
   }
 
   public dispose(): void {
-    if (this.poll !== undefined) window.clearInterval(this.poll);
-    this.poll = undefined;
+    this.stopPoll();
     document.removeEventListener(
       "visibilitychange",
       this.handleVisibilityChange,
@@ -94,15 +92,31 @@ export class MediaSessionBridge {
     this.installed = false;
   }
 
+  private startPoll(): void {
+    if (this.poll !== undefined) return;
+    this.poll = window.setInterval(() => this.pollTick(), POLL_MS);
+  }
+
+  private stopPoll(): void {
+    if (this.poll === undefined) return;
+    window.clearInterval(this.poll);
+    this.poll = undefined;
+  }
+
   public sync(): void {
     const isPlaying = this.isActiveMediaPlaying();
     if (!this.speechActive) this.updateMetadata();
     this.updatePlaybackState();
     this.updatePositionState();
-    if (isPlaying) this.playSilentAudio();
-    else this.pauseSilentAudio();
-    if (isPlaying) void this.requestWakeLock();
-    else this.releaseWakeLock();
+    if (isPlaying) {
+      this.startPoll();
+      this.playSilentAudio();
+      void this.requestWakeLock();
+    } else {
+      this.stopPoll();
+      this.pauseSilentAudio();
+      this.releaseWakeLock();
+    }
   }
 
   public setSpeechActive(active: boolean): void {
@@ -429,12 +443,23 @@ export function installMediaSessionBridge(): () => void {
   const unsubscribeEnded = midiPlayer.subscribeEnded(() =>
     mediaSessionBridge.sync(),
   );
+  let lastStatus: string | undefined;
+  let lastSongId: string | undefined;
   const unsubscribePlaying = midiPlayer.subscribe(() => {
-    // Cheap state sync on status transitions only (not position ticks): the
-    // bridge uses its own 1 Hz poll for position state.
-    const status = midiPlayer.snapshot().status;
-    if (status === "playing" || status === "paused" || status === "stopped")
+    // Cheap state sync on status/song transitions only (not position ticks): the
+    // bridge uses its own 1 Hz poll for position state while playing.
+    const { status, songId } = midiPlayer.snapshot();
+    if (status === lastStatus && songId === lastSongId) return;
+    lastStatus = status;
+    lastSongId = songId;
+    if (
+      status === "playing" ||
+      status === "paused" ||
+      status === "stopped" ||
+      status === "idle"
+    ) {
       mediaSessionBridge.sync();
+    }
   });
   return () => {
     unsubscribeEnded();

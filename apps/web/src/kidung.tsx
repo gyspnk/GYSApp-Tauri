@@ -48,6 +48,7 @@ import {
 import { midiPlayer } from "./midi-player.js";
 import { HymnMidiProgress } from "./kidung-midi-progress.js";
 import { createSnapshotSelector } from "./snapshot-selector.js";
+import { recordDiagnostic } from "./diagnostics.js";
 
 const readMidiReaderState = createSnapshotSelector(
   midiPlayer.snapshot,
@@ -1651,12 +1652,7 @@ export function HymnDetail({
       if (midiLoadGeneration.current !== thisGeneration) return;
       setMidiStatus("error");
       show(translate(locale, "kidung.midiUnavailable"));
-      try {
-        const { recordDiagnostic } = await import("./diagnostics.js");
-        recordDiagnostic("warn", "kidung.midiLoad", error);
-      } catch {
-        /* ignore */
-      }
+      recordDiagnostic("warn", "kidung.midiLoad", error);
     } finally {
       if (midiLoadGeneration.current === thisGeneration) {
         isMidiSwitchingRef.current = false;
@@ -2397,6 +2393,7 @@ export function HymnDetail({
                               inert={capo <= 0 || undefined}
                               aria-hidden={capo <= 0 || undefined}
                               onClick={() => setCapo(0)}
+                              aria-label={translate(locale, "kidung.resetCapo")}
                               title={translate(locale, "kidung.resetCapo")}
                             >
                               <Icon name="repeat" size={18} />
@@ -2689,6 +2686,10 @@ export function HymnDetail({
                               inert={transpose === 0 || undefined}
                               aria-hidden={transpose === 0 || undefined}
                               onClick={() => updateTranspose(0)}
+                              aria-label={translate(
+                                locale,
+                                "kidung.resetTranspose",
+                              )}
                               title={translate(locale, "kidung.resetTranspose")}
                             >
                               <Icon name="repeat" size={18} />
@@ -2735,6 +2736,8 @@ export function HymnDetail({
                     ref={chordFileInput}
                     className="sr-only"
                     type="file"
+                    tabIndex={-1}
+                    aria-hidden="true"
                     accept=".json,.chord.json"
                     onChange={(event) => {
                       importEditorChords(event.target.files?.[0]);

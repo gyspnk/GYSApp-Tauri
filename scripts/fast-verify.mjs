@@ -79,8 +79,11 @@ const phaseStart = Date.now();
 // Phase 1: Parallel static & dead-code checks
 const [fastCheckRes, deadCssRes, deadModulesRes] = await Promise.all([
   runAsync("check:fast", process.execPath, ["scripts/fast-check.mjs"]),
-  runAsync("dead-css", process.execPath, ["scripts/dead-css.mjs"]),
-  runAsync("dead-modules", process.execPath, ["scripts/dead-modules.mjs"]),
+  runAsync("dead-css", process.execPath, ["scripts/dead-css.mjs", "--check"]),
+  runAsync("dead-modules", process.execPath, [
+    "scripts/dead-modules.mjs",
+    "--check",
+  ]),
 ]);
 
 const phase1Results = [fastCheckRes, deadCssRes, deadModulesRes];
@@ -136,9 +139,26 @@ if (!(await isPreviewReachable(appUrl))) {
     shell: preview.shell,
     stdio: "ignore",
   });
+  let previewExited = null;
+  previewChild.once("exit", (code, signal) => {
+    previewExited = { code, signal };
+  });
+  let ready = false;
   for (let i = 0; i < 40; i += 1) {
-    if (await isPreviewReachable(appUrl)) break;
+    if (previewExited) {
+      throw new Error(
+        `Preview server exited before ready (code=${previewExited.code}, signal=${previewExited.signal})`,
+      );
+    }
+    if (await isPreviewReachable(appUrl)) {
+      ready = true;
+      break;
+    }
     await new Promise((r) => setTimeout(r, 200));
+  }
+  if (!ready) {
+    previewChild.kill("SIGTERM");
+    throw new Error("Preview server did not become reachable within 8s");
   }
 }
 

@@ -1,12 +1,17 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router-dom";
-import { SpeechEnginePreferenceSchema } from "@gys/contracts";
 import { translate, type Locale } from "./i18n.js";
 import { midiPlayer } from "./midi-player.js";
 import { speechPlayer } from "./speech-player.js";
 import { playMidiPlaylistItem } from "./midi-queue.js";
 import { getMidiPlaylist, subscribeMidiPlaylist } from "./midi-playlist.js";
+
+function isSpeechEnginePreference(
+  value: string,
+): value is "auto" | "edge" | "local" {
+  return value === "auto" || value === "edge" || value === "local";
+}
 import {
   getCustomEdgeEndpoint,
   isEdgeSpeechConfigured,
@@ -554,13 +559,17 @@ export function BibleHeader({
                                     <select
                                       className="drawer-speech-select"
                                       value={speechSnapshot.engine}
-                                      onChange={(event) =>
-                                        speechPlayer.setEngine(
-                                          SpeechEnginePreferenceSchema.parse(
+                                      onChange={(event) => {
+                                        if (
+                                          isSpeechEnginePreference(
                                             event.target.value,
-                                          ),
-                                        )
-                                      }
+                                          )
+                                        ) {
+                                          speechPlayer.setEngine(
+                                            event.target.value,
+                                          );
+                                        }
+                                      }}
                                     >
                                       <option value="auto">
                                         {translate(locale, "bible.autoTts")}

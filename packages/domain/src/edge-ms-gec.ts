@@ -310,8 +310,10 @@ export function edgeTokenTicks(nowMs: number): string {
   return `${seconds}0000000`;
 }
 
+const TOKEN_ENCODER = new TextEncoder();
+
 export function generateSecMsGecV2(nowMs = Date.now()): string {
-  const salt = new TextEncoder().encode(
+  const salt = TOKEN_ENCODER.encode(
     `${edgeTokenTicks(nowMs)}${EDGE_TRUSTED_CLIENT_TOKEN}`,
   );
   const [cs64, sha] = edgeTokenDigest(salt);

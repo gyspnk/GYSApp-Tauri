@@ -446,6 +446,8 @@ function VerticalPdfPage({
       >
         <canvas
           ref={canvasRef}
+          role="img"
+          aria-label={translate(locale, "pdf.pageAria", { page: pageNumber })}
           aria-hidden={!hasPainted || status === "error"}
           data-pdf-painted={hasPainted && nearViewport ? "true" : "false"}
           data-pdf-rendered={
@@ -1930,6 +1932,7 @@ export function PdfReader({
               <canvas
                 className={zoomPercent === 100 ? "is-fit" : ""}
                 ref={canvasRef}
+                role="img"
                 aria-label={translate(locale, "pdf.pageAria", { page })}
                 aria-hidden={!hasPainted || status === "error"}
                 data-pdf-painted={hasPainted ? "true" : "false"}
@@ -1958,6 +1961,7 @@ export function PdfReader({
               <canvas
                 className={zoomPercent === 100 ? "is-fit" : ""}
                 ref={secondaryCanvasRef}
+                role="img"
                 aria-label={translate(locale, "pdf.pageAria", {
                   page: page + 1,
                 })}

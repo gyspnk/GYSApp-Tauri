@@ -23,7 +23,7 @@ import {
   literatureIssuePostUrl,
   extractOfficialPdfUrl,
 } from "@gys/contracts/literature-source";
-import { z } from "zod";
+import * as z from "zod";
 import { chordManifest as generatedChordManifest } from "./chord-manifest.js";
 import { normalizeSauhPosts, onlyTodaySauh } from "./sauh.js";
 import { fetchLiteratureCatalog } from "./literature.js";
@@ -240,11 +240,51 @@ function safeText(value: string): string {
   return htmlToText(value).replace(/\s+/g, " ").trim();
 }
 
-function originList(c: AppContext, fallback: readonly string[]): string[] {
-  const configured = c.env?.ALLOWED_ORIGINS?.split(",")
+const originSetCache = new Map<string, ReadonlySet<string>>();
+
+function originSet(
+  c: AppContext,
+  fallbackSet: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const raw = c.env?.ALLOWED_ORIGINS;
+  if (!raw) return fallbackSet;
+  const cached = originSetCache.get(raw);
+  if (cached) return cached;
+  const parsed = raw
+    .split(",")
     .map((value) => value.trim())
     .filter(Boolean);
-  return configured?.length ? configured : [...fallback];
+  const next = parsed.length ? new Set(parsed) : fallbackSet;
+  if (originSetCache.size > 16) originSetCache.clear();
+  originSetCache.set(raw, next);
+  return next;
+}
+
+const WS_TEXT_DECODER = new TextDecoder();
+const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+const HEADER_TIMEOUT_MS = 10_000;
+
+async function fetchWithHeaderTimeout(
+  input: string | URL,
+  init: RequestInit & { cf?: unknown },
+  clientSignal: AbortSignal,
+  timeoutMs = HEADER_TIMEOUT_MS,
+): Promise<Response> {
+  if (clientSignal.aborted) {
+    throw clientSignal.reason instanceof Error
+      ? clientSignal.reason
+      : new Error("Request aborted");
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onAbort = () => controller.abort();
+  clientSignal.addEventListener("abort", onAbort, { once: true });
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+    clientSignal.removeEventListener("abort", onAbort);
+  }
 }
 
 function egysBase(c: AppContext): string | undefined {
@@ -298,6 +338,12 @@ function allowlistedTjcSource(value: string | undefined): string | undefined {
   }
 }
 
+function isSafeSessionToken(token: string): boolean {
+  return (
+    token.length > 0 && token.length <= 16_384 && !/[\s\x00-\x1f]/.test(token)
+  );
+}
+
 function egysHeaders(c: AppContext, headers?: HeadersInit): Headers {
   const next = new Headers(headers);
   next.set("accept", "application/json");
@@ -315,7 +361,8 @@ function egysHeaders(c: AppContext, headers?: HeadersInit): Headers {
   const authorization = c.req.header("authorization");
   if (cookie) next.set("cookie", cookie);
   if (authorization) next.set("authorization", authorization);
-  else if (session) next.set("authorization", `Bearer ${session}`);
+  else if (session && isSafeSessionToken(session))
+    next.set("authorization", `Bearer ${session}`);
   next.set("x-request-id", requestId(c));
   return next;
 }
@@ -329,7 +376,8 @@ async function requestEgysGoogleLogin(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8_000);
   const abort = () => controller.abort();
-  c.req.raw.signal.addEventListener("abort", abort, { once: true });
+  if (c.req.raw.signal.aborted) controller.abort();
+  else c.req.raw.signal.addEventListener("abort", abort, { once: true });
   try {
     return await fetch(`${base}/auth/google/callbackgis`, {
       method: "POST",
@@ -346,6 +394,7 @@ async function requestEgysGoogleLogin(
         ismobile: "1",
         select_by: "btn",
       }),
+      redirect: "manual",
       signal: controller.signal,
     });
   } finally {
@@ -375,14 +424,26 @@ function egysGoogleRejectionMessage(payload: unknown): string {
 }
 
 function forwardSetCookie(c: AppContext, upstream: Response): void {
-  const value = upstream.headers.get("set-cookie");
-  if (!value) return;
-  c.header(
-    "set-cookie",
-    value
-      .replace(/;\s*Domain=[^;]+/gi, "")
-      .replace(/;\s*Path=[^;]*/gi, "; Path=/"),
-  );
+  if (!upstream.ok) return;
+  const headersWithGetSetCookie = upstream.headers as Headers & {
+    getSetCookie?: () => string[];
+  };
+  const values =
+    typeof headersWithGetSetCookie.getSetCookie === "function"
+      ? headersWithGetSetCookie.getSetCookie()
+      : (() => {
+          const single = upstream.headers.get("set-cookie");
+          return single ? [single] : [];
+        })();
+  for (const value of values) {
+    c.header(
+      "set-cookie",
+      value
+        .replace(/;\s*Domain=[^;]+/gi, "")
+        .replace(/;\s*Path=[^;]*/gi, "; Path=/"),
+      { append: true },
+    );
+  }
 }
 
 async function requestEgys(
@@ -396,11 +457,13 @@ async function requestEgys(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8_000);
   const abort = () => controller.abort();
-  c.req.raw.signal.addEventListener("abort", abort, { once: true });
+  if (c.req.raw.signal.aborted) controller.abort();
+  else c.req.raw.signal.addEventListener("abort", abort, { once: true });
   try {
     return await fetch(url, {
       ...init,
       headers: egysHeaders(c, init.headers),
+      redirect: "manual",
       signal: controller.signal,
     });
   } finally {
@@ -449,10 +512,12 @@ export function createApp(
     Bindings: BffBindings;
     Variables: BffVariables;
   }>();
+  const defaultOrigins = new Set(config.allowedOrigins);
   const rateLimit = config.rateLimit ?? { max: 120, windowMs: 60_000 };
   const buckets = new Map<string, { startedAt: number; count: number }>();
   let lastBucketSweep = 0;
-  const catalogEtag = contentEtag(content);
+  let catalogEtagPromise: Promise<string> | undefined;
+  const getCatalogEtag = () => (catalogEtagPromise ??= contentEtag(content));
   const literatureCache = new ContentCache<{
     catalog: Awaited<ReturnType<typeof fetchLiteratureCatalog>>;
     etag: string;
@@ -470,7 +535,15 @@ export function createApp(
     60_000,
     5 * 60_000,
   );
-  const issuePdfCache = new ContentCache<string>(24 * 60 * 60_000);
+  const issuePdfCache = new ContentCache<string>(
+    24 * 60 * 60_000,
+    60 * 60_000,
+    256,
+  );
+  const inFlightImages = new Map<
+    string,
+    Promise<{ bytes: ArrayBuffer; contentType: string } | undefined>
+  >();
   const deferContent = (c: AppContext) => (task: Promise<unknown>) => {
     try {
       c.executionCtx.waitUntil(task);
@@ -481,7 +554,7 @@ export function createApp(
 
   app.use("*", async (c, next) => {
     const origin = c.req.header("origin");
-    const allowedOrigins = originList(c, config.allowedOrigins);
+    const allowedOrigins = originSet(c, defaultOrigins);
     const id = requestId(c);
     c.set("requestId", id);
     c.header("x-request-id", id);
@@ -498,7 +571,7 @@ export function createApp(
       "content-security-policy",
       "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
     );
-    if (origin && !allowedOrigins.includes(origin))
+    if (origin && !allowedOrigins.has(origin))
       return errorResponse(c, "FORBIDDEN", "Origin is not allowed");
     if (origin) {
       c.header("access-control-allow-origin", origin);
@@ -543,10 +616,14 @@ export function createApp(
     const range = /^bytes=(\d+)-(\d+)$/.exec(c.req.header("range") ?? "");
     const rangeStart = Number(range?.[1]);
     const rangeEnd = Number(range?.[2]);
+    const pdfUrlQuery =
+      c.req.method === "GET" && c.req.path === "/api/v1/content/pdf"
+        ? (c.req.query("url") ?? "")
+        : "";
     const pdfRange =
-      c.req.method === "GET" &&
-      c.req.path === "/api/v1/content/pdf" &&
-      isOfficialPdfUrl(c.req.query("url") ?? "") &&
+      pdfUrlQuery.length > 0 &&
+      pdfUrlQuery.length <= 2_048 &&
+      isOfficialPdfUrl(pdfUrlQuery) &&
       Number.isSafeInteger(rangeStart) &&
       Number.isSafeInteger(rangeEnd) &&
       rangeEnd >= rangeStart &&
@@ -587,7 +664,7 @@ export function createApp(
 
   app.options("*", (c) => {
     const origin = c.req.header("origin");
-    if (origin && !originList(c, config.allowedOrigins).includes(origin))
+    if (origin && !originSet(c, defaultOrigins).has(origin))
       return errorResponse(c, "FORBIDDEN", "Origin is not allowed");
     if (origin) {
       c.header("access-control-allow-origin", origin);
@@ -604,7 +681,7 @@ export function createApp(
   });
 
   app.get("/api/v1/content/catalog", async (c) => {
-    const etag = await catalogEtag;
+    const etag = await getCatalogEtag();
     c.header("etag", etag);
     c.header("cache-control", "public, max-age=60, stale-while-revalidate=300");
     if (c.req.header("if-none-match") === etag) return c.body(null, 304);
@@ -776,6 +853,7 @@ export function createApp(
             url.searchParams.set("_embed", "wp:featuredmedia");
             const upstream = await fetch(url, {
               headers: { accept: "application/json" },
+              redirect: "manual",
               signal: AbortSignal.timeout(8000),
             });
             if (!upstream.ok) {
@@ -828,6 +906,7 @@ export function createApp(
         async () => {
           const response = await fetch(endpoint, {
             headers: { accept: "application/json" },
+            redirect: "manual",
             signal: AbortSignal.timeout(8_000),
           });
           if (!response.ok) {
@@ -882,6 +961,7 @@ export function createApp(
           "cache-control",
           "public, max-age=86400, stale-while-revalidate=604800",
         );
+        c.header("vary", "Range", { append: true });
         for (const header of [
           "content-length",
           "content-range",
@@ -947,35 +1027,79 @@ export function createApp(
       const headers = new Headers(cached.headers);
       headers.set("x-gys-cache", "hit");
       headers.set("x-request-id", requestId(c));
+      headers.set("x-content-type-options", "nosniff");
+      headers.set("cross-origin-resource-policy", "cross-origin");
+      headers.set("x-frame-options", "DENY");
+      headers.set("referrer-policy", "strict-origin-when-cross-origin");
       return new Response(cached.body, { status: cached.status, headers });
     }
 
-    try {
-      let upstream = await fetchOfficialImage(url, c.req.raw.signal);
+    const loadImage = async (): Promise<
+      { bytes: ArrayBuffer; contentType: string } | undefined
+    > => {
+      let upstream = await fetchOfficialImage(url, AbortSignal.timeout(15_000));
       // WordPress metadata can advertise a resized variant whose file was
       // never copied to the mirror (e.g. `…-300x220.jpg` → 404). Serve the
       // original instead of letting every visit flash a broken thumbnail.
       const unsized = new URL(url.toString());
       unsized.pathname = unsized.pathname.replace(/-\d+x\d+(?=\.[^./]+$)/i, "");
       if (!upstream && unsized.pathname !== url.pathname) {
-        upstream = await fetchOfficialImage(unsized, c.req.raw.signal);
+        upstream = await fetchOfficialImage(
+          unsized,
+          AbortSignal.timeout(15_000),
+        );
       }
-      if (upstream) {
+      if (!upstream || !upstream.body) {
+        await upstream?.body?.cancel();
+        return undefined;
+      }
+      const declaredLength = Number(upstream.headers.get("content-length"));
+      if (Number.isFinite(declaredLength) && declaredLength > IMAGE_MAX_BYTES) {
+        await upstream.body.cancel();
+        return undefined;
+      }
+      const bounded = limitStream(upstream.body, IMAGE_MAX_BYTES);
+      const bytes = await new Response(bounded).arrayBuffer();
+      if (!bytes.byteLength) return undefined;
+      return {
+        bytes,
+        contentType: upstream.headers.get("content-type") || "image/jpeg",
+      };
+    };
+
+    try {
+      const flightKey = canonicalCacheUrl.toString();
+      let shared = inFlightImages.get(flightKey);
+      if (!shared) {
+        const task = loadImage().finally(() => {
+          if (inFlightImages.get(flightKey) === task)
+            inFlightImages.delete(flightKey);
+        });
+        if (inFlightImages.size < 64) inFlightImages.set(flightKey, task);
+        shared = task;
+      }
+      const result = await shared;
+      if (result) {
         const cacheableHeaders = new Headers({
-          "content-type": upstream.headers.get("content-type") || "image/jpeg",
+          "content-type": result.contentType,
+          "content-length": String(result.bytes.byteLength),
           "cache-control":
             "public, max-age=604800, stale-while-revalidate=2592000",
           "access-control-allow-origin": "*",
           "cross-origin-resource-policy": "cross-origin",
           "x-content-type-options": "nosniff",
-        });
-        const cacheableResponse = new Response(upstream.body, {
-          status: 200,
-          headers: cacheableHeaders,
+          "x-frame-options": "DENY",
+          "referrer-policy": "strict-origin-when-cross-origin",
         });
         if (edge) {
           const stored = edge
-            .put(cacheKey, cacheableResponse.clone())
+            .put(
+              cacheKey,
+              new Response(new Uint8Array(result.bytes), {
+                status: 200,
+                headers: cacheableHeaders,
+              }),
+            )
             .catch(() => undefined);
           try {
             c.executionCtx.waitUntil(stored);
@@ -987,13 +1111,13 @@ export function createApp(
         const responseHeaders = new Headers(cacheableHeaders);
         responseHeaders.set("x-gys-cache", "miss");
         responseHeaders.set("x-request-id", requestId(c));
-        return new Response(cacheableResponse.body, {
+        return new Response(new Uint8Array(result.bytes), {
           status: 200,
           headers: responseHeaders,
         });
       }
     } catch {
-      // Reader cancellation must not start another source request.
+      // Reader cancellation or oversized upstream image must not fail loudly.
     }
 
     return errorResponse(c, "UPSTREAM_UNAVAILABLE", "Image source unavailable");
@@ -1073,9 +1197,10 @@ export function createApp(
       "public, max-age=300, stale-while-revalidate=3600",
     );
     try {
-      const upstream = await fetch(
+      const upstream = await fetchWithHeaderTimeout(
         "https://raw.githubusercontent.com/ThenGB/GYSApp-Data/main/latest/hymnals-manifest.json",
-        { ...MUTABLE_MANIFEST_FETCH_CACHE, signal: c.req.raw.signal },
+        { ...MUTABLE_MANIFEST_FETCH_CACHE },
+        c.req.raw.signal,
       );
       if (!upstream.ok) {
         await upstream.body?.cancel();
@@ -1103,9 +1228,10 @@ export function createApp(
       "public, max-age=300, stale-while-revalidate=3600",
     );
     try {
-      const upstream = await fetch(
+      const upstream = await fetchWithHeaderTimeout(
         "https://raw.githubusercontent.com/gyspnk/gyschordweb/main/docs/assets-chord-manifest.json",
-        { ...MUTABLE_MANIFEST_FETCH_CACHE, signal: c.req.raw.signal },
+        { ...MUTABLE_MANIFEST_FETCH_CACHE },
+        c.req.raw.signal,
       );
       if (!upstream.ok) {
         await upstream.body?.cancel();
@@ -1164,15 +1290,18 @@ export function createApp(
     const url = `https://raw.githubusercontent.com/gyspnk/gyschordweb/${encodeURIComponent(commit)}/docs/${encodedPath}`;
     try {
       const range = c.req.header("range");
-      const upstream = await fetch(url, {
-        headers: {
-          accept:
-            "application/octet-stream,application/json,application/pdf,*/*",
-          ...(range ? { range } : {}),
+      const upstream = await fetchWithHeaderTimeout(
+        url,
+        {
+          headers: {
+            accept:
+              "application/octet-stream,application/json,application/pdf,*/*",
+            ...(range ? { range } : {}),
+          },
+          ...IMMUTABLE_FETCH_CACHE,
         },
-        ...IMMUTABLE_FETCH_CACHE,
-        signal: c.req.raw.signal,
-      });
+        c.req.raw.signal,
+      );
       if (!upstream.ok && upstream.status !== 206) {
         await upstream.body?.cancel();
         return errorResponse(
@@ -1197,7 +1326,7 @@ export function createApp(
         "access-control-expose-headers",
         "Accept-Ranges, Content-Length, Content-Range, ETag",
       );
-      c.header("vary", "Range");
+      c.header("vary", "Range", { append: true });
       for (const header of [
         "content-length",
         "content-range",
@@ -1254,14 +1383,17 @@ export function createApp(
     const url = `https://raw.githubusercontent.com/${encodedRepo}/${encodeURIComponent(forkPdfSource.sourceCommit)}/${encodedPath}`;
     try {
       const range = c.req.header("range");
-      const upstream = await fetch(url, {
-        headers: {
-          accept: "application/pdf,application/octet-stream",
-          ...(range ? { range } : {}),
+      const upstream = await fetchWithHeaderTimeout(
+        url,
+        {
+          headers: {
+            accept: "application/pdf,application/octet-stream",
+            ...(range ? { range } : {}),
+          },
+          ...IMMUTABLE_FETCH_CACHE,
         },
-        ...IMMUTABLE_FETCH_CACHE,
-        signal: c.req.raw.signal,
-      });
+        c.req.raw.signal,
+      );
       if (!upstream.ok && upstream.status !== 206) {
         await upstream.body?.cancel();
         return errorResponse(c, "UPSTREAM_UNAVAILABLE", "Fork PDF unavailable");
@@ -1350,7 +1482,7 @@ export function createApp(
         "access-control-expose-headers",
         "Accept-Ranges, Content-Length, Content-Range, ETag",
       );
-      c.header("vary", "Range");
+      c.header("vary", "Range", { append: true });
       for (const header of [
         "content-length",
         "content-range",
@@ -1411,7 +1543,7 @@ export function createApp(
     if (!kind.success)
       return errorResponse(c, "VALIDATION_ERROR", "Unknown content kind");
     const items = content.filter((item) => item.kind === kind.data);
-    const etag = `W/"${(await catalogEtag).slice(3, -1)}-${kind.data}"`;
+    const etag = `W/"${(await getCatalogEtag()).slice(3, -1)}-${kind.data}"`;
     c.header("etag", etag);
     c.header("cache-control", "public, max-age=60, stale-while-revalidate=300");
     if (c.req.header("if-none-match") === etag) return c.body(null, 304);
@@ -1455,13 +1587,12 @@ export function createApp(
         "Edge speech voice catalog endpoint must use HTTPS",
       );
     try {
-      const upstream = await fetch(endpoint, {
-        headers: { accept: "application/json" },
-        signal: AbortSignal.any([
-          c.req.raw.signal,
-          AbortSignal.timeout(10_000),
-        ]),
-      });
+      const upstream = await fetchWithHeaderTimeout(
+        endpoint,
+        { headers: { accept: "application/json" }, redirect: "manual" },
+        c.req.raw.signal,
+        10_000,
+      );
       if (!upstream.ok) {
         await upstream.body?.cancel();
         return errorResponse(
@@ -1594,18 +1725,20 @@ export function createApp(
         "Edge speech request is invalid",
       );
     try {
-      const upstream = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          accept: "audio/mpeg",
-          "content-type": "application/json",
+      const upstream = await fetchWithHeaderTimeout(
+        endpoint,
+        {
+          method: "POST",
+          headers: {
+            accept: "audio/mpeg",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(parsed.data),
+          redirect: "manual",
         },
-        body: JSON.stringify(parsed.data),
-        signal: AbortSignal.any([
-          c.req.raw.signal,
-          AbortSignal.timeout(10_000),
-        ]),
-      });
+        c.req.raw.signal,
+        10_000,
+      );
       if (!upstream.ok) {
         await upstream.body?.cancel();
         return errorResponse(
@@ -1706,7 +1839,7 @@ export function createApp(
       typeof payload.token === "string"
         ? payload.token.trim()
         : "";
-    if (!token)
+    if (!isSafeSessionToken(token))
       return errorResponse(
         c,
         "INTEGRITY_ERROR",
@@ -1794,7 +1927,7 @@ export function createApp(
     payload: Record<string, unknown>,
   ) => {
     const token = typeof payload.token === "string" ? payload.token.trim() : "";
-    if (!token || token.length > 16384 || /[\s\x00-\x1f]/.test(token))
+    if (!isSafeSessionToken(token))
       return errorResponse(
         c,
         "UNAUTHORIZED",
@@ -1855,7 +1988,7 @@ export function createApp(
         ? queryReference
         : undefined);
     const base = egysBase(c);
-    if (!origin || !originList(c, config.allowedOrigins).includes(origin))
+    if (!origin || !originSet(c, defaultOrigins).has(origin))
       return errorResponse(c, "FORBIDDEN", "Tracking origin is not allowed");
     if (!reference || !/^[a-zA-Z0-9_-]{1,200}$/.test(reference) || !base)
       return errorResponse(
@@ -1870,21 +2003,15 @@ export function createApp(
         "WebSocket connection required",
       );
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8000);
-      let response: Response;
-      try {
-        response = await fetch(
-          `${base}/wa-login/${encodeURIComponent(reference)}`,
-          {
-            headers: { Upgrade: "websocket", Origin: new URL(base).origin },
-            signal: controller.signal,
-            redirect: "manual",
-          },
-        );
-      } finally {
-        clearTimeout(timer);
-      }
+      const response = await fetchWithHeaderTimeout(
+        `${base}/wa-login/${encodeURIComponent(reference)}`,
+        {
+          headers: { Upgrade: "websocket", Origin: new URL(base).origin },
+          redirect: "manual",
+        },
+        c.req.raw.signal,
+        8_000,
+      );
       const upstream = (
         response as Response & { webSocket?: WebSocket & { accept(): void } }
       ).webSocket;
@@ -1915,10 +2042,10 @@ export function createApp(
           text = data;
         } else if (data instanceof ArrayBuffer) {
           if (data.byteLength > 8192) return;
-          text = new TextDecoder().decode(data);
+          text = WS_TEXT_DECODER.decode(data);
         } else if (ArrayBuffer.isView(data)) {
           if (data.byteLength > 8192) return;
-          text = new TextDecoder().decode(
+          text = WS_TEXT_DECODER.decode(
             new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
           );
         }
@@ -2077,7 +2204,16 @@ export function createApp(
     if (!c.req.header("authorization") && !c.req.header("cookie"))
       return errorResponse(c, "UNAUTHORIZED", "No active session");
     if (!egysBase(c)) return c.json({ profile: null });
-    const legacy = await proxyEgysJson(c, "users/profile");
+    let legacy: Response;
+    try {
+      legacy = await proxyEgysJson(c, "users/profile");
+    } catch {
+      return errorResponse(
+        c,
+        "UPSTREAM_UNAVAILABLE",
+        "e-GYS profile service is temporarily unavailable",
+      );
+    }
     if (!legacy.ok) {
       if (legacy.status >= 500) {
         return errorResponse(

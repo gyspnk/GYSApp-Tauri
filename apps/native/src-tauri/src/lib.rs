@@ -4,11 +4,11 @@ mod android_context;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::fmt::Write as _;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::OnceLock;
 use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewWindowBuilder};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl};
 use tauri_plugin_deep_link::DeepLinkExt;
@@ -18,6 +18,8 @@ use tauri_plugin_keyring_store::KeyringExt;
 use tauri_plugin_shell::ShellExt;
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+static SW_RETIRED: AtomicBool = AtomicBool::new(false);
+static APP_DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 struct DatabaseState(std::sync::Mutex<Option<Connection>>);
 
 /// Defense-in-depth bounds on the native persistence boundary. The web layer
@@ -250,7 +252,10 @@ pub fn run() {
     tauri::Builder::default()
         .manage(DatabaseState(std::sync::Mutex::new(None)))
         .on_page_load(|webview, payload| {
-            if webview.label() == "main" && matches!(payload.event(), PageLoadEvent::Finished) {
+            if webview.label() == "main"
+                && matches!(payload.event(), PageLoadEvent::Finished)
+                && !SW_RETIRED.swap(true, Ordering::Relaxed)
+            {
                 // Browser workers cannot reliably fetch the WebView2 custom protocol.
                 // Retire old PWA registrations even if they served an empty document.
                 let _ = webview.eval(r#"(() => {
@@ -504,18 +509,23 @@ async fn open_egys_login(app: AppHandle, theme: Option<String>) -> Result<(), St
             }
             EgysPopup::Deny => NewWindowResponse::Deny,
             EgysPopup::External => {
-                #[allow(deprecated)]
-                let result = app_for_links.shell().open(url.as_str(), None);
-                if let Some(login) = app_for_links.get_webview_window(EGYS_LOGIN_WINDOW_LABEL) {
-                    let status = if result.is_ok() {
-                        "WhatsApp sudah dibuka. Kembali ke jendela ini setelah kode diterima."
-                    } else {
-                        "WhatsApp belum dapat dibuka. Coba lagi atau buka tautan secara manual."
-                    };
-                    if let Ok(status_json) = serde_json::to_string(status) {
-                        let _ = login.eval(format!("window.__gysEgysSetStatus?.({status_json})"));
+                let app_handle = app_for_links.clone();
+                let target = url.as_str().to_owned();
+                tauri::async_runtime::spawn_blocking(move || {
+                    #[allow(deprecated)]
+                    let result = app_handle.shell().open(&target, None);
+                    if let Some(login) = app_handle.get_webview_window(EGYS_LOGIN_WINDOW_LABEL) {
+                        let status = if result.is_ok() {
+                            "WhatsApp sudah dibuka. Kembali ke jendela ini setelah kode diterima."
+                        } else {
+                            "WhatsApp belum dapat dibuka. Coba lagi atau buka tautan secara manual."
+                        };
+                        if let Ok(status_json) = serde_json::to_string(status) {
+                            let _ =
+                                login.eval(format!("window.__gysEgysSetStatus?.({status_json})"));
+                        }
                     }
-                }
+                });
                 NewWindowResponse::Deny
             }
         })
@@ -592,7 +602,8 @@ async fn egys_login_message(
 
     let token = validate_egys_login_message(&message)?;
     secret_set(app.clone(), EGYS_LOGIN_TOKEN_KEY.to_owned(), token).await?;
-    app.emit(
+    app.emit_to(
+        "main",
         "egys-login-message",
         serde_json::json!({ "cmd": command, "authenticated": true }),
     )
@@ -620,6 +631,7 @@ fn build_file_dialog(
         .set_title("Pilih berkas GYSApp")
         .set_file_access_mode(FileAccessMode::Copy);
     if let Some(filters) = &options.accept {
+        let mut seen = std::collections::HashSet::new();
         for filter in filters {
             let extension = filter
                 .trim()
@@ -629,7 +641,11 @@ fn build_file_dialog(
                 .unwrap_or_default()
                 .trim_start_matches('*')
                 .trim_start_matches('.');
-            if !extension.is_empty() && extension.len() <= 32 {
+            if !extension.is_empty()
+                && extension.len() <= 32
+                && !extension.eq_ignore_ascii_case("octet-stream")
+                && seen.insert(extension.to_ascii_lowercase())
+            {
                 builder = builder.add_filter(extension, &[extension]);
             }
         }
@@ -675,12 +691,14 @@ async fn file_dialog_open(
                 return Err("native file payload is too large".to_owned());
             }
             let name = file_name(&path);
+            let mut capacity = 0usize;
             if let Some(local_path) = path.as_path() {
                 let meta = fs::metadata(local_path)
                     .map_err(|_| "native file metadata could not be read".to_owned())?;
                 if meta.len() > remaining as u64 {
                     return Err("native file payload is too large".to_owned());
                 }
+                capacity = meta.len() as usize;
             }
             let mut open_options = OpenOptions::default();
             open_options.read(true);
@@ -688,7 +706,7 @@ async fn file_dialog_open(
                 .fs()
                 .open(path, open_options)
                 .map_err(|_| "native file could not be read".to_owned())?;
-            let mut bytes = Vec::new();
+            let mut bytes = Vec::with_capacity(capacity);
             file.take((remaining as u64) + 1)
                 .read_to_end(&mut bytes)
                 .map_err(|_| "native file could not be read".to_owned())?;
@@ -777,9 +795,15 @@ async fn deep_link_current(app: AppHandle) -> Result<Option<Vec<String>>, String
 }
 
 fn app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path()
+    if let Some(cached) = APP_DATA_DIR.get() {
+        return Ok(cached.clone());
+    }
+    let resolved = app
+        .path()
         .app_data_dir()
-        .map_err(|_| "native app-data directory is unavailable".to_owned())
+        .map_err(|_| "native app-data directory is unavailable".to_owned())?;
+    let _ = APP_DATA_DIR.set(resolved.clone());
+    Ok(resolved)
 }
 
 fn fnv1a_64(bytes: &[u8], seed: u64) -> u64 {
@@ -791,6 +815,8 @@ fn fnv1a_64(bytes: &[u8], seed: u64) -> u64 {
     hash
 }
 
+const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
+
 fn safe_key(key: &str) -> String {
     if key.is_empty() {
         return "empty".to_owned();
@@ -801,8 +827,9 @@ fn safe_key(key: &str) -> String {
         return format!("h_{a:016x}{b:016x}");
     }
     let mut encoded = String::with_capacity(key.len() * 2);
-    for byte in key.as_bytes() {
-        let _ = write!(&mut encoded, "{byte:02x}");
+    for &byte in key.as_bytes() {
+        encoded.push(HEX_DIGITS[(byte >> 4) as usize] as char);
+        encoded.push(HEX_DIGITS[(byte & 0x0f) as usize] as char);
     }
     encoded
 }
@@ -822,9 +849,16 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
         TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
     ));
     let write_result = (|| -> Result<(), std::io::Error> {
-        let mut file = fs::File::create(&temporary)?;
+        let mut file = match fs::File::create(&temporary) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                fs::create_dir_all(parent)?;
+                fs::File::create(&temporary)?
+            }
+            Err(error) => return Err(error),
+        };
         file.write_all(bytes)?;
-        file.sync_all()?;
+        file.sync_data()?;
         Ok(())
     })();
     if write_result.is_err() {
@@ -858,7 +892,16 @@ fn read_file_bounded(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(format!("native {label} read failed")),
     };
-    let mut bytes = Vec::new();
+    let capacity = match file.metadata() {
+        Ok(meta) => {
+            if meta.len() > max_bytes as u64 {
+                return Err(format!("native {label} value is too large"));
+            }
+            meta.len() as usize
+        }
+        Err(_) => 0,
+    };
+    let mut bytes = Vec::with_capacity(capacity);
     file.take((max_bytes as u64) + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| format!("native {label} read failed"))?;
@@ -900,7 +943,9 @@ fn open_database(app: &AppHandle) -> Result<Connection, String> {
              CREATE TABLE IF NOT EXISTS platform_kv (
                key TEXT PRIMARY KEY NOT NULL,
                value TEXT NOT NULL
-             );",
+             );
+             PRAGMA incremental_vacuum(64);
+             PRAGMA optimize;",
         )
         .map_err(|_| "native database schema cannot be initialized".to_owned())?;
     Ok(connection)

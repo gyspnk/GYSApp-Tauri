@@ -1,8 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
+import { preparePinnedReaderAssets } from "./pinned-reader-fixtures.js";
 
 test.use({ serviceWorkers: "block" });
 
 async function openHymnPdf(page: Page) {
+  await preparePinnedReaderAssets(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/GYSApp-Tauri/kidung/hymn-001");
   await expect(
@@ -139,6 +141,7 @@ test("Kidung PDF keeps zoom direct-manipulation first", async ({ page }) => {
 
 test("Kidung PDF localizes its internal reader chrome", async ({ page }) => {
   test.setTimeout(120_000);
+  await preparePinnedReaderAssets(page);
   await page.addInitScript(() => {
     const locale = new URLSearchParams(window.location.search).get(
       "__gys_locale",

@@ -2307,4 +2307,105 @@ describe("BFF public boundary", () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  it("preserves both Origin and Range in Vary on /music and /pdf responses", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async (input) => {
+        const url =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.href
+              : input.url;
+        if (url.includes("raw.githubusercontent.com")) {
+          return new Response("mididata", {
+            status: 206,
+            headers: { "content-type": "application/octet-stream" },
+          });
+        }
+        return new Response("%PDF-1.4", {
+          status: 206,
+          headers: { "content-type": "application/pdf" },
+        });
+      });
+    try {
+      const app = createApp({
+        allowedOrigins: ["https://good.example"],
+        chordManifest: manifest,
+        content: [],
+      });
+      const music = await app.request(
+        `/api/v1/content/music?commit=${manifest.sourceCommit}&path=assets/midi/001.mid`,
+        { headers: { Origin: "https://good.example", Range: "bytes=0-3" } },
+      );
+      expect(music.headers.get("vary")).toMatch(/Origin/i);
+      expect(music.headers.get("vary")).toMatch(/Range/i);
+
+      const pdf = await app.request(
+        "/api/v1/content/pdf?url=https%3A%2F%2Ftjc.org%2Fid%2Fwp-content%2Fuploads%2Ftest.pdf",
+        { headers: { Origin: "https://good.example", Range: "bytes=0-3" } },
+      );
+      expect(pdf.headers.get("vary")).toMatch(/Origin/i);
+      expect(pdf.headers.get("vary")).toMatch(/Range/i);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("returns 503 UPSTREAM_UNAVAILABLE when account profile fetch throws or times out", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new DOMException("Timed out", "AbortError"));
+    try {
+      const app = createApp({
+        allowedOrigins: ["https://good.example"],
+        chordManifest: manifest,
+        content: [],
+      });
+      const response = await app.request(
+        "/api/v1/account/profile",
+        { headers: { Authorization: "Bearer valid-token" } },
+        { EGYS_API_BASE_URL: "https://egys.example" },
+      );
+      expect(response.status).toBe(503);
+      const body = (await response.json()) as { error: { code: string } };
+      expect(body.error.code).toBe("UPSTREAM_UNAVAILABLE");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("rejects Google login session tokens containing whitespace or control chars", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ token: "bad\r\ntoken" }));
+    try {
+      const app = createApp({
+        allowedOrigins: ["https://good.example"],
+        chordManifest: manifest,
+        content: [],
+      });
+      const response = await app.request(
+        "/api/v1/auth/egys/google",
+        {
+          method: "POST",
+          headers: {
+            Origin: "https://good.example",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ credential: "google-id-token" }),
+        },
+        { EGYS_API_BASE_URL: "https://egys.example" },
+      );
+      expect(response.status).toBe(502);
+      const body = (await response.json()) as { error: { code: string } };
+      expect(body.error.code).toBe("INTEGRITY_ERROR");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

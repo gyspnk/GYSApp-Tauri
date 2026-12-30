@@ -7,24 +7,31 @@ import {
 import { SauhPostSchema, type SauhPost } from "@gys/contracts";
 import { htmlToText } from "./article.js";
 
+const SAUH_CUTOFF_REGEXES = [
+  /<(?:div|h[1-6]|span|section)[^>]*class="[^"]*(?:module-fancy-heading|tb_zlsh85)[^"]*"[^>]*>(?:(?!<\/(?:div|h[1-6]|span|section)>)[\s\S])*?Sauh Bagi Jiwa Sebelumnya/i,
+  /Sauh Bagi Jiwa Sebelumnya/i,
+  /<(?:div|section)[^>]*id=["'](?:GBA|Ayat)["']/i,
+  /<ul[^>]*class="[^"]*module-accordion[^"]*"[^>]*>/i,
+  /Apakah Anda sudah membaca Alkitab/i,
+  /Terima kasih atas dukungan dari Saudara\/i/i,
+  /Bank Central Asia/i,
+];
+
+const JAKARTA_DATE_FORMATTER = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Jakarta",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
 export function cleanSauhHtml(rawHtml: string): string {
   let cleaned = rawHtml.replace(
     /<(script|style|iframe|object|embed|template|svg|audio|form)[^>]*>[\s\S]*?<\/\1>/gi,
     " ",
   );
 
-  const cutoffRegexes = [
-    /<(?:div|h[1-6]|span|section)[^>]*class="[^"]*(?:module-fancy-heading|tb_zlsh85)[^"]*"[^>]*>[\s\S]*?Sauh Bagi Jiwa Sebelumnya/i,
-    /Sauh Bagi Jiwa Sebelumnya/i,
-    /<(?:div|section)[^>]*id=["'](?:GBA|Ayat)["']/i,
-    /<ul[^>]*class="[^"]*module-accordion[^"]*"[^>]*>/i,
-    /Apakah Anda sudah membaca Alkitab/i,
-    /Terima kasih atas dukungan dari Saudara\/i/i,
-    /Bank Central Asia/i,
-  ];
-
   let earliestCutoff = cleaned.length;
-  for (const regex of cutoffRegexes) {
+  for (const regex of SAUH_CUTOFF_REGEXES) {
     const match = cleaned.match(regex);
     if (match && match.index !== undefined && match.index < earliestCutoff) {
       earliestCutoff = match.index;
@@ -33,7 +40,7 @@ export function cleanSauhHtml(rawHtml: string): string {
   cleaned = cleaned.slice(0, earliestCutoff);
 
   cleaned = cleaned.replace(
-    /<div[^>]*class="[^"]*module-audio[^"]*"[^>]*>[\s\S]*?<\/div>/gi,
+    /<div[^>]*class="[^"]*module-audio[^"]*"[^>]*>(?:(?!<\/div>)[\s\S])*?<\/div>/gi,
     " ",
   );
   cleaned = cleaned.replace(/\[audio[^\]]*\]/gi, " ");
@@ -42,27 +49,27 @@ export function cleanSauhHtml(rawHtml: string): string {
     " ",
   );
   cleaned = cleaned.replace(
-    /<a[^>]*class="[^"]*su-button[^"]*"[^>]*>[\s\S]*?<\/a>/gi,
+    /<a[^>]*class="[^"]*su-button[^"]*"[^>]*>(?:(?!<\/a>)[\s\S])*?<\/a>/gi,
     " ",
   );
   cleaned = cleaned.replace(
-    /<div[^>]*class="[^"]*shortcode[^"]*box[^"]*"[^>]*>[\s\S]*?<\/div>/gi,
+    /<div[^>]*class="[^"]*shortcode[^"]*box[^"]*"[^>]*>(?:(?!<\/div>)[\s\S])*?<\/div>/gi,
     " ",
   );
   cleaned = cleaned.replace(
-    /<p[^>]*>\s*<strong>\s*Renungan Tanggal:[\s\S]*?<\/p>/gi,
+    /<p[^>]*>\s*<strong>\s*Renungan Tanggal:(?:(?!<\/p>)[\s\S])*?<\/p>/gi,
     " ",
   );
   cleaned = cleaned.replace(
-    /<h[1-6][^>]*>[\s\S]*?Bacaan Alkitab Harian[\s\S]*?<\/h[1-6]>/gi,
+    /<(h[1-6])[^>]*>(?:(?!<\/\1>)[\s\S])*?Bacaan Alkitab Harian(?:(?!<\/\1>)[\s\S])*?<\/\1>/gi,
     " ",
   );
   cleaned = cleaned.replace(
-    /<h[1-6][^>]*>[\s\S]*?SAUH BAGI JIWA[\s\S]*?<\/h[1-6]>/gi,
+    /<(h[1-6])[^>]*>(?:(?!<\/\1>)[\s\S])*?SAUH BAGI JIWA(?:(?!<\/\1>)[\s\S])*?<\/\1>/gi,
     " ",
   );
   cleaned = cleaned.replace(
-    /<a[^>]*class="[^"]*builder_button[^"]*"[^>]*>[\s\S]*?Gerakan Baca Alkitab[\s\S]*?<\/a>/gi,
+    /<a[^>]*class="[^"]*builder_button[^"]*"[^>]*>(?:(?!<\/a>)[\s\S])*?Gerakan Baca Alkitab(?:(?!<\/a>)[\s\S])*?<\/a>/gi,
     " ",
   );
   cleaned = cleaned.replace(
@@ -94,16 +101,15 @@ export function stripHtml(value: string): string {
   return htmlToText(value);
 }
 
-function referenceFrom(value: string): string | undefined {
-  const parenthetical = value.match(/\(([^()]{2,80}\d+[^()]*)\)/);
+function referenceFrom(text: string): string | undefined {
+  const parenthetical = text.match(/\(([^()]{2,80}\d+[^()]*)\)/);
   if (parenthetical?.[1]) return parenthetical[1].trim();
-  return value.match(
-    /\b(?:[1-3]\s*)?[A-ZÀ-Ý][\p{L}-]*(?:\s+[A-ZÀ-Ý][\p{L}-]*)*\s+\d+:\d+(?:-\d+)?\b/u,
+  return text.match(
+    /\b(?:[1-3]\s*)?[A-ZÀ-Ý][\p{L}-]*(?:\s+[A-ZÀ-Ý][\p{L}-]*){0,4}\s+\d+:\d+(?:-\d+)?\b/u,
   )?.[0];
 }
 
-function quoteFrom(value: string): string | undefined {
-  const text = stripHtml(value);
+function quoteFromText(text: string): string | undefined {
   const match = text.match(/[“"]([^“”"]{18,320})[”"]/);
   return (
     match?.[1]?.trim() ?? text.split(/\n/).find((line) => line.length > 30)
@@ -116,12 +122,7 @@ export function expectedSauhSlug(date = new Date()): string {
 }
 
 function publisherDateParts(value: Date) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Jakarta",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(value);
+  const parts = JAKARTA_DATE_FORMATTER.formatToParts(value);
   return Object.fromEntries(parts.map((part) => [part.type, part.value]));
 }
 
@@ -133,7 +134,8 @@ function localDateKey(value: Date) {
 /** Sauh is a daily reflection; never expose a stale multi-day feed to clients. */
 export function onlyTodaySauh(posts: SauhPost[], now = new Date()): SauhPost[] {
   const today = localDateKey(now);
-  const canonical = posts.filter((post) => post.id === expectedSauhSlug(now));
+  const expectedSlug = expectedSauhSlug(now);
+  const canonical = posts.filter((post) => post.id === expectedSlug);
   if (canonical.length) return canonical;
   const dated = posts.filter(
     (post) => localDateKey(new Date(post.updatedAt)) === today,
@@ -187,6 +189,7 @@ export function normalizeSauhPosts(value: unknown): SauhPost[] {
       Number.isNaN(parsedUpdatedAt.getTime())
     )
       continue;
+    const rawText = stripHtml(raw);
     const media = post._embedded?.["wp:featuredmedia"]?.[0];
     const imageUrl = featuredImageUrl(media);
     const srcSet = featuredImageSrcSet(media);
@@ -196,8 +199,8 @@ export function normalizeSauhPosts(value: unknown): SauhPost[] {
           ? post.slug
           : `sauh-${String(post.id ?? result.length)}`,
       title,
-      reference: referenceFrom(stripHtml(raw)),
-      verse: quoteFrom(raw),
+      reference: referenceFrom(rawText),
+      verse: quoteFromText(rawText),
       body,
       url,
       ...(imageUrl ? { imageUrl } : {}),
