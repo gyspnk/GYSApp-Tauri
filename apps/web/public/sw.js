@@ -411,7 +411,10 @@ self.addEventListener("message", (event) => {
 });
 
 async function fetchAndCacheShell(request, waitUntil) {
-  const response = await fetch(request, { cache: "no-cache" });
+  const response = await fetch(request, {
+    cache: "no-cache",
+    signal: AbortSignal.timeout(4500),
+  });
   if (response.ok) {
     // Do not overwrite the active offline shell with HTML from a deployment
     // whose modules belong to a worker that has not finished installing.

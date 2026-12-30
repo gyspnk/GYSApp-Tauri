@@ -29,6 +29,9 @@ class MainActivity : TauriActivity() {
   private val appOrigins = setOf("https://tauri.localhost", "http://tauri.localhost")
   private var initialAppOrigin = "http://tauri.localhost/"
 
+  private var lastAppliedTopInset = -1
+  private var lastAppliedPadding = IntArray(4) { -1 }
+
   private fun isAppOrigin(url: String?): Boolean {
     if (url.isNullOrBlank()) return false
     val uri = Uri.parse(url)
@@ -71,19 +74,33 @@ class MainActivity : TauriActivity() {
     return overlay
   }
 
+  private fun closeOverlayWebView(overlay: WebView) {
+    val overlayUrl = overlay.url
+    if (isEgysOrigin(overlayUrl)) {
+      overlay.evaluateJavascript("window.__gysCloseEgysLogin?.()", null)
+      return
+    }
+    overlay.evaluateJavascript(
+      "(function(){if(window.__gysCloseEgysLogin){window.__gysCloseEgysLogin();return 'ok';}return 'missing';})()"
+    ) { result ->
+      if (result != "\"ok\"") {
+        runOnUiThread {
+          overlayWebView = null
+          (overlay.parent as? ViewGroup)?.removeView(overlay)
+          overlay.destroy()
+        }
+      }
+    }
+  }
+
   private fun handleBackNavigation(callback: OnBackPressedCallback) {
     val overlay = activeOverlayWebView()
     if (overlay != null) {
-      val overlayUrl = overlay.url
       if (overlay.canGoBack()) {
         overlay.goBack()
         return
       }
-      if (isEgysOrigin(overlayUrl)) {
-        overlay.evaluateJavascript("window.__gysCloseEgysLogin?.()", null)
-      } else {
-        overlay.loadUrl("https://e.gys.or.id/login?gys_close=1")
-      }
+      closeOverlayWebView(overlay)
       return
     }
 
@@ -121,6 +138,9 @@ class MainActivity : TauriActivity() {
       }
     } else {
       overlayWebView = webView
+      webView.settings.allowFileAccess = false
+      webView.settings.allowContentAccess = false
+      webView.settings.setSupportMultipleWindows(false)
       // Remove Android WebView's "; wv" token on the login overlay so Google
       // Sign-In does not reject the flow with 403 disallowed_useragent.
       val ua = webView.settings.userAgentString
@@ -135,9 +155,12 @@ class MainActivity : TauriActivity() {
         _, message, sourceOrigin, isMainFrame, _ ->
         val next = if (message.type == WebMessageCompat.TYPE_STRING) message.data else null
         if (isMainFrame && sourceOrigin.toString() in appOrigins && next != null && accentPattern.matches(next)) {
-          accent = next.lowercase()
-          getSharedPreferences("gys-chrome", MODE_PRIVATE).edit().putString("accent", accent).apply()
-          applyStatusAccent()
+          val normalized = next.lowercase()
+          if (normalized != accent) {
+            accent = normalized
+            getSharedPreferences("gys-chrome", MODE_PRIVATE).edit().putString("accent", accent).apply()
+            applyStatusAccent()
+          }
         }
       }
     }
@@ -155,8 +178,10 @@ class MainActivity : TauriActivity() {
   private fun updateTextScale() {
     // WebView defaults to 100 even when Android accessibility font size changes.
     val zoom = (resources.configuration.fontScale * 100).roundToInt()
-    appWebView?.settings?.textZoom = zoom
-    overlayWebView?.settings?.textZoom = zoom
+    if (appWebView?.settings?.textZoom != zoom) appWebView?.settings?.textZoom = zoom
+    activeOverlayWebView()?.let { overlay ->
+      if (overlay.settings.textZoom != zoom) overlay.settings.textZoom = zoom
+    }
   }
 
   override fun onConfigurationChanged(newConfig: Configuration) {
@@ -171,6 +196,19 @@ class MainActivity : TauriActivity() {
     updateTextScale()
     applyStatusAccent()
     requestWebAccent()
+  }
+
+  override fun onPause() {
+    CookieManager.getInstance().flush()
+    super.onPause()
+  }
+
+  override fun onDestroy() {
+    CookieManager.getInstance().flush()
+    overlayWebView = null
+    appWebView = null
+    statusBackdrop = null
+    super.onDestroy()
   }
 
   private external fun initializeCredentialContext(context: android.content.Context)
@@ -207,9 +245,24 @@ class MainActivity : TauriActivity() {
         WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
       )
       val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
-      statusBackdrop?.layoutParams = FrameLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, safe.top, Gravity.TOP)
-      view.setPadding(safe.left, safe.top, safe.right, maxOf(safe.bottom, keyboard.bottom))
+      if (safe.top != lastAppliedTopInset) {
+        lastAppliedTopInset = safe.top
+        statusBackdrop?.layoutParams = FrameLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, safe.top, Gravity.TOP)
+      }
+      val bottom = maxOf(safe.bottom, keyboard.bottom)
+      if (
+        lastAppliedPadding[0] != safe.left ||
+        lastAppliedPadding[1] != safe.top ||
+        lastAppliedPadding[2] != safe.right ||
+        lastAppliedPadding[3] != bottom
+      ) {
+        lastAppliedPadding[0] = safe.left
+        lastAppliedPadding[1] = safe.top
+        lastAppliedPadding[2] = safe.right
+        lastAppliedPadding[3] = bottom
+        view.setPadding(safe.left, safe.top, safe.right, bottom)
+      }
       WindowInsetsCompat.CONSUMED
     }
     ViewCompat.requestApplyInsets(content)

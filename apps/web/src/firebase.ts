@@ -6,33 +6,29 @@ import {
   signInWithPopup,
   signOut,
 } from "firebase/auth";
-import {
-  doc,
-  getDoc,
-  getFirestore,
-  onSnapshot,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-} from "firebase/firestore";
 import firebaseConfig from "./firebase-applet-config.json";
 
-const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const app =
+  getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
-export {
-  doc,
-  getDoc,
-  onAuthStateChanged,
-  onSnapshot,
-  serverTimestamp,
-  setDoc,
-  signInWithPopup,
-  signOut,
-  updateDoc,
-};
+export { onAuthStateChanged, signInWithPopup, signOut };
+
+export type FirestoreBundle = typeof import("./firebase-firestore.js");
+
+let firestorePromise: Promise<FirestoreBundle> | undefined;
+
+export function loadFirestore(): Promise<FirestoreBundle> {
+  if (!firestorePromise) {
+    firestorePromise = import("./firebase-firestore.js").catch(
+      (error: unknown) => {
+        firestorePromise = undefined;
+        throw error;
+      },
+    );
+  }
+  return firestorePromise;
+}
 
 export enum OperationType {
   CREATE = "create",

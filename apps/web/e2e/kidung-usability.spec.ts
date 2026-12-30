@@ -1794,7 +1794,9 @@ test("hymn lyric sheets stay centered in verse and all-verses modes", async ({
     await expect(
       page.getByRole("heading", { name: "Pujilah Allah Yang Maha Esa" }),
     ).toBeVisible({ timeout: 20_000 });
-    await page.waitForTimeout(300);
+    await expect(
+      page.locator(".hymn-detail-page.is-text-viewer .lyrics-sheet"),
+    ).toBeVisible();
 
     const verseGeometry = await page.evaluate(() => {
       const surface = document.querySelector<HTMLElement>(

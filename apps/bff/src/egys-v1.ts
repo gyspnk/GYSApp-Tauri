@@ -139,51 +139,34 @@ export function normalizeEgysV1Profile(
     "wilayah",
   ]);
   const language = first(raw, ["language", "locale"]);
+  const normalizedEmail = email(first(raw, ["email", "mail"]));
+  const normalizedAvatarUrl = url(
+    first(raw, [
+      "avatarUrl",
+      "avatar_url",
+      "profilepicture",
+      "profilePicture",
+      "profile_picture",
+      "photoUrl",
+    ]),
+  );
+  const membershipNo = first(raw, [
+    "membershipNo",
+    "membership_no",
+    "membershipno",
+  ]);
+  const normalizedPermissions = permissions(raw.permissions ?? raw.can);
   return AccountProfileSchema.safeParse({
     id,
     displayName,
-    ...(email(first(raw, ["email", "mail"]))
-      ? { email: email(first(raw, ["email", "mail"])) }
-      : {}),
-    ...(url(
-      first(raw, [
-        "avatarUrl",
-        "avatar_url",
-        "profilepicture",
-        "profilePicture",
-        "profile_picture",
-        "photoUrl",
-      ]),
-    )
-      ? {
-          avatarUrl: url(
-            first(raw, [
-              "avatarUrl",
-              "avatar_url",
-              "profilepicture",
-              "profilePicture",
-              "profile_picture",
-              "photoUrl",
-            ]),
-          ),
-        }
-      : {}),
+    ...(normalizedEmail ? { email: normalizedEmail } : {}),
+    ...(normalizedAvatarUrl ? { avatarUrl: normalizedAvatarUrl } : {}),
     ...(branchCode ? { branchCode } : {}),
     ...(branchName ? { branchName } : {}),
-    ...(first(raw, ["membershipNo", "membership_no", "membershipno"])
-      ? {
-          membershipNo: first(raw, [
-            "membershipNo",
-            "membership_no",
-            "membershipno",
-          ]),
-        }
-      : {}),
+    ...(membershipNo ? { membershipNo } : {}),
     ...(memberStatus ? { memberStatus } : {}),
     ...(isMember === undefined ? {} : { isMember }),
-    ...(permissions(raw.permissions ?? raw.can)
-      ? { permissions: permissions(raw.permissions ?? raw.can) }
-      : {}),
+    ...(normalizedPermissions ? { permissions: normalizedPermissions } : {}),
     provider: "egys",
     locale: language === "en" ? "en" : "id",
   }).data;

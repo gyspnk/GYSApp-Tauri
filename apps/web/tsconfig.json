@@ -3,6 +3,9 @@
   "compilerOptions": {
     "rootDir": "src",
     "outDir": ".typecheck",
+    "emitDeclarationOnly": true,
+    "sourceMap": false,
+    "declarationMap": false,
     "jsx": "react-jsx",
     "types": ["vite/client"]
   },

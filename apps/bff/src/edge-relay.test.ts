@@ -133,4 +133,17 @@ describe("Edge relay", () => {
     onMessage("X-RequestId:1\r\nPath:turn.end\r\n\r\n");
     expect(Array.from(new Uint8Array(await pending))).toEqual([42, 43, 44]);
   });
+
+  it("closes the socket and rejects immediately when aborted", async () => {
+    const relay = fakeSocket();
+    const closeSpy = vi.spyOn(relay.socket, "close");
+    const controller = new AbortController();
+    const pending = collectEdgeAudio(relay.socket, request, {
+      nowMs: 0,
+      signal: controller.signal,
+    });
+    controller.abort(new Error("caller cancelled"));
+    await expect(pending).rejects.toThrow("caller cancelled");
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+  });
 });

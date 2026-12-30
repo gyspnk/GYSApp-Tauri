@@ -45,7 +45,8 @@ export async function fetchOfficialPdf(
       `https://tjc.org/id${url.pathname.replace(/^\/tjcorg/, "")}`,
     );
   }
-  for (const candidate of candidates) {
+  const uniqueCandidates = [...new Set(candidates)];
+  for (const candidate of uniqueCandidates) {
     signal.throwIfAborted();
     const connection = new AbortController();
     const timer = setTimeout(

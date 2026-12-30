@@ -17,7 +17,11 @@ function offlineBuildAssetsPlugin(): Plugin {
       // Public music binaries remain verified, explicit asset downloads.
       const assets = Object.values(bundle)
         .map((entry) => entry.fileName)
-        .filter((file) => /^assets\/.*\.(?:js|mjs|css|wasm|woff2)$/.test(file))
+        .filter(
+          (file) =>
+            /^assets\/.*\.(?:js|mjs|css|wasm|woff2)$/.test(file) &&
+            !/^assets\/firebase-.*\.js$/.test(file),
+        )
         .sort();
       buildId = createHash("sha256")
         .update(assets.join("\n"))
@@ -25,20 +29,15 @@ function offlineBuildAssetsPlugin(): Plugin {
         .update(await readFile(resolve("public/offline/pack-manifest.json")))
         .digest("hex")
         .slice(0, 16);
-      const integrity = Object.fromEntries(
-        assets.map((path) => {
-          const entry = bundle[path]!;
-          const bytes = entry.type === "chunk" ? entry.code : entry.source;
-          return [
-            path,
-            `sha256-${createHash("sha256").update(bytes).digest("base64")}`,
-          ];
-        }),
-      );
       this.emitFile({
         type: "asset",
         fileName: "offline-shell-assets.json",
-        source: JSON.stringify({ version: 1, buildId, assets, integrity }),
+        source: JSON.stringify({
+          version: 1,
+          buildId,
+          assets,
+          integrity: {},
+        }),
       });
     },
     async writeBundle(options) {
@@ -420,6 +419,6 @@ export default defineConfig({
     // Source maps are useful for local diagnostics, but shipping them to
     // Pages adds several megabytes to the deploy without improving runtime.
     sourcemap: process.env.VITE_SOURCE_MAPS === "true",
-    reportCompressedSize: true,
+    reportCompressedSize: false,
   },
 });

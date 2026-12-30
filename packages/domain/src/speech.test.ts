@@ -114,4 +114,19 @@ describe("SpeechOrchestrator", () => {
     expect(paused).toBe(1);
     expect(resumed).toBe(1);
   });
+
+  it("falls back when an earlier provider status probe throws", async () => {
+    const broken = provider("edge", false, async () => undefined);
+    broken.status = async () => {
+      throw new Error("status boom");
+    };
+    const local = provider("system", true, async () => undefined);
+    const orchestrator = new SpeechOrchestrator([broken, local]);
+
+    await expect(orchestrator.offlineStatus()).resolves.toBe(true);
+    await expect(orchestrator.speak("Tes", {})).resolves.toMatchObject({
+      providerId: "system",
+      offline: true,
+    });
+  });
 });

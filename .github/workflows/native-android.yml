@@ -34,13 +34,13 @@ jobs:
       VITE_BFF_BASE_URL: ${{ vars.VITE_BFF_BASE_URL }}
       GYS_RELEASE_TAG: ${{ inputs.release_tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.21.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -48,10 +48,19 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('apps/native/android/**', 'apps/native/src-tauri/Cargo.lock') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
       - name: Install pinned Android toolchain
         run: |
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0" "ndk;27.2.12479018"
@@ -129,11 +138,12 @@ jobs:
             generatedAt: new Date().toISOString(),
           }, null, 2));
           NODE
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: gysapp-android-arm64-${{ github.run_id }}
           path: android-artifacts/
           if-no-files-found: error
+          retention-days: 14
       - name: Attach APK to the requested release
         if: ${{ inputs.release_tag != '' }}
         env:

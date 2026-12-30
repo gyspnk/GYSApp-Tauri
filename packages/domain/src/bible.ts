@@ -36,15 +36,19 @@ const SKIPPED_HTML_TAGS = new Set(["script", "style", "svg", "template", "f"]);
 /** TB has 39 Old Testament books; bookOrder 40+ is the New Testament. */
 export const OLD_TESTAMENT_BOOKS = 39;
 
+const NAMED_BIBLE_ENTITIES: Record<string, string> = {
+  amp: "&",
+  apos: "'",
+  nbsp: " ",
+  quot: '"',
+  lt: "<",
+  gt: ">",
+};
+
+const STRICT_BIBLE_ENTITY_RE =
+  /^&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z][a-z0-9]{1,31}));$/i;
+
 function decodeBibleEntity(value: string): string {
-  const named: Record<string, string> = {
-    amp: "&",
-    apos: "'",
-    nbsp: " ",
-    quot: '"',
-    lt: "<",
-    gt: ">",
-  };
   return value.replace(
     /&(?:#(\d+)|#x([0-9a-f]+)|([a-z][a-z0-9]+));/gi,
     (whole, decimal: string, hexadecimal: string, name: string) => {
@@ -60,7 +64,7 @@ function decodeBibleEntity(value: string): string {
         codePoint <= 0x10ffff
       )
         return String.fromCodePoint(codePoint);
-      return name ? (named[name.toLowerCase()] ?? whole) : whole;
+      return name ? (NAMED_BIBLE_ENTITIES[name.toLowerCase()] ?? whole) : whole;
     },
   );
 }
@@ -93,6 +97,7 @@ function findBibleClosingTag(
 }
 
 function removeBibleMarkup(value: string): string {
+  if (!value.includes("<") && !value.includes("&")) return value;
   const lower = value.toLowerCase();
   let output = "";
   let skip: string | undefined;
@@ -138,11 +143,18 @@ function removeBibleMarkup(value: string): string {
     );
     if (end === index && value[index] === "&") {
       const semicolon = value.indexOf(";", index + 1);
-      if (semicolon > index && semicolon - index <= 32) {
-        if (!skip)
-          output += decodeBibleEntity(value.slice(index, semicolon + 1));
-        index = semicolon + 1;
-        continue;
+      const tagLimit = nextTag >= 0 ? nextTag : value.length;
+      if (
+        semicolon > index &&
+        semicolon < tagLimit &&
+        semicolon - index <= 32
+      ) {
+        const candidate = value.slice(index, semicolon + 1);
+        if (STRICT_BIBLE_ENTITY_RE.test(candidate)) {
+          if (!skip) output += decodeBibleEntity(candidate);
+          index = semicolon + 1;
+          continue;
+        }
       }
       if (!skip) output += "&";
       index += 1;
@@ -156,12 +168,15 @@ function removeBibleMarkup(value: string): string {
 
 /** Remove markup tokens used by the source TB reader pack safely. */
 export function sanitizeBibleText(value: string): string {
+  if (!value.includes("<") && !value.includes("&")) {
+    return value.replace(/\s+/g, " ").trim();
+  }
   return removeBibleMarkup(value).replace(/\s+/g, " ").trim();
 }
 
 function normalizeSearchText(value: string): string {
   return sanitizeBibleText(value)
-    .toLocaleLowerCase()
+    .toLowerCase()
     .normalize("NFKD")
     .replace(/\p{M}/gu, "");
 }
@@ -170,10 +185,10 @@ function parseSearchQuery(value: string): {
   terms: string[];
   phrases: string[];
 } {
-  const phrases = [...value.matchAll(/"([^\"]+)"/g)]
+  const phrases = [...value.matchAll(/"([^"]+)"/g)]
     .map((match) => normalizeSearchText(match[1] ?? ""))
     .filter(Boolean);
-  const unquoted = value.replace(/"[^\"]*"/g, " ");
+  const unquoted = value.replace(/"[^"]*"/g, " ").replace(/"/g, " ");
   const terms = normalizeSearchText(unquoted).split(/\s+/).filter(Boolean);
   return { terms, phrases };
 }
@@ -195,16 +210,19 @@ function parseTypedReference(
 export class BibleRepository {
   private readonly pack: readonly BibleVerse[];
   private readonly byId = new Map<string, BibleVerse>();
+  private readonly byBook = new Map<string, BibleVerse[]>();
   private readonly byChapter = new Map<string, BibleVerse[]>();
+  private readonly byNormalizedBook = new Map<string, string[]>();
   private readonly normalizedText = new Map<string, string>();
   private readonly bookmarksSet = new Set<string>();
   private readonly notesById = new Map<string, string>();
   private readonly highlightsById = new Map<string, string>();
-  private readonly pericopes: readonly BiblePericope[];
+  private readonly pericopeById = new Map<string, BiblePericope>();
   private readonly referencesById: Readonly<
     Record<string, readonly BibleReference[]>
   >;
   private readonly bookNames: Readonly<Record<string, string>>;
+  private readonly normalizedBookNames = new Map<string, string>();
   private readonly readingHistory: BibleReference[] = [];
   private cachedBooks:
     { book: string; bookOrder: number; chapters: number[] }[] | undefined;
@@ -220,16 +238,42 @@ export class BibleRepository {
         left.chapter - right.chapter ||
         left.verse - right.verse,
     );
-    for (const verse of this.pack) {
-      this.byId.set(verse.id, verse);
-      const key = `${verse.book}:${verse.chapter}`;
-      const chapter = this.byChapter.get(key) ?? [];
-      chapter.push(verse);
-      this.byChapter.set(key, chapter);
-    }
-    this.pericopes = options.pericopes ?? [];
     this.referencesById = options.references ?? {};
     this.bookNames = options.bookNames ?? {};
+    const bookAliasSets = new Map<string, Set<string>>();
+    for (const verse of this.pack) {
+      this.byId.set(verse.id, verse);
+      let bookList = this.byBook.get(verse.book);
+      if (!bookList) {
+        bookList = [];
+        this.byBook.set(verse.book, bookList);
+        const idNorm = normalizeSearchText(verse.book);
+        const nameNorm = normalizeSearchText(
+          this.bookNames[verse.book] ?? verse.book,
+        );
+        this.normalizedBookNames.set(verse.book, nameNorm);
+        for (const alias of [idNorm, nameNorm]) {
+          if (!alias) continue;
+          const set = bookAliasSets.get(alias) ?? new Set<string>();
+          set.add(verse.book);
+          bookAliasSets.set(alias, set);
+        }
+      }
+      bookList.push(verse);
+      const key = `${verse.book}:${verse.chapter}`;
+      let chapter = this.byChapter.get(key);
+      if (!chapter) {
+        chapter = [];
+        this.byChapter.set(key, chapter);
+      }
+      chapter.push(verse);
+    }
+    for (const [alias, books] of bookAliasSets) {
+      this.byNormalizedBook.set(alias, [...books]);
+    }
+    for (const pericope of options.pericopes ?? []) {
+      this.pericopeById.set(pericope.id, pericope);
+    }
   }
 
   public books(): { book: string; bookOrder: number; chapters: number[] }[] {
@@ -303,21 +347,49 @@ export class BibleRepository {
     };
     await new Promise<void>((resolve) => queueMicrotask(resolve));
     if (typedReference) {
-      return this.pack.filter((verse) => {
-        if (!passesSearchOptions(verse)) return false;
-        if (
-          verse.chapter !== typedReference.chapter ||
-          verse.verse !== typedReference.verse
-        )
-          return false;
-        if (!typedReference.book) return true;
-        const requestedBook = typedReference.book;
-        return (
-          normalizeSearchText(verse.book) === requestedBook ||
-          normalizeSearchText(this.bookNames[verse.book] ?? "") ===
-            requestedBook
-        );
-      });
+      if (typedReference.book) {
+        const matchedBooks =
+          this.byNormalizedBook.get(typedReference.book) ?? [];
+        const out: BibleVerse[] = [];
+        for (const bookId of matchedBooks) {
+          const chapter = this.byChapter.get(
+            `${bookId}:${typedReference.chapter}`,
+          );
+          if (!chapter) continue;
+          for (const verse of chapter) {
+            if (
+              verse.verse === typedReference.verse &&
+              passesSearchOptions(verse)
+            ) {
+              out.push(verse);
+            }
+          }
+        }
+        return out;
+      }
+      return this.pack.filter(
+        (verse) =>
+          verse.chapter === typedReference.chapter &&
+          verse.verse === typedReference.verse &&
+          passesSearchOptions(verse),
+      );
+    }
+    let candidates: readonly BibleVerse[] = this.pack;
+    if (searchOptions.book) {
+      candidates = this.byBook.get(searchOptions.book) ?? [];
+    } else if (allowedBooks && allowedBooks.size <= 10) {
+      const collected: BibleVerse[] = [];
+      for (const bookId of allowedBooks) {
+        const list = this.byBook.get(bookId);
+        if (list) collected.push(...list);
+      }
+      collected.sort(
+        (left, right) =>
+          left.bookOrder - right.bookOrder ||
+          left.chapter - right.chapter ||
+          left.verse - right.verse,
+      );
+      candidates = collected;
     }
     const wholeWordTargets =
       searchOptions.exactPhrase && phrases.length === 0
@@ -328,62 +400,58 @@ export class BibleRepository {
           (target) =>
             new RegExp(
               `(?:^|[^\\p{L}\\p{N}])${target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}\\p{N}])`,
-              "iu",
+              "u",
             ),
         )
       : [];
-    const matches = this.pack.filter((verse) => {
-      if (!passesSearchOptions(verse)) return false;
-      const bookName = this.bookNames[verse.book];
-      const searchable =
-        this.normalizedText.get(verse.id) ??
-        normalizeSearchText(
+    const rankingTerms = [...terms, ...phrases];
+    const hasDigitTerm = rankingTerms.some((term) => /\d/.test(term));
+    const exactSinglePhrase = searchOptions.exactPhrase && phrases.length === 0;
+    const tier0: BibleVerse[] = [];
+    const tier1: BibleVerse[] = [];
+    const tier2: BibleVerse[] = [];
+    for (const verse of candidates) {
+      if (!passesSearchOptions(verse)) continue;
+      let searchable = this.normalizedText.get(verse.id);
+      if (searchable === undefined) {
+        const bookName = this.bookNames[verse.book];
+        searchable = normalizeSearchText(
           `${bookName ?? verse.book} ${verse.book} ${verse.chapter}:${verse.verse} ${verse.text}`,
         );
-      this.normalizedText.set(verse.id, searchable);
-      if (searchOptions.exactPhrase && phrases.length === 0) {
-        if (!searchable.includes(normalized)) return false;
+        this.normalizedText.set(verse.id, searchable);
+      }
+      if (exactSinglePhrase) {
+        if (!searchable.includes(normalized)) continue;
       } else {
-        if (phrases.some((phrase) => !searchable.includes(phrase)))
-          return false;
-        if (terms.some((term) => !searchable.includes(term))) return false;
+        if (phrases.some((phrase) => !searchable.includes(phrase))) continue;
+        if (terms.some((term) => !searchable.includes(term))) continue;
       }
       if (searchOptions.wholeWord) {
         if (!wholeWordRegexes.every((regex) => regex.test(searchable)))
-          return false;
+          continue;
       }
-      return true;
-    });
-    // Rank matches so a book whose name matches a query term surfaces before
-    // verses that merely mention the word in their text, and reference hits
-    // rank above plain text hits. The sort is stable, so canonical book order
-    // is preserved inside each tier.
-    const rankingTerms = [...terms, ...phrases];
-    return matches
-      .map((verse) => ({ verse, tier: this.searchTier(verse, rankingTerms) }))
-      .sort((left, right) => left.tier - right.tier)
-      .map(({ verse }) => verse);
+      const tier = this.searchTier(verse, rankingTerms, hasDigitTerm);
+      if (tier === 0) tier0.push(verse);
+      else if (tier === 1) tier1.push(verse);
+      else tier2.push(verse);
+    }
+    return [...tier0, ...tier1, ...tier2];
   }
 
-  private readonly normalizedBookNames = new Map<string, string>();
-
-  private searchTier(verse: BibleVerse, terms: readonly string[]): number {
-    let name = this.normalizedBookNames.get(verse.book);
-    if (name === undefined) {
-      name = normalizeSearchText(this.bookNames[verse.book] ?? verse.book);
-      this.normalizedBookNames.set(verse.book, name);
-    }
+  private searchTier(
+    verse: BibleVerse,
+    terms: readonly string[],
+    hasDigitTerm: boolean,
+  ): number {
+    const name = this.normalizedBookNames.get(verse.book) ?? "";
     if (terms.some((term) => name.includes(term))) return 0;
+    if (!hasDigitTerm) return 2;
     const chapter = String(verse.chapter);
     const verseNum = String(verse.verse);
     const reference = `${chapter}:${verseNum}`;
     if (
       terms.some(
-        (term) =>
-          term === reference ||
-          term === chapter ||
-          term === verseNum ||
-          (term.includes(":") && reference === term),
+        (term) => term === reference || term === chapter || term === verseNum,
       )
     )
       return 1;
@@ -435,7 +503,7 @@ export class BibleRepository {
   }
 
   public async getPericope(id: string): Promise<BiblePericope | undefined> {
-    return this.pericopes.find((pericope) => pericope.id === id);
+    return this.pericopeById.get(id);
   }
 
   public references(id: string): BibleReference[] {

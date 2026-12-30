@@ -92,7 +92,8 @@ if (hintedShell !== original)
     withRoute(hintedShell, ROUTE_ENTRIES["/"]),
   );
 
-const fastBuild = process.env.GYS_FAST_BUILD === "1";
+const fastBuild =
+  process.env.GYS_FAST_BUILD === "1" || Boolean(process.env.TAURI_ENV_PLATFORM);
 const [hymnRoutes, literatureRoutes, suaraRoutes] = fastBuild
   ? [[], [], []]
   : await Promise.all([

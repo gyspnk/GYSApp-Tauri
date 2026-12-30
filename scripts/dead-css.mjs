@@ -23,9 +23,23 @@ const SKIP_DIRS = new Set([
   "playwright-report",
   ".git",
   ".turbo",
+  ".typecheck",
   // Docs quote class names while describing old work; that is not a use.
   "docs",
 ]);
+
+function isExcludedPath(relPath) {
+  const normalized = relPath.replaceAll("\\", "/");
+  const parts = normalized.split("/");
+  if (parts.some((part) => SKIP_DIRS.has(part))) return true;
+  if (parts[0] === "docs") return true;
+  if (
+    normalized.includes("/public/offline/") ||
+    normalized.includes("/public/vendor/")
+  )
+    return true;
+  return false;
+}
 
 const SOURCE_EXT = [
   ".ts",
@@ -56,16 +70,23 @@ export function mentionsIn(files) {
 /**
  * Which of `names` appear anywhere in `text`.
  *
- * `String.includes` was the whole cost of this scan: 917 names against a
- * 15.6 MB blob took 69 s on UTF-16 strings, while `Buffer.indexOf` over the
- * same bytes takes 2.9 s (measured 13 Nov). The answer is identical — both are
- * plain substring searches — so the class list does not change.
+ * Most alive selectors appear as whole identifier tokens, so an O(1) Set lookup
+ * resolves the bulk of the list in one linear pass; only misses fall back to
+ * `Buffer.indexOf` so substring semantics remain 100% identical.
  */
 export function mentionedNames(text, names) {
-  const haystack = Buffer.from(text, "utf8");
+  const tokens = new Set(text.match(/-?[_a-zA-Z][\w-]*/g) ?? []);
   const alive = new Set();
+  const misses = [];
   for (const name of names) {
-    if (haystack.indexOf(name) >= 0) alive.add(name);
+    if (tokens.has(name)) alive.add(name);
+    else misses.push(name);
+  }
+  if (misses.length > 0) {
+    const haystack = Buffer.from(text, "utf8");
+    for (const name of misses) {
+      if (haystack.indexOf(name) >= 0) alive.add(name);
+    }
   }
   return alive;
 }
@@ -87,15 +108,20 @@ export function dynamicPrefixes(files) {
   return prefixes;
 }
 
-async function walk(dir, out) {
+async function walk(dir, out, root = dir) {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
   for (const entry of entries) {
+    const full = join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (SKIP_DIRS.has(entry.name)) continue;
-      await walk(join(dir, entry.name), out);
+      if (
+        SKIP_DIRS.has(entry.name) ||
+        isExcludedPath(relative(root, full) + "/")
+      )
+        continue;
+      await walk(full, out, root);
       continue;
     }
-    out.push(join(dir, entry.name));
+    if (!isExcludedPath(relative(root, full))) out.push(full);
   }
   return out;
 }
@@ -120,11 +146,9 @@ export function trackedFiles(root) {
       .split("\0")
       .filter(Boolean)
       .map((path) => join(root, path));
-    const usable = listed.filter((path) => {
-      if (!existsSync(path)) return false;
-      const parts = relative(root, path).split("/");
-      return !parts.some((part) => SKIP_DIRS.has(part)) && parts[0] !== "docs";
-    });
+    const usable = listed.filter(
+      (path) => existsSync(path) && !isExcludedPath(relative(root, path)),
+    );
     return usable.length > 0 ? usable : null;
   } catch {
     return null;
@@ -139,25 +163,31 @@ export async function deadClasses(root) {
     SOURCE_EXT.some((extension) => path.endsWith(extension)),
   );
   const declared = new Map();
-  for (const path of styles) {
-    const css = await readFile(path, "utf8");
+  const [cssEntries, sourcesWithText] = await Promise.all([
+    Promise.all(
+      styles.map(async (path) => ({
+        rel: relative(root, path),
+        css: await readFile(path, "utf8"),
+      })),
+    ),
+    Promise.all(
+      sources.map(async (path) => ({ text: await readFile(path, "utf8") })),
+    ),
+  ]);
+  for (const { rel, css } of cssEntries) {
     for (const name of classesInCss(css)) {
       const files = declared.get(name) ?? new Set();
-      files.add(relative(root, path));
+      files.add(rel);
       declared.set(name, files);
     }
   }
-  const sourcesWithText = await Promise.all(
-    sources.map(async (path) => ({ text: await readFile(path, "utf8") })),
-  );
   const text = mentionsIn(sourcesWithText);
   const prefixes = dynamicPrefixes(sourcesWithText);
   const alive = mentionedNames(text, declared.keys());
+  const prefixList = [...prefixes];
   return [...declared]
     .filter(([name]) => !alive.has(name))
-    .filter(
-      ([name]) => ![...prefixes].some((prefix) => name.startsWith(prefix)),
-    )
+    .filter(([name]) => !prefixList.some((prefix) => name.startsWith(prefix)))
     .map(([name, files]) => ({ name, files: [...files].sort() }))
     .sort((left, right) => left.name.localeCompare(right.name));
 }

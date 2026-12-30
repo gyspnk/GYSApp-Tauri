@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { preparePinnedReaderAssets } from "./pinned-reader-fixtures.js";
 
 // Reader chrome keeps 32px controls for a mouse and 44px for a finger; this
 // file asserts the touch targets, so it runs with a coarse pointer.
@@ -62,7 +61,7 @@ for (const width of [320, 1440]) {
     test(`hymn footer retains touch targets and localized full-verse count (${copy.locale}, ${width}px)`, async ({
       page,
     }) => {
-      await preparePinnedReaderAssets(page);
+      await page.route(/^https:\/\//, (route) => route.abort());
       await page.setViewportSize({ width, height: 900 });
       await page.addInitScript(
         (locale) =>

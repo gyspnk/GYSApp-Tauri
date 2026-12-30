@@ -35,6 +35,8 @@ const RAW_CACHE_BYTES = 2 * 1024 * 1024;
 // Conservative per-event allowance; caller-owned active models are separate.
 const PARSED_CACHE_BYTES = 8 * 1024 * 1024;
 
+const cacheBytes = new WeakMap<Map<string, unknown>, number>();
+
 function retainBounded<T>(
   cache: Map<string, T>,
   key: string,
@@ -42,19 +44,26 @@ function retainBounded<T>(
   maxBytes: number,
   size: (value: T) => number,
 ): void {
-  cache.delete(key);
-  if (size(value) > maxBytes) return;
+  let bytes = cacheBytes.get(cache as Map<string, unknown>) ?? 0;
+  const previous = cache.get(key);
+  if (previous !== undefined) {
+    bytes -= size(previous);
+    cache.delete(key);
+  }
+  const entrySize = size(value);
+  if (entrySize > maxBytes) {
+    cacheBytes.set(cache as Map<string, unknown>, Math.max(0, bytes));
+    return;
+  }
   cache.set(key, value);
-  let bytes = [...cache.values()].reduce(
-    (total, item) => total + size(item),
-    0,
-  );
+  bytes += entrySize;
   while (cache.size > CACHE_ENTRIES || bytes > maxBytes) {
     const oldest = cache.keys().next().value;
     if (oldest === undefined) break;
     bytes -= size(cache.get(oldest)!);
     cache.delete(oldest);
   }
+  cacheBytes.set(cache as Map<string, unknown>, Math.max(0, bytes));
 }
 
 export class MidiLoader {
@@ -172,7 +181,7 @@ export class MidiLoader {
         retainBounded(
           this.rawByHash,
           source.sourceHash,
-          raw.slice(),
+          raw,
           RAW_CACHE_BYTES,
           (bytes) => bytes.byteLength,
         );
@@ -194,6 +203,7 @@ export class MidiLoader {
 
   public clearParsed(): void {
     this.parsedByHash.clear();
+    cacheBytes.set(this.parsedByHash as Map<string, unknown>, 0);
   }
   public rawStats(): { entries: number; bytes: number } {
     return {

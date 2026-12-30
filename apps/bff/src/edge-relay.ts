@@ -42,10 +42,13 @@ function percent(value: number): string {
   return `${rounded >= 0 ? "+" : ""}${rounded}%`;
 }
 
+const HEADER_DECODER = new TextDecoder();
+const AUDIO_PATH_HEADER_RE = /Path\s*[:=]\s*audio\b|"Path"\s*:\s*"audio"/i;
+
 export function buildEdgeSsml(request: EdgeTtsRequest): string {
   return [
     "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>",
-    `<voice name='${request.voice}'>`,
+    `<voice name='${escapeSsml(request.voice)}'>`,
     `<prosody rate='${percent((request.rate - 1) * 100)}' pitch='${percent((request.pitch - 1) * 50)}' volume='${percent((request.volume - 1) * 100)}'>`,
     escapeSsml(request.text),
     "</prosody></voice></speak>",
@@ -64,9 +67,8 @@ export function edgeAudioChunk(bytes: Uint8Array): Uint8Array | undefined {
   if (bytes.length < 2) return undefined;
   const headerLength = ((bytes[0] ?? 0) << 8) | (bytes[1] ?? 0);
   if (bytes.length < 2 + headerLength) return undefined;
-  const header = new TextDecoder().decode(bytes.subarray(2, 2 + headerLength));
-  if (!/Path\s*[:=]\s*audio\b|"Path"\s*:\s*"audio"/i.test(header))
-    return undefined;
+  const header = HEADER_DECODER.decode(bytes.subarray(2, 2 + headerLength));
+  if (!AUDIO_PATH_HEADER_RE.test(header)) return undefined;
   return bytes.subarray(2 + headerLength);
 }
 
@@ -79,8 +81,18 @@ export function edgeRequestId(bytes: Uint8Array): string {
 export async function collectEdgeAudio(
   socket: EdgeSocket,
   request: EdgeTtsRequest,
-  options: { nowMs?: number; timeoutMs?: number } = {},
+  options: { nowMs?: number; timeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<ArrayBuffer> {
+  if (options.signal?.aborted) {
+    try {
+      socket.close();
+    } catch {
+      // Ignore close errors during teardown.
+    }
+    throw options.signal.reason instanceof Error
+      ? options.signal.reason
+      : new Error("Edge speech aborted");
+  }
   const nowMs = options.nowMs ?? Date.now();
   const requestId = edgeRequestId(crypto.getRandomValues(new Uint8Array(16)));
   const timestamp = new Date(nowMs).toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -91,10 +103,17 @@ export async function collectEdgeAudio(
   return await new Promise<ArrayBuffer>((resolve, reject) => {
     let settled = false;
     let pendingWork = Promise.resolve();
+    const onAbort = () =>
+      settle(
+        options.signal?.reason instanceof Error
+          ? options.signal.reason
+          : new Error("Edge speech aborted"),
+      );
     const settle = (error?: Error) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      options.signal?.removeEventListener("abort", onAbort);
       try {
         socket.close();
       } catch {
@@ -124,6 +143,7 @@ export async function collectEdgeAudio(
       () => settle(new Error("Edge speech timed out")),
       options.timeoutMs ?? EDGE_RELAY_TIMEOUT_MS,
     );
+    options.signal?.addEventListener("abort", onAbort, { once: true });
     socket.onClose((reason) => {
       void pendingWork.finally(() =>
         settle(new Error(reason || "Edge speech closed")),
@@ -158,10 +178,12 @@ export async function collectEdgeAudio(
           if (settled || !bytes?.length) return;
           const chunk = edgeAudioChunk(bytes);
           if (!chunk?.length) return;
+          if (total + chunk.byteLength > EDGE_RELAY_MAX_BYTES) {
+            settle(new Error("Edge speech is too large"));
+            return;
+          }
           chunks.push(chunk);
           total += chunk.byteLength;
-          if (total > EDGE_RELAY_MAX_BYTES)
-            settle(new Error("Edge speech is too large"));
         })
         .catch((error: unknown) => {
           settle(
@@ -284,5 +306,8 @@ export async function synthesizeEdgeSpeech(
     ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
     ...(deps.signal ? { signal: deps.signal } : {}),
   });
-  return collectEdgeAudio(socket, request, { nowMs });
+  return collectEdgeAudio(socket, request, {
+    nowMs,
+    ...(deps.signal ? { signal: deps.signal } : {}),
+  });
 }

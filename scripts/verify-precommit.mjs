@@ -28,20 +28,27 @@ if (rawUpstream.length) {
 const formatted = staged.filter((path) =>
   /\.(?:[cm]?js|jsx|ts|tsx|json|css|scss|html|md|ya?ml)$/i.test(path),
 );
-for (const path of formatted) {
-  const input = execFileSync("git", ["show", `:${path}`]);
-  run(
-    "pnpm",
-    [
-      "exec",
-      "prettier",
-      "--check",
-      "--ignore-unknown",
-      "--stdin-filepath",
-      path,
-    ],
-    { input, stdio: ["pipe", "inherit", "inherit"] },
-  );
+if (formatted.length > 0) {
+  const prettier = await import("prettier");
+  const unformatted = [];
+  for (const path of formatted) {
+    const info = await prettier.getFileInfo(path, {
+      ignorePath: ".prettierignore",
+    });
+    if (info.ignored || !info.inferredParser) continue;
+    const input = execFileSync("git", ["show", `:${path}`], {
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    const config = (await prettier.resolveConfig(path)) ?? {};
+    const ok = await prettier.check(input, { ...config, filepath: path });
+    if (!ok) unformatted.push(path);
+  }
+  if (unformatted.length > 0) {
+    throw new Error(
+      `Prettier formatting check failed for:\n${unformatted.map((file) => `  - ${file}`).join("\n")}\nRun: pnpm format`,
+    );
+  }
 }
 
 if (staged.some((path) => path.startsWith("docs/") || path === "README.md"))

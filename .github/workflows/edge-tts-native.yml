@@ -38,7 +38,7 @@ jobs:
     outputs:
       relevant: ${{ steps.filter.outputs.relevant }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - id: filter
@@ -79,11 +79,11 @@ jobs:
     # exceeded 20 minutes on a cold runner even after all acceptance steps passed.
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.21.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -150,18 +150,19 @@ jobs:
           pnpm test:performance:native
       - name: Upload raw packaged benchmark
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: packaged-benchmark-${{ github.run_id }}
           path: apps/web/native-benchmark.json
           if-no-files-found: ignore
+          retention-days: 7
       - name: Exercise full media soak and live keyless Edge
         env:
           VITE_BFF_BASE_URL: ${{ vars.VITE_BFF_BASE_URL }}
         run: pnpm test:native:soak
       - name: Upload native smoke diagnostics on failure
         if: ${{ failure() || cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: native-smoke-failures-${{ github.run_id }}
           path: apps/web/native-smoke-failure.*

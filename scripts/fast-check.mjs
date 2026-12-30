@@ -12,7 +12,7 @@
  *   pnpm check:fast              # worktree changes against origin/main
  *   pnpm check:fast -- src/a.ts  # explicit paths
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { posix } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -50,7 +50,13 @@ export function collectChecks(files) {
   // A scripts/*.mjs tool owns a sibling .test.mjs; without this the local check
   // stayed green on a broken CLI until CI ran test:scripts.
   for (const source of sources) {
-    if (!source.startsWith("scripts/") || !source.endsWith(".mjs")) continue;
+    if (
+      !(
+        source.startsWith("scripts/") || source.startsWith("apps/web/scripts/")
+      ) ||
+      !source.endsWith(".mjs")
+    )
+      continue;
     const spec = source.replace(/\.mjs$/, ".test.mjs");
     if (spec !== source && existsSync(spec)) tests.push(spec);
   }
@@ -114,28 +120,38 @@ function changedSince(since) {
   return [...out.split("\n"), ...untracked.split("\n")].filter(Boolean);
 }
 
-function run(label, command, args, options = {}) {
+function runAsync(label, command, args, options = {}) {
   const started = Date.now();
-  process.stdout.write(`\n▸ ${label}\n`);
-  try {
-    execFileSync(command, args, { stdio: "inherit", ...options });
-    process.stdout.write(`  ok (${Date.now() - started} ms)\n`);
-  } catch {
-    process.stdout.write(`  failed (${Date.now() - started} ms)\n`);
-    process.exitCode = 1;
-  }
+  return new Promise((resolve) => {
+    const child = spawn(command, args, {
+      stdio: ["ignore", "pipe", "pipe"],
+      ...options,
+    });
+    const stdoutChunks = [];
+    const stderrChunks = [];
+    child.stdout.on("data", (chunk) => stdoutChunks.push(chunk));
+    child.stderr.on("data", (chunk) => stderrChunks.push(chunk));
+    child.on("close", (code) => {
+      resolve({
+        label,
+        ok: code === 0,
+        ms: Date.now() - started,
+        stdout: Buffer.concat(stdoutChunks).toString("utf8"),
+        stderr: Buffer.concat(stderrChunks).toString("utf8"),
+      });
+    });
+  });
 }
 
-function runPnpm(label, args) {
+function pnpmTask(label, args) {
   const cli = process.env.npm_execpath;
   if (cli && /[/\\]pnpm\.(?:cjs|mjs|js)$/i.test(cli)) {
-    run(label, process.execPath, [cli, ...args]);
-    return;
+    return runAsync(label, process.execPath, [cli, ...args]);
   }
-  run(label, "pnpm", args, { shell: process.platform === "win32" });
+  return runAsync(label, "pnpm", args, { shell: process.platform === "win32" });
 }
 
-export function main(argv = process.argv.slice(2)) {
+export async function main(argv = process.argv.slice(2)) {
   let files;
   try {
     files = argv.length ? argv : changedSince("origin/main");
@@ -151,12 +167,19 @@ export function main(argv = process.argv.slice(2)) {
     process.stdout.write("Nothing changed against origin/main.\n");
     return;
   }
+  const tasks = [];
   if (formatted.length) {
     try {
       const prettier = fileURLToPath(
         import.meta.resolve("prettier/bin/prettier.cjs"),
       );
-      run("format", process.execPath, [prettier, "--check", ...formatted]);
+      tasks.push(
+        runAsync("format", process.execPath, [
+          prettier,
+          "--check",
+          ...formatted,
+        ]),
+      );
     } catch (error) {
       process.stderr.write(
         `Cannot resolve the Prettier CLI: ${error.message}\n`,
@@ -164,38 +187,63 @@ export function main(argv = process.argv.slice(2)) {
       process.exitCode = 1;
     }
   }
-  for (const workspace of typechecks)
-    runPnpm(`typecheck (${workspace})`, [
-      "--filter",
-      workspace,
-      "exec",
-      "tsc",
-      "--noEmit",
-    ]);
-  const unowned = tests.filter((file) => !ownerOf(file));
+  if (typechecks.length) {
+    tasks.push(
+      pnpmTask("typecheck (tsc -b)", [
+        "exec",
+        "tsc",
+        "-b",
+        "--pretty",
+        "false",
+      ]),
+    );
+  }
+  const nodeTests = tests.filter(
+    (file) => !ownerOf(file) || /\.test\.mjs$/.test(file),
+  );
   const byOwner = new Map();
   for (const file of tests) {
     const workspace = ownerOf(file);
-    if (workspace)
+    if (workspace && !/\.test\.mjs$/.test(file))
       byOwner.set(workspace, [...(byOwner.get(workspace) ?? []), file]);
   }
-  if (unowned.length) run("unit (scripts)", "node", ["--test", ...unowned]);
-  if (docs) run("docs", "node", ["scripts/verify-documentation.mjs"]);
-  for (const [workspace, files] of byOwner)
-    // vitest runs inside the package, so hand it package-relative paths.
-    runPnpm(`unit (${workspace})`, [
-      "--filter",
-      workspace,
-      "exec",
-      "vitest",
-      "run",
-      ...files.map((file) =>
-        posix.relative(files[0].split("/").slice(0, 2).join("/"), file),
-      ),
-    ]);
+  if (nodeTests.length)
+    tasks.push(
+      runAsync("unit (scripts)", process.execPath, ["--test", ...nodeTests]),
+    );
+  if (docs)
+    tasks.push(
+      runAsync("docs", process.execPath, ["scripts/verify-documentation.mjs"]),
+    );
+  for (const [workspace, workspaceFiles] of byOwner) {
+    tasks.push(
+      pnpmTask(`unit (${workspace})`, [
+        "--filter",
+        workspace,
+        "exec",
+        "vitest",
+        "run",
+        ...workspaceFiles.map((file) =>
+          posix.relative(
+            workspaceFiles[0].split("/").slice(0, 2).join("/"),
+            file,
+          ),
+        ),
+      ]),
+    );
+  }
+  const results = await Promise.all(tasks);
+  for (const result of results) {
+    process.stdout.write(`\n▸ ${result.label}\n${result.stdout}`);
+    if (result.stderr) process.stderr.write(result.stderr);
+    process.stdout.write(
+      `  ${result.ok ? "ok" : "failed"} (${result.ms} ms)\n`,
+    );
+    if (!result.ok) process.exitCode = 1;
+  }
   process.stdout.write(
     process.exitCode ? "\nLocal check failed.\n" : "\nLocal check clean.\n",
   );
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main();
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) await main();

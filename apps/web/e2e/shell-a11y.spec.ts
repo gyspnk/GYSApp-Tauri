@@ -583,42 +583,39 @@ test("the delete dialog paragraph clears 4.5:1 in every shell theme", async ({
 
 const APPEARANCE_THEMES = ["dark", "amoled", "sepia"] as const;
 
-test("the appearance panel is axe clean in the dark, amoled, and sepia shells", async ({
-  page,
-}) => {
-  test.setTimeout(150_000);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.route(/^https:\/\//, (route) => route.abort());
-
-  for (const theme of APPEARANCE_THEMES) {
-    await test.step(theme, async () => {
-      await page.addInitScript((value: string) => {
-        localStorage.setItem(
-          "gys-shell-settings-v1",
-          JSON.stringify({
-            version: 1,
-            locale: "id",
-            theme: value,
-            onboarded: true,
-          }),
-        );
-      }, theme);
-      await page.goto("/GYSApp-Tauri/lainnya?section=appearance");
-      await expect(page.locator(".more-page")).toBeVisible({ timeout: 30_000 });
-      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-
-      const appearance = page.locator('[data-setting="appearance"]');
-      // `?section=appearance` already opens the row; clicking again would close it.
-      const open = await appearance.evaluate(
-        (node) => (node as HTMLDetailsElement).open,
+for (const theme of APPEARANCE_THEMES) {
+  test(`the appearance panel is axe clean in the ${theme} shell`, async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.route(/^https:\/\//, (route) => route.abort());
+    await page.addInitScript((value: string) => {
+      localStorage.setItem(
+        "gys-shell-settings-v1",
+        JSON.stringify({
+          version: 1,
+          locale: "id",
+          theme: value,
+          onboarded: true,
+        }),
       );
-      if (!open) await appearance.locator("> summary").click();
-      await expect(appearance.locator(".appearance-card")).toBeVisible();
+    }, theme);
+    await page.goto("/GYSApp-Tauri/lainnya?section=appearance");
+    await expect(page.locator(".more-page")).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
 
-      await expectNoAxeViolations(page);
-    });
-  }
-});
+    const appearance = page.locator('[data-setting="appearance"]');
+    // `?section=appearance` already opens the row; clicking again would close it.
+    const open = await appearance.evaluate(
+      (node) => (node as HTMLDetailsElement).open,
+    );
+    if (!open) await appearance.locator("> summary").click();
+    await expect(appearance.locator(".appearance-card")).toBeVisible();
+
+    await expectNoAxeViolations(page);
+  });
+}
 
 /** The panels a reader opens to change the reader itself: the hymn player and
  *  chord palette, the audio settings, and the offline library. They are the
@@ -630,42 +627,41 @@ const SETTINGS_PANELS = [
   { name: "offline", ready: ".distributed-asset-copy" },
 ] as const;
 
-test("the settings panels are axe clean in every shell", async ({ page }) => {
-  test.setTimeout(180_000);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.route(/^https:\/\//, (route) => route.abort());
+for (const theme of ["light", ...APPEARANCE_THEMES] as const) {
+  test(`the settings panels are axe clean in the ${theme} shell`, async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.route(/^https:\/\//, (route) => route.abort());
+    await page.addInitScript((value: string) => {
+      localStorage.setItem(
+        "gys-shell-settings-v1",
+        JSON.stringify({
+          version: 1,
+          locale: "id",
+          theme: value,
+          onboarded: true,
+        }),
+      );
+    }, theme);
+    await page.goto("/GYSApp-Tauri/lainnya");
+    await expect(page.locator(".more-page")).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
 
-  for (const theme of ["light", ...APPEARANCE_THEMES]) {
-    await test.step(theme, async () => {
-      await page.addInitScript((value: string) => {
-        localStorage.setItem(
-          "gys-shell-settings-v1",
-          JSON.stringify({
-            version: 1,
-            locale: "id",
-            theme: value,
-            onboarded: true,
-          }),
-        );
-      }, theme);
-      await page.goto("/GYSApp-Tauri/lainnya");
-      await expect(page.locator(".more-page")).toBeVisible({ timeout: 30_000 });
-      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-
-      for (const panel of SETTINGS_PANELS) {
-        await page.evaluate((name: string) => {
-          const row = document.querySelector(`[data-setting="${name}"]`);
-          if (row instanceof HTMLDetailsElement) row.open = true;
-        }, panel.name);
-        const section = page.locator(`[data-setting="${panel.name}"]`);
-        await expect(section.locator(panel.ready).first()).toBeVisible({
-          timeout: 20_000,
-        });
-        await expectNoAxeViolations(page);
-      }
-    });
-  }
-});
+    for (const panel of SETTINGS_PANELS) {
+      await page.evaluate((name: string) => {
+        const row = document.querySelector(`[data-setting="${name}"]`);
+        if (row instanceof HTMLDetailsElement) row.open = true;
+      }, panel.name);
+      const section = page.locator(`[data-setting="${panel.name}"]`);
+      await expect(section.locator(panel.ready).first()).toBeVisible({
+        timeout: 20_000,
+      });
+      await expectNoAxeViolations(page);
+    }
+  });
+}
 
 test("the collection chip's aria-controls resolves to its listbox", async ({
   page,
@@ -728,14 +724,13 @@ const THEME_ROUTES = [
 // because the other three shells were never measured on these routes.
 const SHELL_THEMES = ["dark", "sepia", "amoled"] as const;
 
-test("reading surfaces stay axe clean in every shell theme", async ({
-  page,
-}) => {
-  test.setTimeout(240_000);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.route(/^https:\/\//, (route) => route.abort());
-
-  for (const theme of SHELL_THEMES) {
+for (const theme of SHELL_THEMES) {
+  test(`reading surfaces stay axe clean in the ${theme} shell`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.route(/^https:\/\//, (route) => route.abort());
     await page.addInitScript((value: string) => {
       localStorage.setItem(
         "gys-shell-settings-v1",
@@ -760,17 +755,16 @@ test("reading surfaces stay axe clean in every shell theme", async ({
         await expectNoAxeViolations(page);
       });
     }
-  }
-});
+  });
+}
 
-test("the desktop shell stays axe clean in the dark and amoled themes", async ({
-  page,
-}) => {
-  test.setTimeout(150_000);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.route(/^https:\/\//, (route) => route.abort());
-
-  for (const theme of ["dark", "amoled"] as const) {
+for (const theme of ["dark", "amoled"] as const) {
+  test(`the desktop shell stays axe clean in the ${theme} theme`, async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.route(/^https:\/\//, (route) => route.abort());
     await page.addInitScript((value: string) => {
       localStorage.setItem(
         "gys-shell-settings-v1",
@@ -802,5 +796,5 @@ test("the desktop shell stays axe clean in the dark and amoled themes", async ({
         await expectNoAxeViolations(page);
       });
     }
-  }
-});
+  });
+}

@@ -14,7 +14,8 @@ class MemoryKeyValueStore implements PlatformDatabase {
   public readonly engine = "memory" as const;
   private readonly values = new Map<string, unknown>();
   public async get<T>(key: string): Promise<T | undefined> {
-    return this.values.get(key) as T | undefined;
+    const value = this.values.get(key);
+    return value === undefined ? undefined : (structuredClone(value) as T);
   }
   public async set<T>(key: string, value: T): Promise<void> {
     this.values.set(key, structuredClone(value));

@@ -62,23 +62,109 @@ const NAMED_ENTITIES: Record<string, string> = {
   middot: "·",
 };
 
+function codePointToChar(value: number): string | undefined {
+  return Number.isInteger(value) && value >= 0 && value <= 0x10ffff
+    ? String.fromCodePoint(value)
+    : undefined;
+}
+
+const STRICT_ENTITY_RE =
+  /^&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z][a-z0-9]{1,31}));$/i;
+
 function decodeEntity(value: string): string {
-  const codePoint = (value: number): string | undefined =>
-    Number.isInteger(value) && value >= 0 && value <= 0x10ffff
-      ? String.fromCodePoint(value)
-      : undefined;
   return value.replace(
     /&(?:#(\d+)|#x([0-9a-f]+)|([a-z][a-z0-9]+));/gi,
     (whole, decimal: string, hexadecimal: string, named: string) => {
       if (decimal) {
-        return codePoint(Number(decimal)) ?? whole;
+        return codePointToChar(Number(decimal)) ?? whole;
       }
       if (hexadecimal) {
-        return codePoint(Number.parseInt(hexadecimal, 16)) ?? whole;
+        return codePointToChar(Number.parseInt(hexadecimal, 16)) ?? whole;
       }
       return NAMED_ENTITIES[named.toLowerCase()] ?? whole;
     },
   );
+}
+
+function isTagBoundary(char: string | undefined): boolean {
+  return (
+    char === ">" ||
+    char === "/" ||
+    char === " " ||
+    char === "\t" ||
+    char === "\n" ||
+    char === "\r" ||
+    char === "\f"
+  );
+}
+
+function findOpeningTag(lower: string, name: string, from = 0): number {
+  const needle = `<${name}`;
+  let searchFrom = from;
+  while (searchFrom < lower.length) {
+    const pos = lower.indexOf(needle, searchFrom);
+    if (pos < 0) return -1;
+    if (isTagBoundary(lower[pos + needle.length])) return pos;
+    searchFrom = pos + needle.length;
+  }
+  return -1;
+}
+
+function findMatchingTagEnd(
+  html: string,
+  lower: string,
+  name: string,
+  contentStart: number,
+): number {
+  const openNeedle = `<${name}`;
+  const closeNeedle = `</${name}`;
+  let depth = 1;
+  let index = contentStart;
+  while (index < lower.length) {
+    const nextOpen = lower.indexOf(openNeedle, index);
+    const nextClose = lower.indexOf(closeNeedle, index);
+    if (nextClose < 0) return -1;
+    if (nextOpen >= 0 && nextOpen < nextClose) {
+      if (isTagBoundary(lower[nextOpen + openNeedle.length])) {
+        const end = tagEnd(html, nextOpen);
+        const selfClosing = /\/\s*>$/.test(html.slice(nextOpen, end + 1));
+        if (!selfClosing) depth += 1;
+        index = end + 1;
+        continue;
+      }
+      index = nextOpen + openNeedle.length;
+      continue;
+    }
+    if (isTagBoundary(lower[nextClose + closeNeedle.length])) {
+      depth -= 1;
+      if (depth === 0) return nextClose;
+    }
+    index = nextClose + closeNeedle.length;
+  }
+  return -1;
+}
+
+function findDivByClass(
+  html: string,
+  lower: string,
+  className: string,
+): string | undefined {
+  const target = className.toLowerCase();
+  let searchFrom = 0;
+  while (searchFrom < lower.length) {
+    const opening = findOpeningTag(lower, "div", searchFrom);
+    if (opening < 0) return undefined;
+    const end = tagEnd(html, opening);
+    const tagLower = lower.slice(opening, end + 1);
+    const classMatch = /\bclass\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(tagLower);
+    const classes = (classMatch?.[1] ?? classMatch?.[2] ?? "").split(/\s+/);
+    if (classes.includes(target)) {
+      const close = findMatchingTagEnd(html, lower, "div", end + 1);
+      return close > end ? html.slice(end + 1, close) : html.slice(end + 1);
+    }
+    searchFrom = end + 1;
+  }
+  return undefined;
 }
 
 function tagEnd(value: string, start: number): number {
@@ -115,21 +201,14 @@ function tagInfo(value: string): {
 function extractContainer(html: string): string {
   const lower = html.toLowerCase();
   for (const candidate of ["article", "main"]) {
-    const opening = lower.indexOf(`<${candidate}`);
+    const opening = findOpeningTag(lower, candidate);
     if (opening < 0) continue;
     const openingEnd = tagEnd(html, opening);
-    const close = lower.indexOf(`</${candidate}>`, openingEnd + 1);
+    const close = findClosingTag(lower, candidate, openingEnd + 1);
     if (close > openingEnd) return html.slice(openingEnd + 1, close);
   }
-  const marker = lower.indexOf("entry-content");
-  if (marker >= 0) {
-    const opening = lower.lastIndexOf("<div", marker);
-    if (opening >= 0) {
-      const openingEnd = tagEnd(html, opening);
-      const close = lower.indexOf("</div>", openingEnd + 1);
-      if (close > openingEnd) return html.slice(openingEnd + 1, close);
-    }
-  }
+  const entryContent = findDivByClass(html, lower, "entry-content");
+  if (entryContent !== undefined) return entryContent;
   return html;
 }
 
@@ -164,44 +243,49 @@ function extractSuaraBodyHtml(html: string): string {
     if (fancyIdx >= 0) working = working.slice(0, fancyIdx);
   }
 
-  const bylineMatch = working.match(
-    /<div[^>]*class="[^"]*tb_1uj5387[^"]*"[^>]*>[\s\S]*?<div[^>]*class="[^"]*tb_text_wrap[^"]*"[^>]*>([\s\S]*?)<\/div>\s*<\/div>/i,
-  );
-  const qnxMatch = working.match(
-    /<div[^>]*class="[^"]*tb_qnx359[^"]*"[^>]*>[\s\S]*?<div[^>]*class="[^"]*tb_text_wrap[^"]*"[^>]*>([\s\S]*?)<\/div>\s*<\/div>/i,
-  );
-  if (qnxMatch?.[1]) {
-    const main = qnxMatch[1];
-    if (bylineMatch?.[1]) {
-      const bylineText = htmlToText(bylineMatch[1]).trim();
+  const lowerWorking = working.toLowerCase();
+  const bylineBlock = findDivByClass(working, lowerWorking, "tb_1uj5387");
+  const bylineWrap = bylineBlock
+    ? findDivByClass(bylineBlock, bylineBlock.toLowerCase(), "tb_text_wrap")
+    : undefined;
+  const qnxBlock = findDivByClass(working, lowerWorking, "tb_qnx359");
+  const qnxWrap = qnxBlock
+    ? findDivByClass(qnxBlock, qnxBlock.toLowerCase(), "tb_text_wrap")
+    : undefined;
+  if (qnxWrap) {
+    if (bylineWrap) {
+      const bylineText = htmlToText(bylineWrap).trim();
       if (bylineText && bylineText.length < 200) {
-        return `${bylineMatch[1]}\n${main}`;
+        return `${bylineWrap}\n${qnxWrap}`;
       }
     }
-    return main;
+    return qnxWrap;
   }
 
-  const textWrapIdx = working.toLowerCase().indexOf("tb_text_wrap");
+  const textWrapIdx = lowerWorking.indexOf("tb_text_wrap");
   if (textWrapIdx >= 0) {
     const after = working.slice(textWrapIdx);
     const pIdx = after.search(/<p[^>]*>/i);
     if (pIdx >= 0) {
-      const tail = after.slice(pIdx);
-      return tail;
+      return after.slice(pIdx);
     }
   }
   return working;
 }
 
-function extractSuaraTitle(html: string, fallback: string): string | undefined {
-  const match = html.match(
-    /<div[^>]*class="[^"]*tb_qd4q477[^"]*"[^>]*>[\s\S]*?<h3[^>]*>([\s\S]*?)<\/h3>/i,
-  );
-  if (match?.[1]) {
-    const title = htmlToText(match[1]);
-    if (title) return title;
+function extractSuaraTitle(
+  html: string,
+  _fallback: string,
+): string | undefined {
+  const titleBlock = findDivByClass(html, html.toLowerCase(), "tb_qd4q477");
+  if (titleBlock) {
+    const h3 = /<h3[^>]*>((?:(?!<\/h3>)[\s\S])*)<\/h3>/i.exec(titleBlock);
+    if (h3?.[1]) {
+      const title = htmlToText(h3[1]);
+      if (title) return title;
+    }
   }
-  const h3Match = html.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i);
+  const h3Match = /<h3[^>]*>((?:(?!<\/h3>)[\s\S])*)<\/h3>/i.exec(html);
   if (h3Match?.[1]) {
     const title = htmlToText(h3Match[1]);
     if (title && title.length > 4 && !/Suara Sejati/i.test(title)) return title;
@@ -215,16 +299,7 @@ function findClosingTag(lower: string, name: string, from: number): number {
   while (searchFrom < lower.length) {
     const pos = lower.indexOf(needle, searchFrom);
     if (pos < 0) return -1;
-    const after = lower[pos + needle.length];
-    if (
-      after === ">" ||
-      after === "/" ||
-      after === " " ||
-      after === "\t" ||
-      after === "\n" ||
-      after === "\r" ||
-      after === "\f"
-    ) {
+    if (isTagBoundary(lower[pos + needle.length])) {
       return pos;
     }
     searchFrom = pos + needle.length;
@@ -271,10 +346,18 @@ export function htmlToText(value: string): string {
     );
     if (end === index && value[index] === "&") {
       const semicolon = value.indexOf(";", index + 1);
-      if (semicolon > index && semicolon - index <= 32) {
-        if (!skip) output += decodeEntity(value.slice(index, semicolon + 1));
-        index = semicolon + 1;
-        continue;
+      const tagLimit = nextTag >= 0 ? nextTag : value.length;
+      if (
+        semicolon > index &&
+        semicolon < tagLimit &&
+        semicolon - index <= 32
+      ) {
+        const candidate = value.slice(index, semicolon + 1);
+        if (STRICT_ENTITY_RE.test(candidate)) {
+          if (!skip) output += decodeEntity(candidate);
+          index = semicolon + 1;
+          continue;
+        }
       }
       if (!skip) output += "&";
       index += 1;
