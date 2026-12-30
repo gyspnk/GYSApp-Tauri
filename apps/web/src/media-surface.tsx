@@ -313,21 +313,6 @@ export function MediaSurface({ locale }: { locale: Locale }) {
     : snapshot.songId
       ? `/kidung/${encodeURIComponent(snapshot.songId)}`
       : undefined;
-  const activeSpeechVoice = speechSnapshot.voices.find(
-    (voice) => voice.id === speechSnapshot.activeVoiceId,
-  );
-  const speechProviderLabel =
-    speechSnapshot.providerId === "edge-compatibility"
-      ? translate(locale, "bible.edgeOnlineTts")
-      : speechSnapshot.providerId === "browser-system"
-        ? (activeSpeechVoice?.local ?? speechSnapshot.offline)
-          ? translate(locale, "media.localTts")
-          : translate(locale, "media.systemTts")
-        : speechSnapshot.engine === "edge"
-          ? translate(locale, "bible.edgeOnlineTts")
-          : speechSnapshot.engine === "local"
-            ? translate(locale, "media.localTts")
-            : translate(locale, "media.speechBible");
   const surfaceRef = useRef<HTMLElement>(null);
   const transitionRect = useRef<DOMRect | undefined>(undefined);
   const animationRef = useRef<Animation | undefined>(undefined);
@@ -1013,15 +998,13 @@ export function MediaSurface({ locale }: { locale: Locale }) {
           ) : (
             <small>
               {speechActive
-                ? `${speechProviderLabel}${speechSnapshot.activeLanguageTag ? ` · ${speechSnapshot.activeLanguageTag}` : ""}`
+                ? translate(locale, "media.readingAloud")
                 : snapshot.status === "loading"
                   ? translate(locale, "media.loadingMidi", {
                       percent: snapshot.loadingProgress,
                     })
                   : snapshot.backend === "fluidsynth"
-                    ? translate(locale, "media.soundfont", {
-                        soundfont: snapshot.soundfont ?? "FluidSynth",
-                      })
+                    ? translate(locale, "media.midiAccompaniment")
                     : translate(locale, "shell.media")}
               {!speechActive && playlist.items.length > 0
                 ? ` · ${translate(locale, "media.queueCount", { count: playlist.items.length })}`

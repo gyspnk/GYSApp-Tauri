@@ -321,10 +321,11 @@ export function HomePage({ locale }: { locale: Locale }) {
               <div className="sauh-card-body">
                 <div className="sauh-title-row">
                   <p className="sauh-title">{selectedToday.title}</p>
-                  <small className="sauh-reference">
-                    {selectedToday.reference ??
-                      translate(locale, "home.sauhNoReference")}
-                  </small>
+                  {selectedToday.reference && (
+                    <small className="sauh-reference">
+                      {selectedToday.reference}
+                    </small>
+                  )}
                 </div>
                 <blockquote>“{dailyText}”</blockquote>
               </div>
@@ -393,7 +394,6 @@ export function HomePage({ locale }: { locale: Locale }) {
         >
           <div className="section-title-row">
             <div>
-              <p className="date-line">{translate(locale, "home.testimony")}</p>
               <h2 id="home-suara-heading">
                 {translate(locale, "suara.title")}
               </h2>
@@ -453,7 +453,6 @@ export function HomePage({ locale }: { locale: Locale }) {
                       })}
                     </span>
                     <strong>{post.title}</strong>
-                    <small>{post.excerpt}</small>
                   </div>
                 </Link>
               ))}
@@ -466,7 +465,6 @@ export function HomePage({ locale }: { locale: Locale }) {
         >
           <div className="section-title-row">
             <div>
-              <p className="date-line">{translate(locale, "home.reading")}</p>
               <h2 id="home-literature-heading">
                 {translate(locale, "home.literature")}
               </h2>
@@ -527,18 +525,15 @@ export function HomePage({ locale }: { locale: Locale }) {
                       {literatureCategoryLabel(locale, item.category)}
                     </span>
                     <strong>{conciseLiteratureTitle(item.title)}</strong>
-                    <span className="suara-card-meta">
-                      {item.publishedAt
-                        ? new Date(item.publishedAt).toLocaleDateString(
-                            locale,
-                            {
-                              day: "numeric",
-                              month: "short",
-                              year: "numeric",
-                            },
-                          )
-                        : translate(locale, "home.archiveTjc")}
-                    </span>
+                    {item.publishedAt && (
+                      <span className="suara-card-meta">
+                        {new Date(item.publishedAt).toLocaleDateString(locale, {
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                        })}
+                      </span>
+                    )}
                   </div>
                 </Link>
               ))}

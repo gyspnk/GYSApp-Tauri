@@ -85,7 +85,12 @@ import {
   selectMidiPlaylistItem,
   subscribeMidiPlaylist,
 } from "./midi-playlist.js";
-import { addSongToActivePlaylist } from "./kidung-playlists.js";
+import {
+  addSongToActivePlaylist,
+  getActivePlaylistId,
+  getSavedPlaylists,
+  subscribeSavedPlaylists,
+} from "./kidung-playlists.js";
 import { hapticTick } from "./haptics.js";
 import {
   readHymnViewerMode,
@@ -451,6 +456,16 @@ export function HymnDetail({
     midiPlayer.subscribe,
     readMidiReaderState,
     readMidiReaderState,
+  );
+  const savedPlaylists = useSyncExternalStore(
+    subscribeSavedPlaylists,
+    getSavedPlaylists,
+    getSavedPlaylists,
+  );
+  const activeSavedPlaylistId = getActivePlaylistId();
+  const hasActiveSavedPlaylist = Boolean(
+    activeSavedPlaylistId &&
+    savedPlaylists.some((entry) => entry.id === activeSavedPlaylistId),
   );
   const midiAvailable = !item?.assetCode;
   const midiPlayerEnabled =
@@ -1576,13 +1591,13 @@ export function HymnDetail({
     }
     if (!musicLock) {
       setMidiStatus("error");
-      show("MIDI lock belum siap; coba lagi sebentar.");
+      show(translate(locale, "kidung.midiUnavailable"));
       return;
     }
     const ref = findMusicAsset(musicLock, "midi", item.midiPath);
     if (!ref) {
       setMidiStatus("error");
-      show("MIDI belum tersedia pada lock asset.");
+      show(translate(locale, "kidung.midiUnavailable"));
       return;
     }
     const thisGeneration = ++midiLoadGeneration.current;
@@ -1998,7 +2013,7 @@ export function HymnDetail({
                   </span>
                 </button>
               )}
-              {!item.assetCode && (
+              {!item.assetCode && hasActiveSavedPlaylist && (
                 <button
                   type="button"
                   className="quiet-button hymn-action"
@@ -2327,14 +2342,6 @@ export function HymnDetail({
                           },
                         ]}
                       />
-                      <output className="hymn-key-description">
-                        {translate(locale, "kidung.displayedKey", {
-                          key: renderedKey,
-                        })}
-                        {capo > 0
-                          ? ` (${translate(locale, "kidung.shapeKey", { key: chordKeyName((((sourceKeyIndex + transpose - capo) % 12) + 12) % 12, accidental) })})`
-                          : ""}
-                      </output>
                       <div className="capo-control">
                         <span>
                           {translate(locale, "kidung.capo", {
@@ -2450,7 +2457,11 @@ export function HymnDetail({
                 id="pdf-viewer-title-wrapper"
                 ref={overlayTitleRef}
                 onClick={handleTitleTap}
-                title={translate(locale, "kidung.editChordHint")}
+                title={
+                  import.meta.env.DEV
+                    ? translate(locale, "kidung.editChordHint")
+                    : undefined
+                }
               >
                 <strong id="pdf-viewer-title">{item.title}</strong>
                 <small id="pdf-viewer-number">

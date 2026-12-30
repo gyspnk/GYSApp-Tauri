@@ -1228,7 +1228,6 @@ test("Kidung playlist and reader semantic chrome stays localized @nightly", asyn
       off: "Tidak ada (stop di akhir)",
       showChords: "Tampilkan chord",
       chordLayer: "Lapisan chord",
-      displayedKey: "Nada tampil ·",
       lowerCapo: "Turunkan Capo",
       raiseCapo: "Naikkan Capo",
     },
@@ -1243,7 +1242,6 @@ test("Kidung playlist and reader semantic chrome stays localized @nightly", asyn
       off: "None (stop at end)",
       showChords: "Show chords",
       chordLayer: "Chord layer",
-      displayedKey: "Displayed key ·",
       lowerCapo: "Lower capo",
       raiseCapo: "Raise capo",
     },
@@ -1258,7 +1256,6 @@ test("Kidung playlist and reader semantic chrome stays localized @nightly", asyn
       off: "无（结束时停止）",
       showChords: "显示和弦",
       chordLayer: "和弦层",
-      displayedKey: "当前调性 ·",
       lowerCapo: "降低变调夹",
       raiseCapo: "升高变调夹",
     },
@@ -1273,6 +1270,19 @@ test("Kidung playlist and reader semantic chrome stays localized @nightly", asyn
     localStorage.setItem(
       "gys-shell-settings-v1",
       JSON.stringify({ version: 1, locale, theme: "light" }),
+    );
+    localStorage.setItem(
+      "gys-midi-playlist-v1",
+      JSON.stringify({
+        version: 1,
+        items: [{ songId: "hymn-001", title: "Pujilah Allah Yang Maha Esa" }],
+        currentIndex: 0,
+        loop: "off",
+        shuffle: false,
+        autoNext: false,
+        autoNextMode: "off",
+        crossfadeMs: 0,
+      }),
     );
   });
 
@@ -1337,9 +1347,6 @@ test("Kidung playlist and reader semantic chrome stays localized @nightly", asyn
     await page.locator(".hymn-more-actions-summary").click();
     await page.locator(".hymn-reader-settings-summary").click();
     await page.locator(".hymn-music-settings > summary").click();
-    await expect(
-      page.getByText(copy.displayedKey, { exact: false }),
-    ).toBeVisible();
     await expect(
       page.getByRole("button", { name: copy.lowerCapo, exact: true }),
     ).toBeVisible();
@@ -1542,9 +1549,9 @@ test("Kidung dropdown surfaces stay anchored inside the viewport @nightly", asyn
       await page.evaluate(() => window.scrollTo(0, 0));
       const lowerSelect = page
         .locator(".control-select")
-        .filter({ hasText: "Jumlah lagu disiapkan" });
+        .filter({ hasText: "Tampilan awal PDF" });
       await lowerSelect
-        .getByRole("combobox", { name: "Jumlah lagu disiapkan" })
+        .getByRole("combobox", { name: "Tampilan awal PDF" })
         .click();
       const lowerMenu = lowerSelect.locator(".control-select-menu");
       await expect(lowerMenu).toBeVisible();

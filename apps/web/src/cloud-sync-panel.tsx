@@ -85,9 +85,6 @@ export function CloudSyncPanel({
       aria-label={translate(locale, "cloudSync.title")}
     >
       <div className="more-card-heading">
-        <div>
-          <h2>{translate(locale, "cloudSync.title")}</h2>
-        </div>
         <span className="cloud-sync-status" aria-live="polite">
           {statusLabel}
         </span>

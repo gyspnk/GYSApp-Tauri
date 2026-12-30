@@ -446,9 +446,9 @@ function formatErrorMessage(error: unknown): string {
     if (code === "auth/unauthorized-domain")
       return "This domain is not authorized for sign-in.";
     if (code === "auth/network-request-failed")
-      return "Network error while contacting Firebase.";
+      return "Network error while syncing. Please check your connection.";
     if (code === "permission-denied")
-      return "Cloud sync permission denied. Please sign in again.";
+      return "Sync permission denied. Please sign in again.";
     if (code === "unavailable") return "Cloud sync is temporarily unavailable.";
   }
   if (error instanceof Error) {

@@ -94,6 +94,10 @@
   inset: 0;
   pointer-events: none;
 }
+body:has(.app-frame.is-reader-route) .gys-ambient-water-rings,
+body:has(.app-frame.is-reader-route) .gys-ambient-motes {
+  display: none;
+}
 .gys-ambient-water-ring {
   position: absolute;
   border-radius: 999px;
@@ -335,8 +339,8 @@
   gap: 8px;
 }
 .kidung-queue-transport-btn {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: color-mix(in srgb, var(--surface) 88%, transparent);
@@ -354,33 +358,6 @@
   min-height: 44px;
   padding: 0 18px;
   border-radius: 999px;
-}
-.kidung-queue-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--surface) 86%, transparent);
-  color: var(--ink-soft);
-  font-size: var(--type-body-sm);
-  font-weight: 600;
-  cursor: pointer;
-  transition:
-    background-color 180ms var(--ease-out),
-    border-color 180ms var(--ease-out),
-    color 180ms var(--ease-out);
-}
-.kidung-queue-chip:hover {
-  border-color: var(--blue);
-  color: var(--blue);
-}
-.kidung-queue-chip.is-active {
-  border-color: var(--blue);
-  background: var(--blue-soft);
-  color: var(--blue);
 }
 .kidung-queue-hero-actions {
   display: flex;
@@ -443,8 +420,8 @@
 .kidung-queue-quickadd-btn {
   display: inline-grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--surface);
@@ -510,11 +487,6 @@
   font-size: var(--type-meta);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-}
-.kidung-queue-row-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 999px;
 }
 .kidung-saved-playlist-icon {
   display: inline-grid;
@@ -637,15 +609,6 @@
   font-weight: 700;
   letter-spacing: 0.02em;
 }
-.home-heading {
-  margin: 0;
-  font-family: var(--font-reading);
-  font-size: clamp(1.65rem, 3.2vw, 2.25rem);
-  font-weight: 700;
-  color: var(--navy);
-  letter-spacing: -0.02em;
-  line-height: 1.15;
-}
 /* ── Proper Editorial Viewer for Suara Sejati & Sauh Bagi Jiwa ── */
 .reader-utility-bar {
   display: flex;
@@ -704,8 +667,8 @@
   background: color-mix(in srgb, var(--surface) 88%, transparent);
 }
 .reader-tool-btn {
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   border-radius: 999px;
   border: 0;
   background: transparent;
@@ -719,7 +682,7 @@
 /* Sleek Translucent Reading Progress Bar & Resume Chips */
 .article-progress-strip {
   position: sticky;
-  top: 8px;
+  top: calc(var(--topbar-height) + 6px);
   z-index: var(--z-toolbar);
   display: grid;
   gap: 8px;
@@ -776,8 +739,8 @@
 .article-resume-toggle {
   display: inline-grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--surface);
@@ -884,13 +847,12 @@
   align-items: center;
   width: 100%;
   margin: 0;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: var(--blue-soft);
-  color: var(--blue);
+  padding: 0;
+  background: none;
+  color: var(--muted);
   font-size: var(--type-meta);
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-weight: 600;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
 }
 .editorial-reader-card h1 {
@@ -1064,7 +1026,7 @@
 
 .reader-font-scale-btn {
   min-width: 48px;
-  height: 32px;
+  height: 44px;
   padding: 0 8px;
   border: 0;
   border-radius: 999px;
@@ -1503,16 +1465,6 @@
   padding-inline: 0;
 }
 
-.more-page .pack-stats {
-  gap: 8px;
-}
-
-.more-page .pack-stats > span {
-  padding: 8px 4px;
-  border: 0;
-  background: transparent;
-}
-
 /* ── Unified Internal Alignment Across Pengaturan Sections ── */
 .more-page .more-library-hub,
 .more-page .more-settings-list {
@@ -1745,19 +1697,6 @@
   font-family: var(--font-reading);
   font-size: var(--type-title-sm);
   color: var(--navy);
-}
-
-.faith-selection-number {
-  display: inline-grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-control);
-  background: var(--blue-soft);
-  color: var(--blue);
-  font-size: var(--type-body-lg);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
 }
 
 .faith-selection-close {

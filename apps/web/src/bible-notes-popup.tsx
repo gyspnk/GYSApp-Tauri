@@ -47,7 +47,7 @@ export function BibleNotesPopup({
   notesPopupOpen,
   setNotesPopupOpen,
   savedNotesList,
-  bookmarks,
+  bookmarks: _bookmarks,
   selectedVerse,
   selectionLabel,
   selectionPreview,
@@ -99,11 +99,6 @@ export function BibleNotesPopup({
             {translate(locale, "bible.noteCount", {
               count: savedNotesList.length,
             })}
-            {bookmarks.size > 0
-              ? ` · ${translate(locale, "bible.bookmarkCount", {
-                  count: bookmarks.size,
-                })}`
-              : ""}
           </span>
           <button
             className="bible-notes-close"

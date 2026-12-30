@@ -119,21 +119,6 @@ function literatureHref(item: LiteratureItem): string {
   return `/literatur/${encodeURIComponent(item.id)}${directRead ? "?read=1" : ""}`;
 }
 
-function literatureRowAction(
-  item: LiteratureItem,
-  progress: LiteratureProgress | undefined,
-  locale: Locale,
-): string {
-  if (item.format === "article")
-    return translate(locale, "literature.openReading");
-  if (progress?.location?.kind === "page") {
-    return translate(locale, "literature.resumePage", {
-      page: progress.location.page,
-    });
-  }
-  return translate(locale, "literature.readPdf");
-}
-
 type CatalogState =
   | { status: "loading" }
   | { status: "ready"; items: LiteratureItem[] }
@@ -180,11 +165,11 @@ function getDateFormatter(locale: Locale): Intl.DateTimeFormat {
 }
 
 function dateLabel(value: string | undefined, locale: Locale) {
-  if (!value) return translate(locale, "literature.dateArchived");
+  if (!value) return "";
   try {
     return getDateFormatter(locale).format(new Date(value));
   } catch {
-    return translate(locale, "literature.archiveLabel");
+    return "";
   }
 }
 
@@ -213,7 +198,9 @@ function Cover({
       fallbackTitle={item.title}
       fallbackCategoryKey={item.category}
       fallbackCategory={fallbackCategory ?? labels[item.category]}
-      alt={coverAlt ?? `Sampul ${item.title}`}
+      alt={
+        coverAlt ?? translate(locale, "home.coverAlt", { title: item.title })
+      }
       loading={loading}
       fetchPriority={fetchPriority}
     />
@@ -406,50 +393,50 @@ export function LiteraturePage({ locale }: { locale: Locale }) {
               <h2 id="literature-featured-title">
                 {translate(locale, "literature.latest")}
               </h2>
-              <span>
-                {translate(locale, "literature.featuredCount", {
-                  count: featured.length,
-                })}
-              </span>
             </div>
             <div className="literature-shelf">
-              {featured.map((item, index) => (
-                <Link
-                  className="literature-shelf-item"
-                  style={{ "--row-index": Math.min(index, 7) } as CSSProperties}
-                  to={literatureHref(item)}
-                  onPointerEnter={() =>
-                    void preloadRoute(literatureHref(item)).catch(
-                      () => undefined,
-                    )
-                  }
-                  onFocus={() =>
-                    void preloadRoute(literatureHref(item)).catch(
-                      () => undefined,
-                    )
-                  }
-                  key={item.id}
-                >
-                  <Cover
-                    locale={locale}
-                    item={item}
-                    compact
-                    fallbackCategory={categoryLabel(locale, item.category)}
-                    coverAlt={translate(locale, "home.coverAlt", {
-                      title: item.title,
-                    })}
-                    loading={index < 3 ? "eager" : "lazy"}
-                    fetchPriority={index === 0 ? "high" : "auto"}
-                  />
-                  <span>
-                    <strong>{conciseLiteratureTitle(item.title)}</strong>
-                    <small>
-                      {categoryLabel(locale, item.category)} ·{" "}
-                      {dateLabel(item.publishedAt, locale)}
-                    </small>
-                  </span>
-                </Link>
-              ))}
+              {featured.map((item, index) => {
+                const publishedDate = dateLabel(item.publishedAt, locale);
+                return (
+                  <Link
+                    className="literature-shelf-item"
+                    style={
+                      { "--row-index": Math.min(index, 7) } as CSSProperties
+                    }
+                    to={literatureHref(item)}
+                    onPointerEnter={() =>
+                      void preloadRoute(literatureHref(item)).catch(
+                        () => undefined,
+                      )
+                    }
+                    onFocus={() =>
+                      void preloadRoute(literatureHref(item)).catch(
+                        () => undefined,
+                      )
+                    }
+                    key={item.id}
+                  >
+                    <Cover
+                      locale={locale}
+                      item={item}
+                      compact
+                      fallbackCategory={categoryLabel(locale, item.category)}
+                      coverAlt={translate(locale, "home.coverAlt", {
+                        title: item.title,
+                      })}
+                      loading={index < 3 ? "eager" : "lazy"}
+                      fetchPriority={index === 0 ? "high" : "auto"}
+                    />
+                    <span>
+                      <strong>{conciseLiteratureTitle(item.title)}</strong>
+                      <small>
+                        {categoryLabel(locale, item.category)}
+                        {publishedDate ? ` · ${publishedDate}` : ""}
+                      </small>
+                    </span>
+                  </Link>
+                );
+              })}
             </div>
           </section>
         )}
@@ -463,19 +450,9 @@ export function LiteraturePage({ locale }: { locale: Locale }) {
             aria-labelledby="literature-recent-title"
           >
             <div className="section-title-row">
-              <div>
-                <p className="date-line">
-                  {translate(locale, "literature.thisDevice")}
-                </p>
-                <h2 id="literature-recent-title">
-                  {translate(locale, "literature.lastViewed")}
-                </h2>
-              </div>
-              <span>
-                {translate(locale, "literature.readingCount", {
-                  count: recentItems.length,
-                })}
-              </span>
+              <h2 id="literature-recent-title">
+                {translate(locale, "literature.lastViewed")}
+              </h2>
             </div>
             <div className="literature-recent-list">
               {recentItems.map((item) => {
@@ -567,12 +544,7 @@ export function LiteraturePage({ locale }: { locale: Locale }) {
             aria-hidden="true"
           >
             <div className="section-title-row">
-              <div>
-                <p className="date-line">
-                  {translate(locale, "literature.officialCollection")}
-                </p>
-                <h2>{translate(locale, "literature.latest")}</h2>
-              </div>
+              <h2>{translate(locale, "literature.latest")}</h2>
             </div>
             <div className="literature-shelf">
               {[0, 1, 2, 3].map((index) => (
@@ -644,19 +616,9 @@ export function LiteraturePage({ locale }: { locale: Locale }) {
           return (
             <section className="literature-section" key={group.category}>
               <div className="section-title-row">
-                <div>
-                  <p className="date-line">
-                    {translate(locale, "literature.officialCollection")}
-                  </p>
-                  <h2>{categoryLabel(locale, group.category)}</h2>
-                </div>
-                <div className="literature-section-meta">
-                  <span>
-                    {translate(locale, "literature.itemCount", {
-                      count: group.items.length,
-                    })}
-                  </span>
-                  {isPreviewCapped && (
+                <h2>{categoryLabel(locale, group.category)}</h2>
+                {isPreviewCapped && (
+                  <div className="literature-section-meta">
                     <button
                       type="button"
                       className="text-button literature-section-all"
@@ -664,56 +626,52 @@ export function LiteraturePage({ locale }: { locale: Locale }) {
                     >
                       {categoryLabel(locale, group.category)} ›
                     </button>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
               <div className="literature-list">
-                {groupItems.map((item, index) => (
-                  <Link
-                    className="literature-row"
-                    style={
-                      { "--row-index": Math.min(index, 11) } as CSSProperties
-                    }
-                    to={literatureHref(item)}
-                    onPointerEnter={() =>
-                      void preloadRoute(literatureHref(item)).catch(
-                        () => undefined,
-                      )
-                    }
-                    onFocus={() =>
-                      void preloadRoute(literatureHref(item)).catch(
-                        () => undefined,
-                      )
-                    }
-                    key={item.id}
-                  >
-                    <Cover
-                      locale={locale}
-                      item={item}
-                      fallbackCategory={categoryLabel(locale, item.category)}
-                      coverAlt={translate(locale, "home.coverAlt", {
-                        title: item.title,
-                      })}
-                    />
-                    <span className="literature-copy">
-                      <strong>{conciseLiteratureTitle(item.title)}</strong>
-                      <small>
-                        {formatLabel(locale, item.format)} ·{" "}
-                        {dateLabel(item.publishedAt, locale)}
-                      </small>
-                      <em>
-                        {literatureRowAction(
-                          item,
-                          progressMap[item.id],
-                          locale,
-                        )}
-                      </em>
-                    </span>
-                    <span className="literature-arrow" aria-hidden="true">
-                      ›
-                    </span>
-                  </Link>
-                ))}
+                {groupItems.map((item, index) => {
+                  const publishedDate = dateLabel(item.publishedAt, locale);
+                  return (
+                    <Link
+                      className="literature-row"
+                      style={
+                        { "--row-index": Math.min(index, 11) } as CSSProperties
+                      }
+                      to={literatureHref(item)}
+                      onPointerEnter={() =>
+                        void preloadRoute(literatureHref(item)).catch(
+                          () => undefined,
+                        )
+                      }
+                      onFocus={() =>
+                        void preloadRoute(literatureHref(item)).catch(
+                          () => undefined,
+                        )
+                      }
+                      key={item.id}
+                    >
+                      <Cover
+                        locale={locale}
+                        item={item}
+                        fallbackCategory={categoryLabel(locale, item.category)}
+                        coverAlt={translate(locale, "home.coverAlt", {
+                          title: item.title,
+                        })}
+                      />
+                      <span className="literature-copy">
+                        <strong>{conciseLiteratureTitle(item.title)}</strong>
+                        <small>
+                          {formatLabel(locale, item.format)}
+                          {publishedDate ? ` · ${publishedDate}` : ""}
+                        </small>
+                      </span>
+                      <span className="literature-arrow" aria-hidden="true">
+                        <Icon name="chevronRight" size={16} />
+                      </span>
+                    </Link>
+                  );
+                })}
               </div>
             </section>
           );
@@ -1347,16 +1305,11 @@ export function LiteratureDetailPage({ locale }: { locale: Locale }) {
       )}
       <section className="literature-reading-panel">
         <div className="section-title-row">
-          <div>
-            <p className="date-line">
-              {translate(locale, "literature.deviceSection")}
-            </p>
-            <h2>
-              {hasResume
-                ? translate(locale, "literature.resumeReading")
-                : translate(locale, "literature.startReading")}
-            </h2>
-          </div>
+          <h2>
+            {hasResume
+              ? translate(locale, "literature.resumeReading")
+              : translate(locale, "literature.startReading")}
+          </h2>
           <span>{progressPercent}%</span>
         </div>
         <progress
@@ -1372,17 +1325,15 @@ export function LiteratureDetailPage({ locale }: { locale: Locale }) {
         >
           <summary>{translate(locale, "literature.manageProgress")}</summary>
           <div className="literature-progress-actions">
-            {isPdfItem && (
+            {isPdfItem && hasResume && (
               <button
                 className="quiet-button"
                 type="button"
                 onClick={(event) => openReader(event.currentTarget)}
               >
-                {hasResume
-                  ? translate(locale, "literature.resumeFromPage", {
-                      page: resumePage,
-                    })
-                  : translate(locale, "literature.openPdf")}
+                {translate(locale, "literature.resumeFromPage", {
+                  page: resumePage,
+                })}
               </button>
             )}
             <button
