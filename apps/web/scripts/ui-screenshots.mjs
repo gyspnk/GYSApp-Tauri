@@ -116,7 +116,17 @@ async function captureGroup(browser) {
       reducedMotion: "reduce",
       colorScheme: theme === "dark" || theme === "amoled" ? "dark" : "light",
     });
-    await context.route(/^https:\/\//, (route) => route.abort());
+    await context.route(/^https:\/\//, (route) => {
+      if (
+        route
+          .request()
+          .url()
+          .startsWith("https://raw.githubusercontent.com/gyspnk/")
+      ) {
+        return route.continue();
+      }
+      return route.abort();
+    });
     await context.addInitScript(
       ([storedTheme, storedLocale]) => {
         try {
