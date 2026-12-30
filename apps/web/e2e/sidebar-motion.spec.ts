@@ -42,7 +42,18 @@ test("sidebar collapse keeps frames short on a long route", async ({
         if (running) requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
-      await new Promise((resolve) => setTimeout(resolve, 400));
+      const started = performance.now();
+      await new Promise<void>((resolve) => {
+        const check = () => {
+          const elapsed = performance.now() - started;
+          if (elapsed >= 400 && (frames.length >= 8 || elapsed >= 1200)) {
+            resolve();
+            return;
+          }
+          setTimeout(check, 50);
+        };
+        setTimeout(check, 400);
+      });
       running = false;
       longObserver.disconnect();
       const sorted = [...frames].sort((a, b) => a - b);

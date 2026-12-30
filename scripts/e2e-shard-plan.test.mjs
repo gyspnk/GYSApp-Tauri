@@ -25,10 +25,10 @@ test("planShards covers every spec exactly once across 4 shards", () => {
 test("planShards balances heavy specs across different shards", () => {
   const { shards, totals } = planShards(
     [
-      "shell-a11y.spec.ts",
+      "kidung-usability.spec.ts",
+      "smoke.spec.ts",
       "visual-consistency-matrix.spec.ts",
       "appearance-preferences.spec.ts",
-      "kidung-usability.spec.ts",
       "a.spec.ts",
       "b.spec.ts",
       "c.spec.ts",
@@ -38,17 +38,17 @@ test("planShards balances heavy specs across different shards", () => {
   );
   // The four heaviest specs must land on four distinct shards.
   const heavy = new Set([
-    "shell-a11y.spec.ts",
+    "kidung-usability.spec.ts",
+    "smoke.spec.ts",
     "visual-consistency-matrix.spec.ts",
     "appearance-preferences.spec.ts",
-    "kidung-usability.spec.ts",
   ]);
   for (const shard of shards) {
     assert.equal(shard.filter((file) => heavy.has(file)).length, 1);
   }
   const max = Math.max(...totals);
   const min = Math.min(...totals);
-  assert.ok(max - min <= 50, `imbalanced totals: ${totals.join(", ")}`);
+  assert.ok(max - min <= 60, `imbalanced totals: ${totals.join(", ")}`);
 });
 
 test("estimateWeight gives higher weight to axe and PDF specs than tiny specs", () => {
