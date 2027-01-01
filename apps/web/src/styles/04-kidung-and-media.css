@@ -707,9 +707,7 @@
   padding: 6px;
   border: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
   border-radius: var(--radius-card);
-  background: color-mix(in srgb, var(--surface) 95%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  backdrop-filter: blur(18px) saturate(160%);
+  background: var(--surface-elevated);
   box-shadow: var(--shadow-float);
 }
 @media (max-width: 599px) {
@@ -1483,9 +1481,7 @@
   padding: 8px;
   border: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
   border-radius: var(--radius-card);
-  background: color-mix(in srgb, var(--surface) 95%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  backdrop-filter: blur(18px) saturate(160%);
+  background: var(--surface-elevated);
   box-shadow: var(--shadow-float);
 }
 .hymn-more-actions-panel > .hymn-reader-settings {
