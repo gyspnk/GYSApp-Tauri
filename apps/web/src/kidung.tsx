@@ -50,6 +50,12 @@ import { HymnMidiProgress } from "./kidung-midi-progress.js";
 import { createSnapshotSelector } from "./snapshot-selector.js";
 import { recordDiagnostic } from "./diagnostics.js";
 
+declare global {
+  interface Window {
+    isMidiSwitching?: boolean;
+  }
+}
+
 const readMidiReaderState = createSnapshotSelector(
   midiPlayer.snapshot,
   ({ position: _position, ...reader }) => reader,
@@ -1625,8 +1631,7 @@ export function HymnDetail({
     const thisGeneration = ++midiLoadGeneration.current;
     isMidiSwitchingRef.current = true;
     try {
-      (window as unknown as { isMidiSwitching?: boolean }).isMidiSwitching =
-        true;
+      window.isMidiSwitching = true;
     } catch {
       /* ignore */
     }
@@ -1694,8 +1699,7 @@ export function HymnDetail({
       if (midiLoadGeneration.current === thisGeneration) {
         isMidiSwitchingRef.current = false;
         try {
-          (window as unknown as { isMidiSwitching?: boolean }).isMidiSwitching =
-            false;
+          window.isMidiSwitching = false;
         } catch {
           /* ignore */
         }
@@ -1706,8 +1710,7 @@ export function HymnDetail({
     if (midiPlayerEnabled) {
       ++midiLoadGeneration.current;
       isMidiSwitchingRef.current = false;
-      (window as unknown as { isMidiSwitching?: boolean }).isMidiSwitching =
-        false;
+      window.isMidiSwitching = false;
       autoplayRequestRef.current = false;
       setMidiStatus("idle");
       await midiPlayer.close();

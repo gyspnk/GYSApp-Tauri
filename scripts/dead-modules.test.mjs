@@ -82,9 +82,24 @@ test("unreferencedModules keeps a module reached only by a dynamic import", () =
   assert.deepEqual(unreferencedModules(files), []);
 });
 
-test("isEntry treats the bundler entry, tests and non-src files as wired up", () => {
+test("isEntry treats the bundler entry, static-routes, tests and non-src files as wired up", () => {
   assert.equal(isEntry("/repo/apps/web/src/main.tsx"), true);
+  assert.equal(isEntry("/repo/apps/web/src/static-routes.ts"), true);
   assert.equal(isEntry("/repo/apps/web/src/thing.test.ts"), true);
   assert.equal(isEntry("/repo/apps/web/e2e/thing.ts"), true);
   assert.equal(isEntry("/repo/apps/web/src/thing.ts"), false);
+});
+
+test("unreferencedModules flags a module imported only by a test file", () => {
+  const root = tree({
+    "src/main.tsx": "export {};\n",
+    "src/only-tested.ts": "export const value = 1;\n",
+    "src/only-tested.test.ts": 'import { value } from "./only-tested.js";\n',
+  });
+  const files = ["main.tsx", "only-tested.ts", "only-tested.test.ts"].map(
+    (name) => path.join(root, "src", name),
+  );
+  assert.deepEqual(unreferencedModules(files), [
+    path.join(root, "src/only-tested.ts"),
+  ]);
 });

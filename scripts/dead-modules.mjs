@@ -56,15 +56,17 @@ export function isEntry(file) {
   const path = file.replace(/\\/g, "/");
   return (
     /\/src\/main\.tsx$/.test(path) ||
+    /\/src\/static-routes\.ts$/.test(path) ||
     /\.test\.(?:ts|tsx)$/.test(path) ||
     !/\/src\//.test(path)
   );
 }
 
-/** Modules in `files` that no other file in `files` references. */
+/** Modules in `files` that no non-test file in `files` references. */
 export function unreferencedModules(files, read = readFileSync) {
   const referenced = new Set();
   for (const file of files) {
+    if (/\.test\.(?:ts|tsx)$/.test(file.replace(/\\/g, "/"))) continue;
     for (const specifier of moduleSpecifiers(read(file, "utf8"))) {
       for (const target of resolveCandidates(file, specifier)) {
         referenced.add(resolve(target));
@@ -91,7 +93,11 @@ function main(argv) {
   const check = argv.includes("--check");
   const root = process.cwd();
   const directory = "apps/web/src";
-  const files = trackedSources(directory).map((file) => join(root, file));
+  const files = [
+    ...trackedSources(directory),
+    ...trackedSources("apps/web/e2e"),
+    "apps/web/playwright.config.ts",
+  ].map((file) => join(root, file));
   const dead = unreferencedModules(files);
   if (dead.length === 0) {
     console.log(`No unreferenced modules in ${directory}.`);

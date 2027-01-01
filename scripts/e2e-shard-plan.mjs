@@ -37,17 +37,21 @@ export const KNOWN_WEIGHTS = Object.freeze({
   "pdf-shared-viewer.spec.ts": 55,
   "kidung-pdf-density.spec.ts": 55,
   "direct-manipulation.spec.ts": 50,
+  "egys-v1.spec.ts": 95,
   "kidung-control-sync.spec.ts": 50,
   "midi-control-unification.spec.ts": 50,
   "media-load.spec.ts": 45,
+  "page-titles.spec.ts": 30,
   "roadmap-ui-matrix.spec.ts": 45,
-  "visual.spec.ts": 40,
+  "ui-polish.spec.ts": 75,
+  "ui-session-refinement.spec.ts": 55,
+  "visual.spec.ts": 70,
   "visual-reading.spec.ts": 40,
   "kidung-offline.spec.ts": 38,
   "literature-offline.spec.ts": 35,
   "distributed-assets-offline.spec.ts": 35,
   "service-worker-upgrade.spec.ts": 35,
-  "runtime-performance-baseline.spec.ts": 35,
+  "runtime-performance-baseline.spec.ts": 70,
   "performance.spec.ts": 30,
   "kidung-style-behavior.spec.ts": 30,
 });
@@ -73,7 +77,13 @@ export function estimateWeight(fileName, content = "") {
       : 0;
   const usesSw = /serviceWorkers:\s*["']allow["']/.test(content) ? 10 : 0;
   const sizeWeight = Math.ceil(content.length / 4000);
-  return Math.max(4, tests * 3 + usesAxe + usesPdf + usesSw + sizeWeight);
+  const rawWeight = Math.max(
+    4,
+    tests * 3 + usesAxe + usesPdf + usesSw + sizeWeight,
+  );
+  return /\bfor\s*\(\s*const\b/.test(content)
+    ? Math.ceil(rawWeight * 1.5)
+    : rawWeight;
 }
 
 /**

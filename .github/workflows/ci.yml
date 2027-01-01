@@ -147,9 +147,11 @@ jobs:
           hash=$(git ls-tree -r HEAD -- \
             apps/web/src apps/web/public apps/web/scripts apps/web/tsconfig.json \
             apps/web/index.html apps/web/vite.config.ts \
-            apps/web/package.json apps/bff/src apps/bff/package.json \
-            packages scripts pnpm-lock.yaml package.json pnpm-workspace.yaml \
-            tsconfig.json | sha256sum | cut -d' ' -f1)
+            apps/web/package.json apps/bff/src apps/bff/tsconfig.json \
+            apps/bff/package.json packages scripts pnpm-lock.yaml package.json \
+            pnpm-workspace.yaml tsconfig.json tsconfig.base.json \
+            | grep -Ev '\.test\.(ts|tsx|mjs|js)$' \
+            | sha256sum | cut -d' ' -f1)
           echo "hash=$hash" >> "$GITHUB_OUTPUT"
           echo "source_hash: $hash"
       # A run that already verified this exact tree makes the browser suites
@@ -634,6 +636,7 @@ jobs:
           retention-days: 7
 
   secret-scan:
+    if: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
