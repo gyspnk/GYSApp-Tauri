@@ -367,13 +367,18 @@ export function HymnCatalog({
       {state.status === "ready" && (
         <section className="hymn-catalog-shell">
           {needsCorpus && !corpus && !corpusError && (
-            <p role="status">{translate(locale, "kidung.catalogLoading")}</p>
+            <div className="loading-panel kidung-catalog-status" role="status">
+              <LoadingProgress
+                label={translate(locale, "kidung.catalogLoading")}
+              />
+            </div>
           )}
           {needsCorpus && corpusError && (
-            <div role="alert">
+            <div className="error-panel kidung-catalog-status" role="alert">
               <span>{corpusError}</span>
               <button
                 type="button"
+                className="secondary-button"
                 onClick={() => setCorpusAttempt((value) => value + 1)}
               >
                 {translate(locale, "home.retry")}

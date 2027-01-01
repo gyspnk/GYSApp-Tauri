@@ -28,7 +28,9 @@ export function installControlMotion(): () => void {
 
   const control = (target: EventTarget | null) =>
     target instanceof Element
-      ? target.closest<HTMLElement>("button:not(:disabled), a[href], summary")
+      ? target.closest<HTMLElement>(
+          'button:not(:disabled), a[href]:not([aria-current="page"]), summary',
+        )
       : null;
 
   const animatePress = (element: HTMLElement, isRelease: boolean) => {

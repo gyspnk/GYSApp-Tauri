@@ -489,6 +489,10 @@ export function MediaSurface({ locale }: { locale: Locale }) {
     }));
   };
   const [sidebarBounds, setSidebarBounds] = useState({ left: 12, width: 232 });
+  const [paneBounds, setPaneBounds] = useState<{
+    left: number;
+    right: number;
+  } | null>(null);
   const toggleDock = () => {
     const surface = surfaceRef.current;
     if (!surface) return;
@@ -597,6 +601,77 @@ export function MediaSurface({ locale }: { locale: Locale }) {
       window.removeEventListener("resize", measure);
     };
   }, []);
+  useLayoutEffect(() => {
+    if (!isKidungMedia || minimized) {
+      setPaneBounds(null);
+      return;
+    }
+    const findPane = () =>
+      document
+        .querySelector<HTMLElement>(".hymn-detail-page.is-text-viewer")
+        ?.closest<HTMLElement>(".kidung-reader-pane") ?? null;
+    let pane = findPane();
+    let frame = 0;
+    const measure = () => {
+      const target = findPane();
+      if (!target) {
+        setPaneBounds(null);
+        return;
+      }
+      const rect = target.getBoundingClientRect();
+      if (rect.width <= 0) {
+        setPaneBounds(null);
+        return;
+      }
+      const nextLeft = Math.max(12, Math.round(rect.left));
+      const nextRight = Math.max(
+        12,
+        Math.round(window.innerWidth - rect.right),
+      );
+      setPaneBounds((prev) =>
+        prev && prev.left === nextLeft && prev.right === nextRight
+          ? prev
+          : { left: nextLeft, right: nextRight },
+      );
+    };
+    const scheduleMeasure = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        measure();
+      });
+    };
+    const observer = new ResizeObserver(scheduleMeasure);
+    const bodyObserver = new MutationObserver(() => {
+      const nextPane = findPane();
+      if (nextPane && nextPane !== pane) {
+        if (pane) observer.unobserve(pane);
+        pane = nextPane;
+        observer.observe(pane);
+        bodyObserver.disconnect();
+        scheduleMeasure();
+      }
+    });
+    if (pane) {
+      observer.observe(pane);
+    } else {
+      bodyObserver.observe(document.body, { childList: true, subtree: true });
+    }
+    const split = document.querySelector<HTMLElement>(".kidung-reader-split");
+    const onTransitionEnd = (event: TransitionEvent) => {
+      if (event.propertyName === "grid-template-columns") scheduleMeasure();
+    };
+    split?.addEventListener("transitionend", onTransitionEnd);
+    measure();
+    window.addEventListener("resize", scheduleMeasure);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      observer.disconnect();
+      bodyObserver.disconnect();
+      split?.removeEventListener("transitionend", onTransitionEnd);
+      window.removeEventListener("resize", scheduleMeasure);
+    };
+  }, [isKidungMedia, minimized, location.pathname, location.search]);
   useLayoutEffect(() => {
     const surface = surfaceRef.current;
     const previous = transitionRect.current;
@@ -956,6 +1031,12 @@ export function MediaSurface({ locale }: { locale: Locale }) {
           "--media-edge-y": edge.y,
           "--media-sidebar-left": `${sidebarBounds.left}px`,
           "--media-sidebar-width": `${sidebarBounds.width}px`,
+          ...(paneBounds
+            ? {
+                "--media-pane-left": `${paneBounds.left}px`,
+                "--media-pane-right": `${paneBounds.right}px`,
+              }
+            : {}),
         } as CSSProperties
       }
       aria-label={translate(locale, "shell.media")}

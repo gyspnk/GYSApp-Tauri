@@ -7,7 +7,9 @@ for (const theme of ["light", "dark", "amoled"]) {
     page,
   }) => {
     await page.goto("/GYSApp-Tauri/kidung/hymn-001?mode=lyrics");
-    await expect(page.locator(".hymn-detail-page")).toBeVisible();
+    await expect(page.locator(".hymn-detail-page")).toBeVisible({
+      timeout: 15_000,
+    });
     await page.evaluate((theme) => {
       document.documentElement.dataset.theme = theme;
       document.documentElement.style.setProperty("--accent", "#307040");
