@@ -786,10 +786,10 @@
   color: var(--ink);
 }
 .kidung-chord-preview {
-  padding: 14px 16px;
-  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
-  border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--surface-soft) 52%, var(--surface));
+  padding: 12px 0 12px 12px;
+  border-left: 2px solid color-mix(in srgb, var(--blue) 45%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
 }
 .kidung-chord-preview-line {
   display: flex;
