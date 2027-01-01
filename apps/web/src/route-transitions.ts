@@ -208,6 +208,7 @@ export function installRouteTransitions(navigate: RouteNavigate) {
   };
   const observer = new MutationObserver(checkView);
   if (main) observer.observe(main, { childList: true, subtree: false });
+  checkView();
   return () => {
     navigationGeneration++;
     observer.disconnect();

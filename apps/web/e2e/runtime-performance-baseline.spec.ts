@@ -1,7 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
-test.use({ serviceWorkers: "block" });
+// Disable Playwright's per-action DOM snapshotter during perf measurements:
+// retain-on-failure traces synchronously serialize the full 533-row DOM inside
+// the performance.now() stopwatch, adding multi-second harness noise. This
+// spec already attaches structured JSON timing reports on every run.
+test.use({ serviceWorkers: "block", trace: "off" });
 test.setTimeout(240_000);
 
 const viewports = [

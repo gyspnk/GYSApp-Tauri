@@ -20,10 +20,14 @@ export function createHymnPayloadLoader<T>(
 }
 
 // Core content is pinned to a release; installed collections are read afresh.
-export const loadCoreHymns = createHymnPayloadLoader(
+const loadHymns = createHymnPayloadLoader(
   `${import.meta.env.BASE_URL}offline/hymn-catalog.json`,
   parseCatalog,
 );
+let cachedHymns: Awaited<ReturnType<typeof loadHymns>> | undefined;
+export const getCachedCoreHymns = () => cachedHymns;
+export const loadCoreHymns = () =>
+  loadHymns().then((items) => (cachedHymns = items));
 const loadMetadata = createHymnPayloadLoader(
   `${import.meta.env.BASE_URL}offline/hymn-metadata.json`,
   parseHymnMetadata,

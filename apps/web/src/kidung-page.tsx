@@ -1,9 +1,10 @@
 import {
   loadCoreHymns,
   loadCoreHymnMetadata,
+  getCachedCoreHymns,
   getCachedCoreHymnMetadata,
 } from "./hymn-payloads.js";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { preloadable } from "./preloadable.js";
 import {
   Navigate,
@@ -37,10 +38,25 @@ const HymnPlaylistPage = preloadable(() =>
     default: module.HymnPlaylistPage,
   })),
 );
+let cachedMusicLock: UpstreamMusicLock | undefined;
+function warmMusicLock(): Promise<UpstreamMusicLock | undefined> {
+  if (cachedMusicLock) return Promise.resolve(cachedMusicLock);
+  return import("./music-assets.js")
+    .then((module) => module.loadMusicLock())
+    .then((lock) => {
+      cachedMusicLock = lock;
+      return lock;
+    })
+    .catch(() => undefined);
+}
 export const preloadKidungCatalog = HymnCatalog.preload;
 export function preloadKidungView(path: string): Promise<unknown> {
   if (path.split(/[?#]/)[0]?.startsWith("/kidung/"))
-    return Promise.all([HymnDetail.preload(), loadCoreHymns()]);
+    return Promise.all([
+      HymnDetail.preload(),
+      loadCoreHymns(),
+      warmMusicLock(),
+    ]);
   const section = new URLSearchParams(path.split("?")[1]).get("section");
   return section === "playlist"
     ? HymnPlaylistPage.preload()
@@ -50,7 +66,6 @@ export function preloadKidungView(path: string): Promise<unknown> {
 // Retain the last successful catalog across reader/list navigation. Installed
 // collections still refresh in the background and on asset-change events.
 const catalogCache = new Map<() => Promise<HymnMetadata[]>, HymnMetadata[]>();
-let cachedMusicLock: UpstreamMusicLock | undefined;
 
 function hasSavedBookIn(
   items: readonly HymnMetadata[],
@@ -68,7 +83,9 @@ function useHymnData<T extends HymnMetadata>(
     const cached = (catalogCache.get(loadCore) ??
       (loadCore === loadCoreHymnMetadata
         ? getCachedCoreHymnMetadata()
-        : undefined)) as T[] | undefined;
+        : (loadCore as unknown) === loadCoreHymns
+          ? getCachedCoreHymns()
+          : undefined)) as T[] | undefined;
     return cached && hasSavedBookIn(cached, readStoredCollection())
       ? { status: "ready", items: cached }
       : { status: "loading" };
@@ -99,9 +116,15 @@ function useHymnData<T extends HymnMetadata>(
       ])
         .then(([core, distributed]) => {
           if (!controller.signal.aborted && current === generation) {
-            const items = [...core, ...parse({ items: distributed })];
+            const extra =
+              distributed.length > 0 ? parse({ items: distributed }) : [];
+            const items = extra.length > 0 ? [...core, ...extra] : core;
             catalogCache.set(loadCore, items);
-            setCatalog({ status: "ready", items });
+            setCatalog((prev) =>
+              prev.status === "ready" && prev.items === items
+                ? prev
+                : { status: "ready", items },
+            );
           }
         })
         .catch((error: unknown) => {
@@ -127,19 +150,15 @@ function useHymnData<T extends HymnMetadata>(
     };
   }, [loadCore, parse, reload]);
   useEffect(() => {
-    if (!loadMusicLock) return;
+    if (!loadMusicLock || cachedMusicLock) {
+      if (loadMusicLock && cachedMusicLock)
+        setMusicLock((prev) => prev ?? cachedMusicLock);
+      return;
+    }
     const controller = new AbortController();
-    void import("./music-assets.js")
-      .then((module) => module.loadMusicLock())
-      .then((lock) => {
-        if (!controller.signal.aborted) {
-          cachedMusicLock = lock;
-          setMusicLock(lock);
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setMusicLock(undefined);
-      });
+    void warmMusicLock().then((lock) => {
+      if (!controller.signal.aborted) setMusicLock(lock);
+    });
     return () => controller.abort();
   }, [loadMusicLock]);
   return {
@@ -181,7 +200,7 @@ function KidungReaderDataPage({
     },
     [],
   );
-  const toggleRailCollapsed = () => {
+  const toggleRailCollapsed = useCallback(() => {
     const next = !railCollapsed;
     const activeEl = document.activeElement;
     const fromToggle =
@@ -227,7 +246,7 @@ function KidungReaderDataPage({
           ?.focus(),
       );
     }
-  };
+  }, [railCollapsed]);
   const split =
     catalog.status === "ready"
       ? splitHymnFallback(

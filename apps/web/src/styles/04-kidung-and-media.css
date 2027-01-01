@@ -1123,6 +1123,10 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.kidung-rail-list > li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 44px;
+}
 .kidung-rail-row {
   position: relative;
   overflow: hidden;
