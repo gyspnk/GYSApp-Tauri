@@ -9,12 +9,17 @@ type Entry<T> = {
 export class ContentCache<T> {
   private readonly entries = new Map<string, Entry<T>>();
   private readonly pending = new Map<string, Promise<T>>();
+  private readonly coldFailures = new Map<
+    string,
+    { until: number; error: unknown }
+  >();
 
   public constructor(
     private readonly freshMs: number,
     private readonly staleMs = 60 * 60_000,
     private readonly limit = 32,
     private readonly now = Date.now,
+    private readonly coldRetryMs = 5_000,
   ) {}
 
   public async get(
@@ -36,6 +41,13 @@ export class ContentCache<T> {
         return entry.value;
       }
     }
+    const coldFailure = this.coldFailures.get(key);
+    if (coldFailure) {
+      if (this.now() < coldFailure.until) {
+        return Promise.reject(coldFailure.error);
+      }
+      this.coldFailures.delete(key);
+    }
     return this.refresh(key, load);
   }
 
@@ -48,6 +60,7 @@ export class ContentCache<T> {
       .then(load)
       .then((value) => {
         const now = this.now();
+        this.coldFailures.delete(key);
         this.entries.delete(key);
         this.entries.set(key, {
           value,
@@ -61,7 +74,17 @@ export class ContentCache<T> {
       })
       .catch((error: unknown) => {
         const entry = this.entries.get(key);
-        if (entry) entry.retryAt = this.now() + 30_000;
+        if (entry) {
+          entry.retryAt = this.now() + 30_000;
+        } else {
+          this.coldFailures.set(key, {
+            until: this.now() + this.coldRetryMs,
+            error,
+          });
+          while (this.coldFailures.size > this.limit) {
+            this.coldFailures.delete(this.coldFailures.keys().next().value!);
+          }
+        }
         throw error;
       })
       .finally(() => this.pending.delete(key));

@@ -955,6 +955,17 @@ export const featureMessages: Record<Locale, Record<string, string>> = {
     "cloudSync.signedOutToast": "Akun Google Cloud Sync diputuskan.",
     "cloudSync.pausedToast": "Sinkronisasi otomatis dijeda.",
     "cloudSync.resumedToast": "Sinkronisasi otomatis diaktifkan kembali.",
+    "cloudSync.errorPopupClosed": "Login dibatalkan.",
+    "cloudSync.errorPopupBlocked": "Jendela login diblokir oleh browser.",
+    "cloudSync.errorUnauthorizedDomain":
+      "Alamat ini belum diizinkan untuk login.",
+    "cloudSync.errorNetwork":
+      "Koneksi bermasalah saat menyinkronkan. Periksa jaringan Anda.",
+    "cloudSync.errorPermissionDenied":
+      "Izin sinkronisasi ditolak. Silakan masuk kembali.",
+    "cloudSync.errorUnavailable":
+      "Sinkronisasi cloud sedang tidak tersedia sementara.",
+    "cloudSync.errorGeneric": "Sinkronisasi cloud gagal.",
   },
   en: {},
   zh: {},

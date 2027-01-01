@@ -15,13 +15,18 @@ function decodeBase64(value: string): Uint8Array {
 }
 
 function packageKey(): Promise<CryptoKey> {
-  packageKeyPromise ??= crypto.subtle.importKey(
-    "raw",
-    decodeBase64(PACKAGE_KEY_BASE64).buffer as ArrayBuffer,
-    { name: "AES-CTR" },
-    false,
-    ["decrypt"],
-  );
+  packageKeyPromise ??= crypto.subtle
+    .importKey(
+      "raw",
+      decodeBase64(PACKAGE_KEY_BASE64).buffer as ArrayBuffer,
+      { name: "AES-CTR" },
+      false,
+      ["decrypt"],
+    )
+    .catch((error: unknown) => {
+      packageKeyPromise = undefined;
+      throw error;
+    });
   return packageKeyPromise;
 }
 

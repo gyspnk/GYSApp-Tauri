@@ -99,9 +99,7 @@ export function parseAssetManifest(
     if (ids.has(item.id)) throw new Error(`Duplicate asset id: ${item.id}`);
     ids.add(item.id);
     const candidate = item.url ?? item.path;
-    if (item.source === "remote" || item.url) {
-      validateAssetUrl(candidate, manifestUrl);
-    }
+    validateAssetUrl(candidate, manifestUrl);
   }
   return parsed;
 }

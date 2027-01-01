@@ -4,9 +4,14 @@ import { clearPlatformStorage } from "./platform.js";
 import { clearPendingLiteratureProgress } from "./literature-progress.js";
 
 export async function clearAppData() {
-  await import("./chords.js").then((module) =>
-    module.stopChordSynchronization(),
-  );
+  await Promise.all([
+    import("./chords.js").then((module) => module.stopChordSynchronization()),
+    import("./cloud-sync.js")
+      .then((module) => module.resetCloudSyncSession())
+      .catch((error: unknown) =>
+        recordDiagnostic("warn", "storage.reset.cloud-sync", error),
+      ),
+  ]);
   let resetError: unknown;
   try {
     for (const key of Object.keys(localStorage)) {
@@ -27,6 +32,7 @@ export async function clearAppData() {
   }
   if (resetError) throw resetError;
   clearPendingLiteratureProgress();
+  window.dispatchEvent(new Event("gys-cloud-sync-applied"));
   window.dispatchEvent(new Event("gys-reminder-change"));
   resetHymnViewerMode();
 }

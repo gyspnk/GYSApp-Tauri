@@ -358,11 +358,16 @@ function egysHeaders(c: AppContext, headers?: HeadersInit): Headers {
         !part.startsWith("egys_wa_reference="),
     )
     .join("; ");
-  const authorization = c.req.header("authorization");
+  const authorization = c.req.header("authorization")?.trim();
   if (cookie) next.set("cookie", cookie);
-  if (authorization) next.set("authorization", authorization);
-  else if (session && isSafeSessionToken(session))
+  if (
+    authorization &&
+    /^Bearer\s+[^\s\x00-\x1f]{1,16384}$/i.test(authorization)
+  ) {
+    next.set("authorization", authorization);
+  } else if (session && isSafeSessionToken(session)) {
     next.set("authorization", `Bearer ${session}`);
+  }
   next.set("x-request-id", requestId(c));
   return next;
 }
@@ -423,6 +428,8 @@ function egysGoogleRejectionMessage(payload: unknown): string {
   return "Google login was rejected by e-GYS";
 }
 
+const ALLOWED_UPSTREAM_COOKIES = /^(?:egys_[a-z0-9_-]+|phpsessid)=/i;
+
 function forwardSetCookie(c: AppContext, upstream: Response): void {
   if (!upstream.ok) return;
   const headersWithGetSetCookie = upstream.headers as Headers & {
@@ -436,6 +443,7 @@ function forwardSetCookie(c: AppContext, upstream: Response): void {
           return single ? [single] : [];
         })();
   for (const value of values) {
+    if (!ALLOWED_UPSTREAM_COOKIES.test(value.trim())) continue;
     c.header(
       "set-cookie",
       value
@@ -531,15 +539,22 @@ export function createApp(
     article: Awaited<ReturnType<typeof fetchArticle>>;
     etag: string;
   }>(10 * 60_000);
-  const sauhCache = new ContentCache<ReturnType<typeof normalizeSauhPosts>>(
-    60_000,
-    5 * 60_000,
-  );
+  const sauhCache = new ContentCache<{
+    items: ReturnType<typeof normalizeSauhPosts>;
+    etag: string;
+  }>(60_000, 5 * 60_000);
   const issuePdfCache = new ContentCache<string>(
     24 * 60 * 60_000,
     60 * 60_000,
     256,
   );
+  let inFlightForkPdf:
+    | Promise<{
+        status: number;
+        body: ArrayBuffer;
+        headers: [string, string][];
+      }>
+    | undefined;
   const inFlightImages = new Map<
     string,
     Promise<{ bytes: ArrayBuffer; contentType: string } | undefined>
@@ -836,13 +851,14 @@ export function createApp(
 
   app.get("/api/v1/content/sauh", async (c) => {
     let items: unknown[] = content.filter((item) => item.kind === "sauh");
+    let etag: string | undefined;
     const sourceUrl = allowlistedTjcSource(c.env?.SAUH_SOURCE_URL);
     if (sourceUrl) {
       try {
         const day = new Date().toLocaleDateString("en-CA", {
           timeZone: "Asia/Jakarta",
         });
-        items = await sauhCache.get(
+        const cached = await sauhCache.get(
           `${sourceUrl}:${day}`,
           async () => {
             const url = new URL(sourceUrl);
@@ -860,10 +876,15 @@ export function createApp(
               await upstream.body?.cancel();
               throw new Error("Sauh source unavailable");
             }
-            return onlyTodaySauh(normalizeSauhPosts(await upstream.json()));
+            const nextItems = onlyTodaySauh(
+              normalizeSauhPosts(await upstream.json()),
+            );
+            return { items: nextItems, etag: await contentEtag(nextItems) };
           },
           deferContent(c),
         );
+        items = cached.items;
+        etag = cached.etag;
       } catch (error) {
         console.warn(
           "Sauh upstream unavailable; using packaged fallback",
@@ -876,7 +897,7 @@ export function createApp(
         Boolean(item && typeof item === "object" && "updatedAt" in item),
       ),
     );
-    const etag = await contentEtag(items);
+    etag ??= await contentEtag(items);
     c.header("cache-control", "public, max-age=60, stale-while-revalidate=300");
     c.header("etag", etag);
     if (c.req.header("if-none-match") === etag) return c.body(null, 304);
@@ -1031,6 +1052,18 @@ export function createApp(
       headers.set("cross-origin-resource-policy", "cross-origin");
       headers.set("x-frame-options", "DENY");
       headers.set("referrer-policy", "strict-origin-when-cross-origin");
+      headers.set(
+        "strict-transport-security",
+        "max-age=31536000; includeSubDomains",
+      );
+      headers.set(
+        "permissions-policy",
+        "camera=(), microphone=(), geolocation=()",
+      );
+      headers.set(
+        "content-security-policy",
+        "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+      );
       return new Response(cached.body, { status: cached.status, headers });
     }
 
@@ -1075,7 +1108,7 @@ export function createApp(
           if (inFlightImages.get(flightKey) === task)
             inFlightImages.delete(flightKey);
         });
-        if (inFlightImages.size < 64) inFlightImages.set(flightKey, task);
+        if (inFlightImages.size < 16) inFlightImages.set(flightKey, task);
         shared = task;
       }
       const result = await shared;
@@ -1090,6 +1123,10 @@ export function createApp(
           "x-content-type-options": "nosniff",
           "x-frame-options": "DENY",
           "referrer-policy": "strict-origin-when-cross-origin",
+          "strict-transport-security": "max-age=31536000; includeSubDomains",
+          "permissions-policy": "camera=(), microphone=(), geolocation=()",
+          "content-security-policy":
+            "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
         });
         if (edge) {
           const stored = edge
@@ -1383,12 +1420,109 @@ export function createApp(
     const url = `https://raw.githubusercontent.com/${encodedRepo}/${encodeURIComponent(forkPdfSource.sourceCommit)}/${encodedPath}`;
     try {
       const range = c.req.header("range");
+      if (!range) {
+        if (!inFlightForkPdf) {
+          const flight = (async () => {
+            const upstream = await fetchWithHeaderTimeout(
+              url,
+              {
+                headers: { accept: "application/pdf,application/octet-stream" },
+                ...IMMUTABLE_FETCH_CACHE,
+              },
+              new AbortController().signal,
+            );
+            if (!upstream.ok && upstream.status !== 206) {
+              await upstream.body?.cancel();
+              throw new Error("UPSTREAM_UNAVAILABLE");
+            }
+            const contentType = upstream.headers.get("content-type") ?? "";
+            if (
+              !contentType.toLowerCase().includes("pdf") &&
+              !contentType.toLowerCase().includes("octet-stream")
+            ) {
+              await upstream.body?.cancel();
+              throw new Error("INTEGRITY_CONTENT_TYPE");
+            }
+            const declaredLength = Number(
+              upstream.headers.get("content-length"),
+            );
+            if (
+              (Number.isFinite(declaredLength) &&
+                declaredLength > forkPdfSource.sizeBytes) ||
+              !upstream.body
+            ) {
+              await upstream.body?.cancel();
+              throw new Error("INTEGRITY_CHECK_FAILED");
+            }
+            const bounded = limitStream(upstream.body, forkPdfSource.sizeBytes);
+            const reader = bounded.getReader();
+            const merged = new Uint8Array(forkPdfSource.sizeBytes);
+            let offset = 0;
+            try {
+              for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                if (offset + value.byteLength > forkPdfSource.sizeBytes) {
+                  await reader.cancel();
+                  throw new Error("INTEGRITY_CHECK_FAILED");
+                }
+                merged.set(value, offset);
+                offset += value.byteLength;
+              }
+            } finally {
+              reader.releaseLock();
+            }
+            if (offset !== forkPdfSource.sizeBytes) {
+              throw new Error("INTEGRITY_CHECK_FAILED");
+            }
+            const digest = await crypto.subtle.digest("SHA-256", merged);
+            const actualHash = Array.from(new Uint8Array(digest), (value) =>
+              value.toString(16).padStart(2, "0"),
+            ).join("");
+            if (actualHash !== forkPdfSource.sha256) {
+              throw new Error("INTEGRITY_CHECK_FAILED");
+            }
+            const headers: [string, string][] = [];
+            for (const header of [
+              "content-length",
+              "content-range",
+              "accept-ranges",
+              "etag",
+            ]) {
+              const value = upstream.headers.get(header);
+              if (value) headers.push([header, value]);
+            }
+            return {
+              status: upstream.status,
+              body: merged.buffer as ArrayBuffer,
+              headers,
+            };
+          })().finally(() => {
+            if (inFlightForkPdf === flight) inFlightForkPdf = undefined;
+          });
+          inFlightForkPdf = flight;
+        }
+        const shared = await inFlightForkPdf;
+        c.header("content-type", "application/pdf");
+        c.header("cache-control", "public, max-age=31536000, immutable");
+        c.header("cross-origin-resource-policy", "cross-origin");
+        c.header(
+          "access-control-expose-headers",
+          "Accept-Ranges, Content-Length, Content-Range, ETag",
+        );
+        c.header("vary", "Range", { append: true });
+        for (const [key, value] of shared.headers) c.header(key, value);
+        return new Response(shared.body.slice(0), {
+          status: shared.status,
+          headers: c.res.headers,
+        });
+      }
       const upstream = await fetchWithHeaderTimeout(
         url,
         {
           headers: {
             accept: "application/pdf,application/octet-stream",
-            ...(range ? { range } : {}),
+            range,
           },
           ...IMMUTABLE_FETCH_CACHE,
         },
@@ -1433,14 +1567,22 @@ export function createApp(
           );
         const bounded = limitStream(upstream.body, forkPdfSource.sizeBytes);
         const reader = bounded.getReader();
-        const chunks: Uint8Array[] = [];
-        let total = 0;
+        const merged = new Uint8Array(forkPdfSource.sizeBytes);
+        let offset = 0;
         try {
           for (;;) {
             const { done, value } = await reader.read();
             if (done) break;
-            total += value.byteLength;
-            chunks.push(value);
+            if (offset + value.byteLength > forkPdfSource.sizeBytes) {
+              await reader.cancel();
+              return errorResponse(
+                c,
+                "INTEGRITY_ERROR",
+                "Fork PDF integrity check failed",
+              );
+            }
+            merged.set(value, offset);
+            offset += value.byteLength;
           }
         } catch {
           return errorResponse(
@@ -1451,18 +1593,12 @@ export function createApp(
         } finally {
           reader.releaseLock();
         }
-        if (total !== forkPdfSource.sizeBytes)
+        if (offset !== forkPdfSource.sizeBytes)
           return errorResponse(
             c,
             "INTEGRITY_ERROR",
             "Fork PDF integrity check failed",
           );
-        const merged = new Uint8Array(total);
-        let offset = 0;
-        for (const chunk of chunks) {
-          merged.set(chunk, offset);
-          offset += chunk.byteLength;
-        }
         const digest = await crypto.subtle.digest("SHA-256", merged);
         const actualHash = Array.from(new Uint8Array(digest), (value) =>
           value.toString(16).padStart(2, "0"),
@@ -1496,7 +1632,23 @@ export function createApp(
         status: upstream.status,
         headers: c.res.headers,
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof Error) {
+        if (error.message === "INTEGRITY_CONTENT_TYPE") {
+          return errorResponse(
+            c,
+            "INTEGRITY_ERROR",
+            "Fork PDF content type is invalid",
+          );
+        }
+        if (error.message === "INTEGRITY_CHECK_FAILED") {
+          return errorResponse(
+            c,
+            "INTEGRITY_ERROR",
+            "Fork PDF integrity check failed",
+          );
+        }
+      }
       return errorResponse(c, "UPSTREAM_UNAVAILABLE", "Fork PDF unavailable");
     }
   });
@@ -2054,7 +2206,9 @@ export function createApp(
           server.send(text);
         } catch {
           clearLifetime();
-          upstream.close();
+          try {
+            upstream.close();
+          } catch {}
         }
       });
       upstream.addEventListener("close", (event) => {
@@ -2082,6 +2236,12 @@ export function createApp(
         } catch {}
       });
       server.addEventListener("close", () => {
+        clearLifetime();
+        try {
+          upstream.close();
+        } catch {}
+      });
+      server.addEventListener("error", () => {
         clearLifetime();
         try {
           upstream.close();
@@ -2245,9 +2405,29 @@ export function createApp(
         "VALIDATION_ERROR",
         "Report payload is too large",
       );
-    const parsed = ReportSchema.safeParse(
-      await c.req.json().catch(() => undefined),
-    );
+    let rawJson: unknown;
+    try {
+      const body = c.req.raw.body;
+      if (body) {
+        const text = await new Response(limitStream(body, 64_000)).text();
+        rawJson = JSON.parse(text);
+      } else {
+        rawJson = await c.req.json();
+      }
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message.includes("exceeds manifest size")
+      ) {
+        return errorResponse(
+          c,
+          "VALIDATION_ERROR",
+          "Report payload is too large",
+        );
+      }
+      rawJson = undefined;
+    }
+    const parsed = ReportSchema.safeParse(rawJson);
     if (!parsed.success)
       return errorResponse(c, "VALIDATION_ERROR", "Report payload is invalid");
     // There is no durable report sink in the current deployment contract.

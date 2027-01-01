@@ -159,6 +159,9 @@ export class ChordRepository {
       this.now() - this.lastAttemptAt < MANIFEST_COOLDOWN_MS
     )
       return this.currentManifest;
+    if (this.inFlight?.controller.signal.aborted) {
+      this.inFlight = undefined;
+    }
     if (this.inFlight) return this.joinInFlight(this.inFlight, callerSignal);
     this.lastAttemptAt = this.now();
     const controller = new AbortController();
@@ -170,7 +173,7 @@ export class ChordRepository {
       controller,
       consumers: 0,
       settled: false,
-      promise: undefined as unknown as Promise<ChordManifestV1>,
+      promise: new Promise<ChordManifestV1>(() => undefined),
     };
     task.promise = this.upstream
       .getManifest(this.currentEtag, sharedSignal)
@@ -250,7 +253,11 @@ export class ChordRepository {
   ): Promise<ChordDocumentV2> {
     const callerSignal = this.requestSignal(signal);
     callerSignal.throwIfAborted();
-    const existing = this.inFlightSongs.get(songId);
+    let existing = this.inFlightSongs.get(songId);
+    if (existing?.controller.signal.aborted) {
+      this.inFlightSongs.delete(songId);
+      existing = undefined;
+    }
     if (existing) return this.joinInFlight(existing, callerSignal);
     const controller = new AbortController();
     const sharedSignal = AbortSignal.any([
@@ -261,7 +268,7 @@ export class ChordRepository {
       controller,
       consumers: 0,
       settled: false,
-      promise: undefined as unknown as Promise<ChordDocumentV2>,
+      promise: new Promise<ChordDocumentV2>(() => undefined),
     };
     task.promise = this.revalidateSongFresh(songId, sharedSignal)
       .then((document) => {

@@ -18,8 +18,13 @@ export class MidiPlaylistController {
     if (this.state.items.some((current) => current.songId === item.songId))
       return;
     const items = [...this.state.items];
-    items.splice(Math.max(0, Math.min(items.length, index)), 0, { ...item });
-    this.state = { ...this.state, items };
+    const insertIndex = Math.max(0, Math.min(items.length, index));
+    items.splice(insertIndex, 0, { ...item });
+    const currentIndex =
+      this.state.items.length > 0 && insertIndex <= this.state.currentIndex
+        ? this.state.currentIndex + 1
+        : this.state.currentIndex;
+    this.state = { ...this.state, items, currentIndex };
   }
 
   public remove(songId: string): void {
@@ -116,7 +121,13 @@ export class MidiPlaylistController {
   }
 
   public import(serialized: string): void {
-    const parsed: unknown = JSON.parse(serialized);
-    this.state = parseMidiPlaylist(parsed);
+    const parsed = parseMidiPlaylist(JSON.parse(serialized) as unknown);
+    this.state = {
+      ...parsed,
+      currentIndex:
+        parsed.items.length === 0
+          ? 0
+          : Math.min(parsed.currentIndex, parsed.items.length - 1),
+    };
   }
 }

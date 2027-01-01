@@ -193,37 +193,43 @@ export async function collectEdgeAudio(
           );
         });
     });
-    socket.send(
-      [
-        `X-Timestamp:${timestamp}`,
-        "Content-Type:application/json; charset=utf-8",
-        "Path:speech.config",
-        "",
-        JSON.stringify({
-          context: {
-            synthesis: {
-              audio: {
-                metadataoptions: {
-                  sentenceBoundaryEnabled: "false",
-                  wordBoundaryEnabled: "false",
+    try {
+      socket.send(
+        [
+          `X-Timestamp:${timestamp}`,
+          "Content-Type:application/json; charset=utf-8",
+          "Path:speech.config",
+          "",
+          JSON.stringify({
+            context: {
+              synthesis: {
+                audio: {
+                  metadataoptions: {
+                    sentenceBoundaryEnabled: "false",
+                    wordBoundaryEnabled: "false",
+                  },
+                  outputFormat: "audio-24khz-48kbitrate-mono-mp3",
                 },
-                outputFormat: "audio-24khz-48kbitrate-mono-mp3",
               },
             },
-          },
-        }),
-      ].join("\r\n"),
-    );
-    socket.send(
-      [
-        `X-RequestId:${requestId}`,
-        "Content-Type:application/ssml+xml",
-        `X-Timestamp:${timestamp}`,
-        "Path:ssml",
-        "",
-        buildEdgeSsml(request),
-      ].join("\r\n"),
-    );
+          }),
+        ].join("\r\n"),
+      );
+      socket.send(
+        [
+          `X-RequestId:${requestId}`,
+          "Content-Type:application/ssml+xml",
+          `X-Timestamp:${timestamp}`,
+          "Path:ssml",
+          "",
+          buildEdgeSsml(request),
+        ].join("\r\n"),
+      );
+    } catch (error) {
+      settle(
+        error instanceof Error ? error : new Error("Edge speech send failed"),
+      );
+    }
   });
 }
 
@@ -260,30 +266,43 @@ export async function connectEdgeSocket(
     signal: handshakeSignal,
   });
   const socket = response.webSocket;
-  if (!socket) throw new Error(`Edge handshake failed with ${response.status}`);
+  if (!socket) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error(`Edge handshake failed with ${response.status}`);
+  }
   const listeners: ((data: string | ArrayBuffer | Blob) => void)[] = [];
   const closes: ((reason?: string) => void)[] = [];
+  let closed = false;
+  let closeReason: string | undefined;
+  const emitClose = (reason?: string) => {
+    if (closed) return;
+    closed = true;
+    closeReason = reason;
+    for (const listener of closes) listener(reason);
+  };
   socket.addEventListener("message", (event) => {
     for (const listener of listeners)
       listener(event.data as string | ArrayBuffer);
   });
   socket.addEventListener("error", () => {
-    for (const listener of closes) listener("Edge speech socket error");
+    emitClose("Edge speech socket error");
   });
   socket.addEventListener("close", (event) => {
-    for (const listener of closes)
-      listener(
-        event.reason || event.code
-          ? String(event.reason || event.code)
-          : undefined,
-      );
+    emitClose(
+      event.reason || event.code
+        ? String(event.reason || event.code)
+        : undefined,
+    );
   });
   socket.accept();
   return {
     send: (data) => socket.send(data),
     close: () => socket.close(),
     onMessage: (listener) => listeners.push(listener),
-    onClose: (listener) => closes.push(listener),
+    onClose: (listener) => {
+      closes.push(listener);
+      if (closed) listener(closeReason);
+    },
   };
 }
 

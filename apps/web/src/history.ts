@@ -13,15 +13,25 @@ export type ActivityState = {
 const KEY = "gys-activity-v1";
 const EVENT = "gys-activity-change";
 const empty: ActivityState = { version: 1 };
+let cachedRaw: string | null | undefined;
+let cachedState: ActivityState = empty;
 
 export function getActivity(): ActivityState {
   if (typeof window === "undefined") return empty;
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(KEY) ?? "null");
-    if (!value || typeof value !== "object" || Array.isArray(value))
+    const raw = localStorage.getItem(KEY);
+    if (raw === cachedRaw) return cachedState;
+    cachedRaw = raw;
+    const value: unknown = JSON.parse(raw ?? "null");
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      cachedState = empty;
       return empty;
+    }
     const parsed = value as Partial<ActivityState>;
-    if (parsed.version !== 1) return empty;
+    if (parsed.version !== 1) {
+      cachedState = empty;
+      return empty;
+    }
     const bible = parsed.bible;
     const hymn = parsed.hymn;
     const validBible =
@@ -44,19 +54,28 @@ export function getActivity(): ActivityState {
       hymn.verseIndex >= 0 &&
       typeof hymn.updatedAt === "string" &&
       !Number.isNaN(Date.parse(hymn.updatedAt));
-    return {
+    cachedState = {
       version: 1,
       ...(validBible ? { bible } : {}),
       ...(validHymn ? { hymn } : {}),
     };
+    return cachedState;
   } catch {
+    cachedState = empty;
     return empty;
   }
 }
 
 function save(next: ActivityState) {
   if (typeof window === "undefined") return;
-  localStorage.setItem(KEY, JSON.stringify(next));
+  const serialized = JSON.stringify(next);
+  try {
+    localStorage.setItem(KEY, serialized);
+    cachedRaw = serialized;
+    cachedState = next;
+  } catch {
+    // Ignore quota or restricted storage write failures.
+  }
   window.dispatchEvent(new CustomEvent(EVENT));
 }
 
@@ -94,11 +113,14 @@ export function setHymnActivity(
 }
 
 export function subscribeActivity(listener: () => void) {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === KEY || event.key === null) listener();
+  };
   window.addEventListener(EVENT, listener);
-  window.addEventListener("storage", listener);
+  window.addEventListener("storage", onStorage);
   return () => {
     window.removeEventListener(EVENT, listener);
-    window.removeEventListener("storage", listener);
+    window.removeEventListener("storage", onStorage);
   };
 }
 

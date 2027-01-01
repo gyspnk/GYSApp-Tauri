@@ -35,6 +35,7 @@ type DistributedAssetCache = {
 export type DistributedAssetCacheStorage = {
   open(name: string): Promise<DistributedAssetCache>;
   delete(name: string): Promise<boolean>;
+  keys?(): Promise<string[]>;
 };
 
 export type DistributedAssetStoreOptions = {
@@ -258,22 +259,34 @@ export class DistributedAssetStore {
     try {
       await cache.put(
         next.cacheKey,
-        new Response(bytes.slice().buffer as ArrayBuffer, {
-          headers: {
-            "content-length": String(bytes.byteLength),
-            "content-type": "application/octet-stream",
+        new Response(
+          bytes.buffer.slice(
+            bytes.byteOffset,
+            bytes.byteOffset + bytes.byteLength,
+          ) as ArrayBuffer,
+          {
+            headers: {
+              "content-length": String(bytes.byteLength),
+              "content-type": "application/octet-stream",
+            },
           },
-        }),
+        ),
       );
       if (metadata && next.metadataCacheKey) {
         await cache.put(
           next.metadataCacheKey,
-          new Response(metadata.bytes.slice().buffer as ArrayBuffer, {
-            headers: {
-              "content-length": String(metadata.bytes.byteLength),
-              "content-type": "application/json",
+          new Response(
+            metadata.bytes.buffer.slice(
+              metadata.bytes.byteOffset,
+              metadata.bytes.byteOffset + metadata.bytes.byteLength,
+            ) as ArrayBuffer,
+            {
+              headers: {
+                "content-length": String(metadata.bytes.byteLength),
+                "content-type": "application/json",
+              },
             },
-          }),
+          ),
         );
       }
     } catch (error) {
@@ -307,9 +320,17 @@ export class DistributedAssetStore {
 
   public async clear(): Promise<void> {
     const records = await this.listRecords();
-    await Promise.all(
-      records.map((record) => this.cacheStorage.delete(record.cacheName)),
-    );
+    const names = new Set(records.map((record) => record.cacheName));
+    if (typeof this.cacheStorage.keys === "function") {
+      try {
+        for (const name of await this.cacheStorage.keys()) {
+          if (name.startsWith(CACHE_PREFIX)) names.add(name);
+        }
+      } catch {
+        // Fall back to registered cache names when keys() is unavailable.
+      }
+    }
+    await Promise.all([...names].map((name) => this.cacheStorage.delete(name)));
     this.registry.removeItem(REGISTRY_KEY);
   }
 }

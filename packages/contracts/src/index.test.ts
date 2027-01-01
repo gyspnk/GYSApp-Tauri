@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AccountProfileSchema,
+  AssetManifestItemSchema,
   BiblePackManifestSchema,
   BibleReaderPackSchema,
   DistributedAssetCatalogSchema,
@@ -12,6 +13,7 @@ import {
   HymnalPdfManifestSchema,
   LiteratureCatalogSchema,
   OnlineArticleSchema,
+  SafeRelativePathSchema,
   SuaraSejatiFeedSchema,
   UpstreamMusicLockSchema,
 } from "./index.js";
@@ -344,6 +346,40 @@ describe("public contracts", () => {
     expect(
       EdgeTtsVoicesResponseSchema.safeParse({
         voices: [{ id: "bad id", name: "Unknown", language: "id-ID" }],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("hardens safe relative paths while allowing remote URLs on remote asset items", () => {
+    expect(
+      SafeRelativePathSchema.safeParse("assets/midi/001.mid").success,
+    ).toBe(true);
+    expect(
+      SafeRelativePathSchema.safeParse("https://evil.example/a").success,
+    ).toBe(false);
+    expect(SafeRelativePathSchema.safeParse("assets/%2e%2e/a").success).toBe(
+      false,
+    );
+    expect(SafeRelativePathSchema.safeParse("./assets/a").success).toBe(false);
+    const base = {
+      id: "cover",
+      kind: "cover" as const,
+      version: "1",
+      status: "remote" as const,
+      lastUpdated: "2026-08-14T00:00:00.000Z",
+    };
+    expect(
+      AssetManifestItemSchema.safeParse({
+        ...base,
+        source: "remote",
+        path: "https://tjcorguploads.s3.amazonaws.com/cover.jpg",
+      }).success,
+    ).toBe(true);
+    expect(
+      AssetManifestItemSchema.safeParse({
+        ...base,
+        source: "local",
+        path: "https://tjcorguploads.s3.amazonaws.com/cover.jpg",
       }).success,
     ).toBe(false);
   });

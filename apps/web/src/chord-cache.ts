@@ -256,6 +256,7 @@ export class BrowserChordCache implements ChordCache {
       if (!entry || entry.pinned === pinned) return;
       entry.pinned = pinned;
       await this.persist();
+      if (!pinned) await this.collect();
     });
   }
 

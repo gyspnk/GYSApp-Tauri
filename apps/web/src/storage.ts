@@ -105,8 +105,17 @@ function validMeta(value: unknown): value is { version: number } {
   );
 }
 
+function safeGetItem(key: string): string | null {
+  if (!hasStorage()) return null;
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
 function migrateLegacyActivity(): boolean {
-  if (!hasStorage() || localStorage.getItem("gys-activity-v1")) return false;
+  if (!hasStorage() || safeGetItem("gys-activity-v1")) return false;
   const parsed = readJson("gys-activity");
   if (!validActivity(parsed)) return false;
   writeJson("gys-activity-v1", parsed);
@@ -114,7 +123,7 @@ function migrateLegacyActivity(): boolean {
 }
 
 function migrateLegacyFavorites(): boolean {
-  if (!hasStorage() || localStorage.getItem("gys-favorites-v1")) return false;
+  if (!hasStorage() || safeGetItem("gys-favorites-v1")) return false;
   const legacy = readJson("gys-favorites");
   const next = { version: 1, items: Array.isArray(legacy) ? legacy : [] };
   if (!validFavorites(next)) return false;
@@ -125,8 +134,8 @@ function migrateLegacyFavorites(): boolean {
 function migrateLegacyLiteratureProgress(): boolean {
   if (
     !hasStorage() ||
-    localStorage.getItem("gys-literature-progress-v1") ||
-    !localStorage.getItem("gys-literature-progress")
+    safeGetItem("gys-literature-progress-v1") ||
+    !safeGetItem("gys-literature-progress")
   )
     return false;
   const parsed = readJson("gys-literature-progress");

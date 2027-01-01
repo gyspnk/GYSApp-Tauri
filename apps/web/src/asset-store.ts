@@ -123,6 +123,28 @@ export class BrowserAssetStore {
       settled: boolean;
     }
   >();
+  private indexQueue: Promise<unknown> = Promise.resolve();
+
+  private mutateIndex<T>(
+    updater: (index: Record<string, StoredAsset>) => T,
+  ): Promise<T> {
+    const next = this.indexQueue.then(
+      () => {
+        const index = readIndex();
+        const result = updater(index);
+        writeIndex(index);
+        return result;
+      },
+      () => {
+        const index = readIndex();
+        const result = updater(index);
+        writeIndex(index);
+        return result;
+      },
+    );
+    this.indexQueue = next.catch(() => undefined);
+    return next;
+  }
 
   public async get(item: AssetManifestItem): Promise<Uint8Array | undefined> {
     if (!hasCacheStorage()) return undefined;
@@ -140,29 +162,32 @@ export class BrowserAssetStore {
       try {
         await verifyAssetBytes(item, bytes);
         if (!stored || stored.version !== item.version) {
-          index[item.id] = {
-            id: item.id,
-            version: item.version,
-            cacheName: name,
-            url,
-            bytes: bytes.byteLength,
-            ...(item.sha256 ? { sha256: item.sha256 } : {}),
-            storedAt: new Date().toISOString(),
-          };
-          writeIndex(index);
+          await this.mutateIndex((fresh) => {
+            fresh[item.id] = {
+              id: item.id,
+              version: item.version,
+              cacheName: name,
+              url,
+              bytes: bytes.byteLength,
+              ...(item.sha256 ? { sha256: item.sha256 } : {}),
+              storedAt: new Date().toISOString(),
+            };
+          });
         }
         return bytes;
       } catch {
         await caches.open(name).then((cache) => cache.delete(url));
-        delete index[item.id];
-        writeIndex(index);
+        await this.mutateIndex((fresh) => {
+          delete fresh[item.id];
+        });
       }
     }
     if (stored?.version === item.version) {
       // Cache Storage can be evicted independently from localStorage. Drop a
       // matching stale pointer so stats and future lookups reflect reality.
-      delete index[item.id];
-      writeIndex(index);
+      await this.mutateIndex((fresh) => {
+        if (fresh[item.id]?.version === item.version) delete fresh[item.id];
+      });
     }
     return undefined;
   }
@@ -192,10 +217,11 @@ export class BrowserAssetStore {
       ...(item.sha256 ? { sha256: item.sha256 } : {}),
       storedAt: new Date().toISOString(),
     };
-    const index = readIndex();
-    const previous = index[item.id];
-    index[item.id] = stored;
-    writeIndex(index);
+    const previous = await this.mutateIndex((fresh) => {
+      const prev = fresh[item.id];
+      fresh[item.id] = stored;
+      return prev;
+    });
     if (previous && previous.cacheName !== name)
       await caches.delete(previous.cacheName);
   }
@@ -209,14 +235,23 @@ export class BrowserAssetStore {
       throw signal.reason ?? new Error("Asset download aborted");
     const key = `${item.id}:${item.version}:${item.url ?? item.path}`;
     let entry = this.inFlightDownloads.get(key);
+    if (entry?.controller.signal.aborted) {
+      this.inFlightDownloads.delete(key);
+      entry = undefined;
+    }
     const joined = Boolean(entry);
     if (!entry) {
       const controller = new AbortController();
-      const created = {
+      const created: {
+        controller: AbortController;
+        consumers: number;
+        settled: boolean;
+        promise: Promise<Uint8Array>;
+      } = {
         controller,
         consumers: 0,
         settled: false,
-        promise: undefined as unknown as Promise<Uint8Array>,
+        promise: Promise.resolve(new Uint8Array(0)),
       };
       created.promise = (async () => {
         const cached = await this.get(item);
@@ -316,8 +351,12 @@ export class BrowserAssetStore {
         });
         onProgress?.(staged.length, items.length);
       }
-      const index = readIndex();
-      const previous = new Map<string, StoredAsset>();
+      const stagedEntries: Array<{
+        item: AssetManifestItem;
+        url: string;
+        name: string;
+        bytes: number;
+      }> = [];
       for (const entry of staged) {
         const url = assetUrl(entry.item);
         const name = cacheName(entry.item);
@@ -331,26 +370,35 @@ export class BrowserAssetStore {
             }),
           ),
         );
-        const previousEntry = index[entry.item.id];
-        if (previousEntry) previous.set(entry.item.id, previousEntry);
-        index[entry.item.id] = {
-          id: entry.item.id,
-          version: entry.item.version,
-          cacheName: name,
+        stagedEntries.push({
+          item: entry.item,
           url,
+          name,
           bytes: entry.bytes.byteLength,
-          ...(entry.item.sha256 ? { sha256: entry.item.sha256 } : {}),
-          storedAt: new Date().toISOString(),
-        };
+        });
       }
       // The index pointer is swapped only after every staged response has
       // passed checksum/size validation and has been written successfully.
-      writeIndex(index);
-      await Promise.all(
-        [...previous.values()]
-          .filter((entry) => entry.cacheName !== index[entry.id]?.cacheName)
-          .map((entry) => caches.delete(entry.cacheName)),
-      );
+      const toDelete = await this.mutateIndex((fresh) => {
+        const staleCaches: string[] = [];
+        for (const entry of stagedEntries) {
+          const previousEntry = fresh[entry.item.id];
+          if (previousEntry && previousEntry.cacheName !== entry.name) {
+            staleCaches.push(previousEntry.cacheName);
+          }
+          fresh[entry.item.id] = {
+            id: entry.item.id,
+            version: entry.item.version,
+            cacheName: entry.name,
+            url: entry.url,
+            bytes: entry.bytes,
+            ...(entry.item.sha256 ? { sha256: entry.item.sha256 } : {}),
+            storedAt: new Date().toISOString(),
+          };
+        }
+        return staleCaches;
+      });
+      await Promise.all(toDelete.map((name) => caches.delete(name)));
     } catch (error) {
       // No active index entries are changed until all resources validate.
       recordDiagnostic("error", "assets.install", error);
@@ -359,11 +407,12 @@ export class BrowserAssetStore {
   }
 
   public async remove(item: Pick<AssetManifestItem, "id">): Promise<void> {
-    const index = readIndex();
-    const previous = index[item.id];
+    const previous = await this.mutateIndex((fresh) => {
+      const prev = fresh[item.id];
+      delete fresh[item.id];
+      return prev;
+    });
     if (previous && hasCacheStorage()) await caches.delete(previous.cacheName);
-    delete index[item.id];
-    writeIndex(index);
   }
 
   public async clear(): Promise<void> {

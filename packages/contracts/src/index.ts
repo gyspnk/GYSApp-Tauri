@@ -16,8 +16,10 @@ export const HttpUrlSchema = z
 const isSafeRelativePath = (value: string) =>
   !value.startsWith("/") &&
   !value.includes("\\") &&
-  !value.includes("\0") &&
-  !value.split("/").some((segment) => segment === "..");
+  !/[\x00-\x1f]/.test(value) &&
+  !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value) &&
+  !/%(?:2e|2f|5c)/i.test(value) &&
+  !value.split("/").some((segment) => segment === ".." || segment === ".");
 
 const isSafeFileName = (value: string) =>
   value !== "." &&
@@ -392,18 +394,28 @@ export const AssetStatusSchema = z.enum([
   "missing",
   "corrupt",
 ]);
-export const AssetManifestItemSchema = z.object({
-  id: z.string().min(1),
-  kind: AssetKindSchema,
-  source: AssetSourceSchema,
-  path: SafeRelativePathSchema,
-  url: HttpUrlSchema.optional(),
-  version: z.string().min(1),
-  sha256: Sha256Schema.optional(),
-  bytes: z.number().int().nonnegative().optional(),
-  status: AssetStatusSchema,
-  lastUpdated: z.string().datetime({ offset: true }),
-});
+export const AssetManifestItemSchema = z
+  .object({
+    id: z.string().min(1),
+    kind: AssetKindSchema,
+    source: AssetSourceSchema,
+    path: z.union([SafeRelativePathSchema, HttpUrlSchema]),
+    url: HttpUrlSchema.optional(),
+    version: z.string().min(1),
+    sha256: Sha256Schema.optional(),
+    bytes: z.number().int().nonnegative().optional(),
+    status: AssetStatusSchema,
+    lastUpdated: z.string().datetime({ offset: true }),
+  })
+  .superRefine((item, ctx) => {
+    if (item.source === "local" && !isSafeRelativePath(item.path)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["path"],
+        message: "local asset paths must be safe relative paths",
+      });
+    }
+  });
 export const AssetManifestV1Schema = z.object({
   version: z.literal(1),
   generatedAt: z.string().datetime({ offset: true }),

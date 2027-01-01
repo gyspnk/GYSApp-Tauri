@@ -480,14 +480,19 @@ test("remote media cache evicts its oldest entry and stores the recovered image"
     },
   });
   let result;
+  const pendingWrites = [];
   handlers.get("fetch")({
     request: freshRequest,
     respondWith(promise) {
       result = promise;
     },
+    waitUntil(promise) {
+      pendingWrites.push(promise);
+    },
   });
 
   assert.equal(await result, response);
+  await Promise.all(pendingWrites);
   assert.equal(deleted.length, 1);
   assert.equal(deleted[0].url, "https://tjc.org/media/0.jpg");
   assert.equal(keys.length, 96);
@@ -786,6 +791,7 @@ test("remote media cache ignores opaque responses and survives cache.put quota e
     fetch: async () => opaqueResponse,
   });
   let opaqueResult;
+  const opaqueWrites = [];
   opaqueCtx.handlers.get("fetch")({
     request: {
       method: "GET",
@@ -795,8 +801,12 @@ test("remote media cache ignores opaque responses and survives cache.put quota e
     respondWith(promise) {
       opaqueResult = promise;
     },
+    waitUntil(promise) {
+      opaqueWrites.push(promise);
+    },
   });
   assert.equal(await opaqueResult, opaqueResponse);
+  await Promise.all(opaqueWrites);
   assert.equal(opaqueCtx.writes.length, 0);
 
   const corsResponse = { ok: true, type: "cors", clone: () => corsResponse };
@@ -808,6 +818,7 @@ test("remote media cache ignores opaque responses and survives cache.put quota e
     fetch: async () => corsResponse,
   });
   let quotaResult;
+  const quotaWrites = [];
   quotaCtx.handlers.get("fetch")({
     request: {
       method: "GET",
@@ -817,8 +828,12 @@ test("remote media cache ignores opaque responses and survives cache.put quota e
     respondWith(promise) {
       quotaResult = promise;
     },
+    waitUntil(promise) {
+      quotaWrites.push(promise);
+    },
   });
   assert.equal(await quotaResult, corsResponse);
+  await Promise.all(quotaWrites);
 });
 
 test("install reuses verified content-hashed build assets from prior shell cache", async () => {

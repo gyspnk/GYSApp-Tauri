@@ -931,4 +931,14 @@ export const enFeatureMessages: Record<string, string> = {
   "cloudSync.signedOutToast": "Disconnected Cloud Sync Google account.",
   "cloudSync.pausedToast": "Automatic cloud sync paused.",
   "cloudSync.resumedToast": "Automatic cloud sync resumed.",
+  "cloudSync.errorPopupClosed": "Sign-in was cancelled.",
+  "cloudSync.errorPopupBlocked": "Sign-in popup was blocked by the browser.",
+  "cloudSync.errorUnauthorizedDomain":
+    "This address is not authorized for sign-in.",
+  "cloudSync.errorNetwork":
+    "Network error while syncing. Please check your connection.",
+  "cloudSync.errorPermissionDenied":
+    "Sync permission denied. Please sign in again.",
+  "cloudSync.errorUnavailable": "Cloud sync is temporarily unavailable.",
+  "cloudSync.errorGeneric": "Cloud sync failed.",
 };

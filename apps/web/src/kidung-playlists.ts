@@ -121,19 +121,28 @@ function safeGetItem(key: string): string | null {
   }
 }
 
-function backupToIDB(): void {
-  if (typeof indexedDB === "undefined") return;
-  try {
-    const request = indexedDB.open(IDB_DB, 1);
+function openPlaylistBackupDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(IDB_DB);
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(IDB_STORE)) {
         request.result.createObjectStore(IDB_STORE);
       }
     };
-    request.onerror = () => undefined;
-    request.onblocked = () => undefined;
     request.onsuccess = () => {
       const db = request.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(new Error("IndexedDB open blocked"));
+  });
+}
+
+function backupToIDB(): void {
+  if (typeof indexedDB === "undefined") return;
+  void openPlaylistBackupDb()
+    .then((db) => {
       if (!db.objectStoreNames.contains(IDB_STORE)) {
         db.close();
         return;
@@ -151,10 +160,36 @@ function backupToIDB(): void {
       } catch {
         db.close();
       }
-    };
+    })
+    .catch(() => undefined);
+}
+
+function isValidSavedPlaylist(value: unknown): value is SavedPlaylist {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Partial<SavedPlaylist>;
+  return (
+    typeof candidate.id === "string" &&
+    typeof candidate.name === "string" &&
+    Array.isArray(candidate.songIds) &&
+    candidate.songIds.every((id) => typeof id === "string")
+  );
+}
+
+function parseSavedPlaylists(raw: string | null): SavedPlaylist[] | null {
+  if (raw === null) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(isValidSavedPlaylist);
   } catch {
-    // Backup is best-effort.
+    return null;
   }
+}
+
+const listeners = new Set<() => void>();
+
+function notifySavedPlaylists(): void {
+  for (const listener of listeners) listener();
 }
 
 function restoreFromIDB(): void {
@@ -163,17 +198,8 @@ function restoreFromIDB(): void {
   const shouldRestoreActivePlaylist = safeGetItem(ACTIVE_KEY) === null;
   if (!shouldRestorePlaylists && !shouldRestoreActivePlaylist) return;
   const restoreRevision = revision;
-  try {
-    const request = indexedDB.open(IDB_DB, 1);
-    request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains(IDB_STORE)) {
-        request.result.createObjectStore(IDB_STORE);
-      }
-    };
-    request.onerror = () => undefined;
-    request.onblocked = () => undefined;
-    request.onsuccess = () => {
-      const db = request.result;
+  void openPlaylistBackupDb()
+    .then((db) => {
       if (!db.objectStoreNames.contains(IDB_STORE)) {
         db.close();
         return;
@@ -196,14 +222,16 @@ function restoreFromIDB(): void {
           if (revision !== restoreRevision) return;
           const backup = get.result as
             | {
-                playlists?: SavedPlaylist[];
+                playlists?: unknown;
                 activePlaylistId?: string | null;
               }
             | undefined;
-          if (!backup?.playlists) return;
+          if (!Array.isArray(backup?.playlists)) return;
+          const validBackupPlaylists =
+            backup.playlists.filter(isValidSavedPlaylist);
           let restored = false;
           if (safeGetItem(STORAGE_KEY) === null) {
-            playlists = backup.playlists;
+            playlists = validBackupPlaylists;
             invalidateSnapshotCache();
             try {
               localStorage.setItem(STORAGE_KEY, JSON.stringify(playlists));
@@ -215,7 +243,7 @@ function restoreFromIDB(): void {
           if (
             safeGetItem(ACTIVE_KEY) === null &&
             backup.activePlaylistId &&
-            backup.playlists.some(
+            validBackupPlaylists.some(
               (playlist) => playlist.id === backup.activePlaylistId,
             )
           ) {
@@ -231,10 +259,10 @@ function restoreFromIDB(): void {
       } catch {
         db.close();
       }
-    };
-  } catch {
-    // Restore is best-effort.
-  }
+    })
+    .catch(() => {
+      // Restore is best-effort.
+    });
 }
 
 function receiveStorage(event: StorageEvent): void {
@@ -246,29 +274,38 @@ function receiveStorage(event: StorageEvent): void {
     return;
   if (event.storageArea && event.storageArea !== localStorage) return;
   if (event.key === STORAGE_KEY || event.key === null) {
+    const parsed = parseSavedPlaylists(event.newValue);
+    if (!parsed) return;
     revision += 1;
-    try {
-      const parsed: unknown = JSON.parse(event.newValue ?? "[]");
-      playlists = Array.isArray(parsed) ? (parsed as SavedPlaylist[]) : [];
-    } catch {
-      return;
-    }
+    playlists = parsed;
     invalidateSnapshotCache();
   }
-  window.dispatchEvent(new CustomEvent(EVENT_NAME));
+  notifySavedPlaylists();
 }
+
+function receiveCloudSyncApplied(): void {
+  const parsed = parseSavedPlaylists(safeGetItem(STORAGE_KEY));
+  if (!parsed) return;
+  revision += 1;
+  hydrated = true;
+  playlists = parsed;
+  invalidateSnapshotCache();
+  notifySavedPlaylists();
+}
+
+let cloudSyncBound = false;
 
 function hydrate(): void {
   if (hydrated || typeof window === "undefined") return;
   hydrated = true;
+  if (!cloudSyncBound) {
+    cloudSyncBound = true;
+    window.addEventListener("gys-cloud-sync-applied", receiveCloudSyncApplied);
+  }
   const serialized = safeGetItem(STORAGE_KEY);
   if (serialized) {
-    try {
-      const parsed: unknown = JSON.parse(serialized);
-      if (Array.isArray(parsed)) playlists = parsed as SavedPlaylist[];
-    } catch {
-      playlists = [];
-    }
+    const parsed = parseSavedPlaylists(serialized);
+    playlists = parsed ?? [];
   }
   restoreFromIDB();
 }
@@ -301,12 +338,17 @@ export function getSavedPlaylists(): SavedPlaylist[] {
 
 export function subscribeSavedPlaylists(listener: () => void): () => void {
   if (typeof window === "undefined") return () => undefined;
-  const onChange = () => listener();
-  window.addEventListener(EVENT_NAME, onChange);
-  window.addEventListener("storage", receiveStorage);
+  listeners.add(listener);
+  if (listeners.size === 1) {
+    window.addEventListener(EVENT_NAME, notifySavedPlaylists);
+    window.addEventListener("storage", receiveStorage);
+  }
   return () => {
-    window.removeEventListener(EVENT_NAME, onChange);
-    window.removeEventListener("storage", receiveStorage);
+    listeners.delete(listener);
+    if (!listeners.size) {
+      window.removeEventListener(EVENT_NAME, notifySavedPlaylists);
+      window.removeEventListener("storage", receiveStorage);
+    }
   };
 }
 

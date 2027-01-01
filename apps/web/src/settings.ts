@@ -122,9 +122,9 @@ export function readShellSettings(storage?: ShellStorage): ShellSettings {
   }
 
   const legacy = legacySettings(storage);
-  const settings = legacy.found ? legacy.settings : DEFAULT_SHELL_SETTINGS;
-  persist(storage, settings);
-  return settings;
+  if (!legacy.found) return DEFAULT_SHELL_SETTINGS;
+  persist(storage, legacy.settings);
+  return legacy.settings;
 }
 
 export function writeShellSettings(

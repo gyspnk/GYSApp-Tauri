@@ -895,4 +895,11 @@ export const zhFeatureMessages: Record<string, string> = {
   "cloudSync.signedOutToast": "已断开云端同步的 Google 账号。",
   "cloudSync.pausedToast": "已暂停自动云端同步。",
   "cloudSync.resumedToast": "已恢复自动云端同步。",
+  "cloudSync.errorPopupClosed": "登录已取消。",
+  "cloudSync.errorPopupBlocked": "登录弹窗被浏览器拦截。",
+  "cloudSync.errorUnauthorizedDomain": "当前地址未获登录授权。",
+  "cloudSync.errorNetwork": "同步时发生网络错误，请检查网络连接。",
+  "cloudSync.errorPermissionDenied": "同步权限被拒绝，请重新登录。",
+  "cloudSync.errorUnavailable": "云端同步暂时不可用。",
+  "cloudSync.errorGeneric": "云端同步失败。",
 };

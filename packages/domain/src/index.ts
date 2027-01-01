@@ -73,7 +73,9 @@ export class MemoryChordCache {
 
   public async pin(songId: string, pinned: boolean): Promise<void> {
     const entry = this.entries.get(songId);
-    if (entry) entry.pinned = pinned;
+    if (!entry || entry.pinned === pinned) return;
+    entry.pinned = pinned;
+    if (!pinned) await this.gc();
   }
 
   public async stats(): Promise<ChordCacheStats> {

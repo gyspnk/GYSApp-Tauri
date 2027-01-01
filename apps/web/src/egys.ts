@@ -73,7 +73,8 @@ async function request(
   const parent = init.signal;
   const abort = () =>
     controller.abort(new DOMException("Permintaan dibatalkan.", "AbortError"));
-  parent?.addEventListener("abort", abort, { once: true });
+  if (parent?.aborted) abort();
+  else parent?.addEventListener("abort", abort, { once: true });
   const headers = new Headers(init.headers);
   // Tauri webviews do not always emit browser Fetch Metadata headers. The
   // BFF accepts this explicit marker for native cookie-authenticated
@@ -291,8 +292,16 @@ export async function signOutEgys(): Promise<void> {
       method: "POST",
       credentials: "include",
     });
+  } catch (error) {
+    recordDiagnostic("warn", "egys.logout", error);
   } finally {
-    if (isTauriShell()) await removeNativeEgysToken();
+    if (isTauriShell()) {
+      try {
+        await removeNativeEgysToken();
+      } catch (error) {
+        recordDiagnostic("warn", "egys.native-token.remove", error);
+      }
+    }
     clearEgysSessionTrace();
     clearEgysProfile();
   }

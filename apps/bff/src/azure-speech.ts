@@ -68,6 +68,12 @@ export async function synthesizeAzureSpeech(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), AZURE_SPEECH_TIMEOUT_MS);
   const abort = () => controller.abort();
+  if (options.signal?.aborted) {
+    clearTimeout(timer);
+    throw options.signal.reason instanceof Error
+      ? options.signal.reason
+      : new Error("Azure speech aborted");
+  }
   options.signal?.addEventListener("abort", abort, { once: true });
   try {
     const response = await fetchImpl(azureSpeechUrl(options.region), {
@@ -104,6 +110,10 @@ export async function synthesizeAzureSpeech(
     let total = 0;
     try {
       for (;;) {
+        if (options.signal?.aborted || controller.signal.aborted) {
+          await reader.cancel();
+          throw new Error("Azure speech aborted");
+        }
         const { done, value } = await reader.read();
         if (done) break;
         total += value.byteLength;

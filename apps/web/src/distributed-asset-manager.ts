@@ -210,17 +210,29 @@ export class DistributedAssetManager {
       throw options.signal.reason ?? new DOMException("Aborted", "AbortError");
     }
     let entry = this.inFlight.get(code);
+    if (entry?.controller.signal.aborted) {
+      this.inFlight.delete(code);
+      entry = undefined;
+    }
     if (!entry) {
       const controller = new AbortController();
       const progress = new Set<(received: number, total: number) => void>();
-      const created = {
+      const created: {
+        controller: AbortController;
+        consumers: number;
+        settled: boolean;
+        progress: Set<(received: number, total: number) => void>;
+        lastReceived: number;
+        lastTotal: number;
+        promise: Promise<void>;
+      } = {
         controller,
         consumers: 0,
         settled: false,
         progress,
         lastReceived: 0,
         lastTotal: 0,
-        promise: undefined as unknown as Promise<void>,
+        promise: Promise.resolve(),
       };
       created.promise = this.installInternal(code, {
         signal: controller.signal,
@@ -251,19 +263,37 @@ export class DistributedAssetManager {
       entry.consumers -= 1;
     };
     const signal = options.signal;
-    const onAbort = () => {
-      release();
-      if (entry.consumers <= 0 && !entry.settled) {
-        entry.controller.abort(signal?.reason);
+    if (!signal) {
+      try {
+        await entry.promise;
+      } finally {
+        release();
       }
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    try {
-      await entry.promise;
-    } finally {
-      signal?.removeEventListener("abort", onAbort);
-      release();
+      return;
     }
+    await new Promise<void>((resolve, reject) => {
+      const onAbort = () => {
+        signal.removeEventListener("abort", onAbort);
+        release();
+        if (entry.consumers <= 0 && !entry.settled) {
+          entry.controller.abort(signal.reason);
+        }
+        reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      entry.promise.then(
+        () => {
+          signal.removeEventListener("abort", onAbort);
+          release();
+          resolve();
+        },
+        (error: unknown) => {
+          signal.removeEventListener("abort", onAbort);
+          release();
+          reject(error);
+        },
+      );
+    });
   }
 
   private async installInternal(
