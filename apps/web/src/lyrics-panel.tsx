@@ -116,6 +116,8 @@ export type LyricsPanelProps = {
   chordTranspose?: number;
   onTransposeChange?: (value: number) => void;
   onNavigateSong: (delta: -1 | 1) => void;
+  canNavigatePrevious?: boolean;
+  canNavigateNext?: boolean;
   onClose: () => void;
 };
 
@@ -135,6 +137,8 @@ export function LyricsPanel({
   chordTranspose,
   onTransposeChange,
   onNavigateSong,
+  canNavigatePrevious = true,
+  canNavigateNext = true,
   onClose,
 }: LyricsPanelProps) {
   const [verseIndex, setVerseIndex] = useState(() =>
@@ -434,6 +438,7 @@ export function LyricsPanel({
               <button
                 type="button"
                 className="lyrics-hdr-btn"
+                disabled={!canNavigatePrevious}
                 onClick={() => onNavigateSong(-1)}
                 aria-label={translate(locale, "kidung.lyrics.previousSong")}
                 title={translate(locale, "kidung.lyrics.previousSong")}
@@ -457,10 +462,13 @@ export function LyricsPanel({
                   size={18}
                 />
               </button>
-              <LyricsMidiProgress locale={locale} />
+              {midiPlayer.getCurrentMidiUrl() && (
+                <LyricsMidiProgress locale={locale} />
+              )}
               <button
                 type="button"
                 className="lyrics-hdr-btn"
+                disabled={!canNavigateNext}
                 onClick={() => onNavigateSong(1)}
                 aria-label={translate(locale, "kidung.lyrics.nextSong")}
                 title={translate(locale, "kidung.lyrics.nextSong")}
@@ -498,15 +506,6 @@ export function LyricsPanel({
               <button
                 type="button"
                 className="lyrics-ctrl-btn"
-                onClick={onClose}
-                aria-label={translate(locale, "kidung.lyrics.close")}
-                title={translate(locale, "kidung.lyrics.close")}
-              >
-                <Icon name="cross" size={16} />
-              </button>
-              <button
-                type="button"
-                className="lyrics-ctrl-btn"
                 ref={controlsToggle}
                 onClick={() => setHeaderCollapsed((current) => !current)}
                 aria-expanded={!headerCollapsed}
@@ -524,6 +523,15 @@ export function LyricsPanel({
                 )}
               >
                 <Icon name="settings" size={16} />
+              </button>
+              <button
+                type="button"
+                className="lyrics-ctrl-btn"
+                onClick={onClose}
+                aria-label={translate(locale, "kidung.lyrics.close")}
+                title={translate(locale, "kidung.lyrics.close")}
+              >
+                <Icon name="cross" size={16} />
               </button>
             </div>
           </div>
@@ -567,6 +575,9 @@ export function LyricsPanel({
                 >
                   <Icon name="textDecrease" size={16} />
                 </button>
+                <output className="lyrics-text-readout" aria-live="polite">
+                  {Math.round(fontSize)} px
+                </output>
                 <button
                   type="button"
                   className="lyrics-ctrl-btn"
@@ -592,6 +603,9 @@ export function LyricsPanel({
                 >
                   <Icon name="formatLineSpacing" size={16} />
                 </button>
+                <output className="lyrics-text-readout" aria-live="polite">
+                  {lineSpacing.toFixed(1)}×
+                </output>
                 <button
                   type="button"
                   className="lyrics-ctrl-btn"
@@ -604,6 +618,19 @@ export function LyricsPanel({
                   title={translate(locale, "kidung.increaseSpacing")}
                 >
                   <Icon name="lineWeight" size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="lyrics-ctrl-btn"
+                  onClick={() => {
+                    manualFont.current = false;
+                    setFontSize(DEFAULT_FONT_SIZE);
+                    setLineSpacing(DEFAULT_LINE_SPACING);
+                  }}
+                  aria-label={translate(locale, "kidung.resetText")}
+                  title={translate(locale, "kidung.resetText")}
+                >
+                  <Icon name="reset" size={16} />
                 </button>
               </div>
             </div>

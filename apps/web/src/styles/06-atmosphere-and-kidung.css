@@ -252,9 +252,7 @@ body:has(.app-frame.is-reader-route) .gys-ambient-motes {
   background-color: transparent;
   transition:
     background-color 180ms var(--ease-out),
-    border-color 180ms var(--ease-out),
-    box-shadow 180ms var(--ease-out),
-    transform 180ms var(--ease-spring);
+    border-color 180ms var(--ease-out);
 }
 .pujian-item:hover,
 .pujian-item:focus-within {

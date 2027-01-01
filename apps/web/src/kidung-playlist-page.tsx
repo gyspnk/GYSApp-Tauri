@@ -1,4 +1,10 @@
-import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { translate, type Locale } from "./i18n.js";
 import { Select } from "./select.js";
@@ -77,6 +83,12 @@ export function HymnPlaylistPage({
   const [pendingPlaylistDelete, setPendingPlaylistDelete] = useState<
     string | null
   >(null);
+
+  useEffect(() => {
+    if (!noticeLocal) return;
+    const timer = window.setTimeout(() => setNoticeLocal(""), 4_000);
+    return () => window.clearTimeout(timer);
+  }, [noticeLocal]);
 
   const catalogById = useMemo(() => {
     if (catalog.status !== "ready") return new Map<string, HymnMetadata>();
@@ -292,8 +304,10 @@ export function HymnPlaylistPage({
                 {playlist.items.length > 0
                   ? `${translate(locale, "kidung.settingsSongCount", { count: playlist.items.length })}${
                       isPlayingQueue
-                        ? ` · ${translate(locale, "kidung.selected")}`
-                        : ""
+                        ? ` · ${translate(locale, "kidung.nowPlaying")}`
+                        : isQueueSongActive
+                          ? ` · ${translate(locale, "kidung.selected")}`
+                          : ""
                     }`
                   : translate(locale, "kidung.emptyPlaylistBody")}
               </p>
@@ -411,6 +425,9 @@ export function HymnPlaylistPage({
           {catalog.status === "ready" && (
             <div className="kidung-queue-quickadd">
               <label className="search-field kidung-queue-quickadd-field">
+                <span className="sr-only">
+                  {translate(locale, "kidung.quickAddLabel")}
+                </span>
                 <Icon name="search" size={17} />
                 <input
                   type="search"
@@ -423,6 +440,11 @@ export function HymnPlaylistPage({
                 <ul className="kidung-queue-quickadd-results">
                   {quickMatches.map((entry) => {
                     const alreadyInQueue = queueIds.has(entry.id);
+                    const btnLabel = alreadyInQueue
+                      ? translate(locale, "kidung.queueRemove")
+                      : translate(locale, "kidung.queueSongAdd", {
+                          title: entry.title,
+                        });
                     return (
                       <li key={entry.id}>
                         <span className="kidung-queue-quickadd-num">
@@ -434,6 +456,8 @@ export function HymnPlaylistPage({
                         <button
                           type="button"
                           className={`kidung-queue-quickadd-btn${alreadyInQueue ? " is-added" : ""}`}
+                          aria-label={btnLabel}
+                          title={btnLabel}
                           onClick={() => {
                             if (alreadyInQueue) {
                               removeMidiPlaylistItem(entry.id);
@@ -538,7 +562,14 @@ export function HymnPlaylistPage({
                         {item.title}
                       </strong>
                       {(isPlayingItem || isCurrent) && (
-                        <small>{translate(locale, "kidung.selected")}</small>
+                        <small>
+                          {translate(
+                            locale,
+                            isPlayingItem
+                              ? "kidung.nowPlaying"
+                              : "kidung.selected",
+                          )}
+                        </small>
                       )}
                     </span>
                   </button>

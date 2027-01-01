@@ -82,6 +82,7 @@ import { getDistributedAssetManager } from "./distributed-asset-manager.js";
 import {
   addMidiPlaylistItem,
   getMidiPlaylist,
+  removeMidiPlaylistItem,
   selectMidiPlaylistItem,
   subscribeMidiPlaylist,
 } from "./midi-playlist.js";
@@ -891,13 +892,34 @@ export function HymnDetail({
       const dt = Math.min(100, now - last) / 1000;
       last = now;
       const px = autoScrollSpeed * 20 * dt;
-      window.scrollBy({ top: px, behavior: "auto" });
-      if (
-        window.innerHeight + window.scrollY >=
-        document.documentElement.scrollHeight - 10
-      ) {
-        setAutoScrollActive(false);
-        return;
+      const candidates = [
+        ".hymn-all-verses-container",
+        ".lyrics-sheet",
+        ".pdf-stage",
+      ];
+      let target: HTMLElement | null = null;
+      for (const selector of candidates) {
+        const el = document.querySelector<HTMLElement>(selector);
+        if (el && el.scrollHeight > el.clientHeight + 2) {
+          target = el;
+          break;
+        }
+      }
+      if (target) {
+        target.scrollTop += px;
+        if (target.scrollTop + target.clientHeight >= target.scrollHeight - 4) {
+          setAutoScrollActive(false);
+          return;
+        }
+      } else {
+        window.scrollBy({ top: px, behavior: "auto" });
+        if (
+          window.innerHeight + window.scrollY >=
+          document.documentElement.scrollHeight - 10
+        ) {
+          setAutoScrollActive(false);
+          return;
+        }
       }
       autoScrollTimer.current = requestAnimationFrame(step);
     };
@@ -1737,6 +1759,9 @@ export function HymnDetail({
               <Icon name="panelLeftOpen" size={18} />
             </button>
           )}
+          <span className="hymn-header-number" aria-hidden="true">
+            {numberLabel(item.number, item.id)}
+          </span>
           <h1 title={item.title}>{item.title}</h1>
         </div>
         <div className="hymn-text-toolbar">
@@ -1907,9 +1932,18 @@ export function HymnDetail({
                         size={16}
                       />
                     </span>
+                    <span className="hymn-action-caption" aria-hidden="true">
+                      {autoScrollActive
+                        ? translate(locale, "kidung.autoScrollActive", {
+                            speed: autoScrollSpeed,
+                          })
+                        : translate(locale, "kidung.autoScroll")}
+                    </span>
                     <span className="hymn-action-label">
                       {autoScrollActive
-                        ? `Gulir ${autoScrollSpeed}×`
+                        ? translate(locale, "kidung.autoScrollActive", {
+                            speed: autoScrollSpeed,
+                          })
                         : translate(locale, "kidung.autoScroll")}
                     </span>
                   </button>
@@ -1950,7 +1984,7 @@ export function HymnDetail({
                   <Icon name="fullscreen" size={18} />
                 </span>
                 <span className="hymn-action-caption" aria-hidden="true">
-                  {translate(locale, "kidung.fullscreenShort")}
+                  {translate(locale, "kidung.fullscreenLyrics")}
                 </span>
                 <span className="hymn-action-label">
                   {translate(locale, "kidung.fullscreenLyrics")}
@@ -1966,7 +2000,9 @@ export function HymnDetail({
                   <Icon name="heart" size={18} />
                 </span>
                 <span className="hymn-action-caption" aria-hidden="true">
-                  {translate(locale, "kidung.favoriteShort")}
+                  {favorite
+                    ? translate(locale, "kidung.favorite")
+                    : translate(locale, "kidung.saveFavorite")}
                 </span>
                 <span className="hymn-action-label">
                   {favorite
@@ -1974,45 +2010,67 @@ export function HymnDetail({
                     : translate(locale, "kidung.saveFavorite")}
                 </span>
               </button>
-              {!item.assetCode && (
-                <button
-                  type="button"
-                  className="quiet-button hymn-action"
-                  aria-pressed={playlist.items.some(
+              {!item.assetCode &&
+                (() => {
+                  const inQueue = playlist.items.some(
                     (entry) => entry.songId === item.id,
-                  )}
-                  onClick={() => {
-                    const added = addMidiPlaylistItem({
-                      songId: item.id,
-                      title: item.title,
-                      ...(musicMidiRef?.sha256
-                        ? {
-                            sourceHash: musicMidiRef.sha256,
-                          }
-                        : {}),
-                    });
-                    show(
-                      added
-                        ? translate(locale, "kidung.queueAdded")
-                        : translate(locale, "kidung.queueExists"),
-                    );
-                  }}
-                >
-                  <span className="hymn-action-icon" aria-hidden="true">
-                    <Icon name="playlist" size={18} />
-                  </span>
-                  <span className="hymn-action-caption" aria-hidden="true">
-                    {translate(locale, "kidung.queueShort")}
-                  </span>
-                  <span className="hymn-action-label">
-                    {playlist.items.some((entry) => entry.songId === item.id)
-                      ? translate(locale, "kidung.queueCount", {
-                          count: playlist.items.length,
-                        })
-                      : translate(locale, "kidung.queueAdd")}
-                  </span>
-                </button>
-              )}
+                  );
+                  return (
+                    <button
+                      type="button"
+                      className="quiet-button hymn-action"
+                      aria-pressed={inQueue}
+                      aria-label={
+                        inQueue
+                          ? translate(locale, "kidung.queueRemove")
+                          : translate(locale, "kidung.queueAdd")
+                      }
+                      title={
+                        inQueue
+                          ? translate(locale, "kidung.queueRemove")
+                          : translate(locale, "kidung.queueAdd")
+                      }
+                      onClick={() => {
+                        if (inQueue) {
+                          removeMidiPlaylistItem(item.id);
+                          show(translate(locale, "kidung.queueRemoved"));
+                          return;
+                        }
+                        addMidiPlaylistItem({
+                          songId: item.id,
+                          title: item.title,
+                          ...(musicMidiRef?.sha256
+                            ? {
+                                sourceHash: musicMidiRef.sha256,
+                              }
+                            : {}),
+                        });
+                        show(translate(locale, "kidung.queueAdded"));
+                      }}
+                    >
+                      <span className="hymn-action-icon" aria-hidden="true">
+                        <Icon
+                          name={inQueue ? "playlistAddCheck" : "playlist"}
+                          size={18}
+                        />
+                      </span>
+                      <span className="hymn-action-caption" aria-hidden="true">
+                        {inQueue
+                          ? translate(locale, "kidung.queueCount", {
+                              count: playlist.items.length,
+                            })
+                          : translate(locale, "kidung.queueAdd")}
+                      </span>
+                      <span className="hymn-action-label">
+                        {inQueue
+                          ? translate(locale, "kidung.queueCount", {
+                              count: playlist.items.length,
+                            })
+                          : translate(locale, "kidung.queueAdd")}
+                      </span>
+                    </button>
+                  );
+                })()}
               {!item.assetCode && hasActiveSavedPlaylist && (
                 <button
                   type="button"
@@ -2030,7 +2088,7 @@ export function HymnDetail({
                     <Icon name="bookmark" size={18} />
                   </span>
                   <span className="hymn-action-caption" aria-hidden="true">
-                    {translate(locale, "kidung.save")}
+                    {translate(locale, "kidung.saveToPlaylist")}
                   </span>
                   <span className="hymn-action-label">
                     {translate(locale, "kidung.saveToPlaylist")}
@@ -2063,6 +2121,9 @@ export function HymnDetail({
                   <span className="hymn-action-icon" aria-hidden="true">
                     <Icon name="download" size={18} />
                   </span>
+                  <span className="hymn-action-caption" aria-hidden="true">
+                    {translate(locale, "kidung.downloadPdf")}
+                  </span>
                   <span className="hymn-action-label">
                     {translate(locale, "kidung.downloadPdf")}
                   </span>
@@ -2081,7 +2142,7 @@ export function HymnDetail({
                     Aa
                   </span>
                   <span className="hymn-action-caption" aria-hidden="true">
-                    {translate(locale, "kidung.text")}
+                    {translate(locale, "kidung.readerSettings")}
                   </span>
                   <span className="reader-settings-copy">
                     {translate(locale, "kidung.readerSettings")}
@@ -2099,112 +2160,127 @@ export function HymnDetail({
                         className="reader-preferences"
                         aria-label={translate(locale, "kidung.textSettings")}
                       >
-                        <span>{translate(locale, "kidung.text")}</span>
-                        <button
-                          type="button"
-                          onPointerDown={() =>
-                            holdStart(() =>
-                              updateTypography({
-                                fontSize: fitFontSize - 1,
-                              }),
-                            )
-                          }
-                          onPointerUp={holdStop}
-                          onPointerLeave={holdStop}
-                          onPointerCancel={holdStop}
-                          onClick={tapStep(() =>
-                            updateTypography({
-                              fontSize: fitFontSize - 1,
-                            }),
-                          )}
-                          disabled={fitFontSize <= MIN_HYMN_FONT_SIZE}
-                          aria-label={translate(locale, "common.decreaseText")}
-                        >
-                          A−
-                        </button>
-                        <output aria-live="polite">
-                          {Math.round(fitFontSize)} px
-                        </output>
-                        <button
-                          type="button"
-                          onPointerDown={() =>
-                            holdStart(() =>
-                              updateTypography({
-                                fontSize: fitFontSize + 1,
-                              }),
-                            )
-                          }
-                          onPointerUp={holdStop}
-                          onPointerLeave={holdStop}
-                          onPointerCancel={holdStop}
-                          onClick={tapStep(() =>
-                            updateTypography({
-                              fontSize: fitFontSize + 1,
-                            }),
-                          )}
-                          disabled={fitFontSize >= MAX_HYMN_FONT_SIZE}
-                          aria-label={translate(locale, "common.increaseText")}
-                        >
-                          A+
-                        </button>
-                        <button
-                          type="button"
-                          onPointerDown={() =>
-                            holdStart(() =>
+                        <div className="reader-pref-row">
+                          <span className="reader-pref-label">
+                            {translate(locale, "kidung.text")}
+                          </span>
+                          <div className="reader-pref-stepper">
+                            <button
+                              type="button"
+                              onPointerDown={() =>
+                                holdStart(() =>
+                                  updateTypography({
+                                    fontSize: fitFontSize - 1,
+                                  }),
+                                )
+                              }
+                              onPointerUp={holdStop}
+                              onPointerLeave={holdStop}
+                              onPointerCancel={holdStop}
+                              onClick={tapStep(() =>
+                                updateTypography({
+                                  fontSize: fitFontSize - 1,
+                                }),
+                              )}
+                              disabled={fitFontSize <= MIN_HYMN_FONT_SIZE}
+                              aria-label={translate(
+                                locale,
+                                "common.decreaseText",
+                              )}
+                            >
+                              A−
+                            </button>
+                            <output aria-live="polite">
+                              {Math.round(fitFontSize)} px
+                            </output>
+                            <button
+                              type="button"
+                              onPointerDown={() =>
+                                holdStart(() =>
+                                  updateTypography({
+                                    fontSize: fitFontSize + 1,
+                                  }),
+                                )
+                              }
+                              onPointerUp={holdStop}
+                              onPointerLeave={holdStop}
+                              onPointerCancel={holdStop}
+                              onClick={tapStep(() =>
+                                updateTypography({
+                                  fontSize: fitFontSize + 1,
+                                }),
+                              )}
+                              disabled={fitFontSize >= MAX_HYMN_FONT_SIZE}
+                              aria-label={translate(
+                                locale,
+                                "common.increaseText",
+                              )}
+                            >
+                              A+
+                            </button>
+                          </div>
+                        </div>
+                        <div className="reader-pref-row is-spacing">
+                          <button
+                            type="button"
+                            onPointerDown={() =>
+                              holdStart(() =>
+                                updateTypography({
+                                  lineHeight: typography.lineHeight - 0.1,
+                                }),
+                              )
+                            }
+                            onPointerUp={holdStop}
+                            onPointerLeave={holdStop}
+                            onPointerCancel={holdStop}
+                            onClick={tapStep(() =>
                               updateTypography({
                                 lineHeight: typography.lineHeight - 0.1,
                               }),
-                            )
-                          }
-                          onPointerUp={holdStop}
-                          onPointerLeave={holdStop}
-                          onPointerCancel={holdStop}
-                          onClick={tapStep(() =>
-                            updateTypography({
-                              lineHeight: typography.lineHeight - 0.1,
-                            }),
-                          )}
-                          aria-label={translate(
-                            locale,
-                            "kidung.decreaseSpacing",
-                          )}
-                        >
-                          {translate(locale, "kidung.spacingDecreaseShort")}
-                        </button>
-                        <button
-                          type="button"
-                          onPointerDown={() =>
-                            holdStart(() =>
+                            )}
+                            aria-label={translate(
+                              locale,
+                              "kidung.decreaseSpacing",
+                            )}
+                          >
+                            {translate(locale, "kidung.spacingDecreaseShort")}
+                          </button>
+                          <button
+                            type="button"
+                            onPointerDown={() =>
+                              holdStart(() =>
+                                updateTypography({
+                                  lineHeight: typography.lineHeight + 0.1,
+                                }),
+                              )
+                            }
+                            onPointerUp={holdStop}
+                            onPointerLeave={holdStop}
+                            onPointerCancel={holdStop}
+                            onClick={tapStep(() =>
                               updateTypography({
                                 lineHeight: typography.lineHeight + 0.1,
                               }),
-                            )
-                          }
-                          onPointerUp={holdStop}
-                          onPointerLeave={holdStop}
-                          onPointerCancel={holdStop}
-                          onClick={tapStep(() =>
-                            updateTypography({
-                              lineHeight: typography.lineHeight + 0.1,
-                            }),
-                          )}
-                          aria-label={translate(
-                            locale,
-                            "kidung.increaseSpacing",
-                          )}
-                        >
-                          {translate(locale, "kidung.spacingIncreaseShort")}
-                        </button>
-                        <button
-                          type="button"
-                          className="text-button"
-                          aria-label={translate(locale, "kidung.resetText")}
-                          onClick={() =>
-                            updateTypography(DEFAULT_HYMN_TYPOGRAPHY)
-                          }
-                        >
-                          <Icon name="repeat" size={18} />
-                        </button>
+                            )}
+                            aria-label={translate(
+                              locale,
+                              "kidung.increaseSpacing",
+                            )}
+                          >
+                            {translate(locale, "kidung.spacingIncreaseShort")}
+                          </button>
+                          <button
+                            type="button"
+                            className="text-button reader-pref-reset"
+                            aria-label={translate(locale, "kidung.resetText")}
+                            title={translate(locale, "kidung.resetText")}
+                            onClick={() =>
+                              updateTypography(DEFAULT_HYMN_TYPOGRAPHY)
+                            }
+                          >
+                            <Icon name="reset" size={18} />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </details>
@@ -2216,17 +2292,6 @@ export function HymnDetail({
                     <div className="reader-settings-group-body">
                       {midiAvailable && (
                         <div className="hymn-midi-reader-controls">
-                          <output className="hymn-soundfont-active">
-                            <span>
-                              {translate(locale, "kidung.activeSoundfont")}
-                            </span>
-                            <strong>
-                              {midiState.soundfont ??
-                                (soundfontInstalled
-                                  ? "GeneralUser-GS"
-                                  : "TimGM6mb")}
-                            </strong>
-                          </output>
                           {midiState.status === "loading" && (
                             <div
                               className="midi-preload-bar"
@@ -2307,6 +2372,17 @@ export function HymnDetail({
                               />
                             </button>
                           </div>
+                          <output className="hymn-soundfont-active">
+                            <span>
+                              {translate(locale, "kidung.activeSoundfont")}
+                            </span>
+                            <strong>
+                              {midiState.soundfont ??
+                                (soundfontInstalled
+                                  ? "GeneralUser-GS"
+                                  : "TimGM6mb")}
+                            </strong>
+                          </output>
                         </div>
                       )}
                       <MidiMusicControls
@@ -3016,7 +3092,9 @@ export function HymnDetail({
           sourceKeyIndex={sourceKeyIndex}
           chordTranspose={transpose - capo + chordBaseOffset}
           onTransposeChange={updateTranspose}
-          onNavigateSong={(delta) => changeVerse(delta)}
+          onNavigateSong={(delta) => goToNeighbor(delta < 0 ? prev : next)}
+          canNavigatePrevious={Boolean(prev)}
+          canNavigateNext={Boolean(next)}
           onClose={() => setLyricsPanelOpen(false)}
         />
       )}

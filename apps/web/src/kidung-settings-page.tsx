@@ -20,7 +20,12 @@ import {
 import {
   CHORD_FILL_PRESETS,
   CHORD_THEME_PRESETS,
+  DEFAULT_CHORD_UI_PREFS,
+  chordFillPaint,
+  chordSurface,
+  chordTextPaint,
   readChordUiPrefs,
+  subscribeChordSurface,
   subscribeChordUiPrefs,
   writeChordUiPrefs,
   type ChordUiPrefs,
@@ -44,6 +49,11 @@ export function HymnSettingsPanel({ locale }: { locale: Locale }) {
   const [chordUiPrefs, setChordUiPrefs] = useState<ChordUiPrefs>(() =>
     readChordUiPrefs(),
   );
+  const surface = useSyncExternalStore(
+    subscribeChordSurface,
+    () => chordSurface(),
+    () => "light" as const,
+  );
   useEffect(
     () => subscribeChordUiPrefs(() => setChordUiPrefs(readChordUiPrefs())),
     [],
@@ -51,6 +61,13 @@ export function HymnSettingsPanel({ locale }: { locale: Locale }) {
   const updateChordUiPrefs = (patch: Partial<ChordUiPrefs>) => {
     setChordUiPrefs((current) => writeChordUiPrefs({ ...current, ...patch }));
   };
+  const previewAccent = "var(--blue)";
+  const previewTextColor = chordTextPaint(chordUiPrefs, previewAccent, surface);
+  const previewFillColor = chordFillPaint(chordUiPrefs, previewAccent, surface);
+  const previewPaddingX = `${(0.32 * chordUiPrefs.fillPaddingPercent) / 100}em`;
+  const previewPaddingY = `${(0.08 * chordUiPrefs.fillPaddingPercent) / 100}em`;
+  const previewOpacity =
+    chordUiPrefs.fill === "none" ? 0 : chordUiPrefs.fillOpacityPercent / 100;
   const [viewPrefs, setViewPrefs] = useState<HymnViewerPrefs>(() =>
     readHymnViewerPrefs(),
   );
@@ -187,7 +204,7 @@ export function HymnSettingsPanel({ locale }: { locale: Locale }) {
             ]}
           />
         </div>
-        <div className="kidung-settings-summary">
+        <div className="kidung-settings-queue-row">
           <span>{translate(locale, "kidung.settingsSavedPlaylist")}</span>
           <strong>
             {translate(locale, "kidung.settingsSongCount", {
@@ -208,6 +225,71 @@ export function HymnSettingsPanel({ locale }: { locale: Locale }) {
             <h2 id="kidung-chord-heading">
               {translate(locale, "kidung.settingsChordAppearance")}
             </h2>
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => updateChordUiPrefs(DEFAULT_CHORD_UI_PREFS)}
+            >
+              {translate(locale, "kidung.settingsResetChord")}
+            </button>
+          </div>
+          <div
+            className="kidung-chord-preview"
+            aria-label={translate(locale, "kidung.settingsChordPreview")}
+          >
+            <div className="kidung-chord-preview-line">
+              <span className="kidung-chord-preview-word">
+                <span
+                  className="kidung-chord-preview-marker"
+                  style={{
+                    color: previewTextColor,
+                    background:
+                      chordUiPrefs.fill === "none"
+                        ? "transparent"
+                        : `color-mix(in srgb, ${previewFillColor} ${Math.round(previewOpacity * 100)}%, transparent)`,
+                    fontSize: `${(0.82 * chordUiPrefs.fontOverridePercent) / 100}em`,
+                    padding: `${previewPaddingY} ${previewPaddingX}`,
+                  }}
+                >
+                  C
+                </span>
+                <span>Kudus,</span>
+              </span>
+              <span className="kidung-chord-preview-word">
+                <span
+                  className="kidung-chord-preview-marker"
+                  style={{
+                    color: previewTextColor,
+                    background:
+                      chordUiPrefs.fill === "none"
+                        ? "transparent"
+                        : `color-mix(in srgb, ${previewFillColor} ${Math.round(previewOpacity * 100)}%, transparent)`,
+                    fontSize: `${(0.82 * chordUiPrefs.fontOverridePercent) / 100}em`,
+                    padding: `${previewPaddingY} ${previewPaddingX}`,
+                  }}
+                >
+                  F
+                </span>
+                <span>kudus, kudus,</span>
+              </span>
+              <span className="kidung-chord-preview-word">
+                <span
+                  className="kidung-chord-preview-marker"
+                  style={{
+                    color: previewTextColor,
+                    background:
+                      chordUiPrefs.fill === "none"
+                        ? "transparent"
+                        : `color-mix(in srgb, ${previewFillColor} ${Math.round(previewOpacity * 100)}%, transparent)`,
+                    fontSize: `${(0.82 * chordUiPrefs.fontOverridePercent) / 100}em`,
+                    padding: `${previewPaddingY} ${previewPaddingX}`,
+                  }}
+                >
+                  G
+                </span>
+                <span>Allah Yang Kuasa!</span>
+              </span>
+            </div>
           </div>
           <div className="kidung-settings-controls">
             <label className="kidung-settings-switch">
@@ -254,21 +336,24 @@ export function HymnSettingsPanel({ locale }: { locale: Locale }) {
                 );
               })}
             </div>
-            <label className="kidung-settings-switch">
+            <label className="chord-ui-slider">
+              <span>
+                {translate(locale, "kidung.settingsFontSize", {
+                  percent: chordUiPrefs.fontOverridePercent,
+                })}
+              </span>
               <input
-                type="checkbox"
-                checked={chordUiPrefs.syncFillWithAccent}
+                type="range"
+                min={80}
+                max={180}
+                step={5}
+                value={chordUiPrefs.fontOverridePercent}
                 onChange={(event) =>
                   updateChordUiPrefs({
-                    syncFillWithAccent: event.target.checked,
+                    fontOverridePercent: Number(event.target.value),
                   })
                 }
               />
-              <span>
-                <strong>
-                  {translate(locale, "kidung.settingsSyncChordFill")}
-                </strong>
-              </span>
             </label>
             <Select
               value={chordUiPrefs.fill}
@@ -293,93 +378,97 @@ export function HymnSettingsPanel({ locale }: { locale: Locale }) {
                 },
               ]}
             />
-            <div
-              className="chord-ui-palette"
-              role="group"
-              aria-label={translate(locale, "kidung.settingsChordFillGroup")}
-            >
-              {CHORD_FILL_PRESETS.map((preset) => {
-                const colorLabel = translate(
-                  locale,
-                  `kidung.chordColor.${preset.key}`,
-                );
-                return (
-                  <button
-                    key={preset.key}
-                    type="button"
-                    className={`chord-ui-swatch is-fill${chordUiPrefs.fillColor === preset.key ? " is-selected" : ""}${chordUiPrefs.syncFillWithAccent ? " is-disabled" : ""}`}
-                    disabled={chordUiPrefs.syncFillWithAccent}
-                    style={{ background: preset.color }}
-                    aria-label={translate(
-                      locale,
-                      "kidung.settingsChordFillSwatch",
-                      { color: colorLabel },
-                    )}
-                    title={colorLabel}
-                    onClick={() =>
-                      updateChordUiPrefs({ fillColor: preset.key })
+            {chordUiPrefs.fill !== "none" && (
+              <>
+                <label className="kidung-settings-switch">
+                  <input
+                    type="checkbox"
+                    checked={chordUiPrefs.syncFillWithAccent}
+                    onChange={(event) =>
+                      updateChordUiPrefs({
+                        syncFillWithAccent: event.target.checked,
+                      })
                     }
                   />
-                );
-              })}
-            </div>
-            <label className="chord-ui-slider">
-              <span>
-                {translate(locale, "kidung.settingsOpacity", {
-                  percent: chordUiPrefs.fillOpacityPercent,
-                })}
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                step={5}
-                value={chordUiPrefs.fillOpacityPercent}
-                onChange={(event) =>
-                  updateChordUiPrefs({
-                    fillOpacityPercent: Number(event.target.value),
-                  })
-                }
-              />
-            </label>
-            <label className="chord-ui-slider">
-              <span>
-                {translate(locale, "kidung.settingsFontSize", {
-                  percent: chordUiPrefs.fontOverridePercent,
-                })}
-              </span>
-              <input
-                type="range"
-                min={80}
-                max={180}
-                step={5}
-                value={chordUiPrefs.fontOverridePercent}
-                onChange={(event) =>
-                  updateChordUiPrefs({
-                    fontOverridePercent: Number(event.target.value),
-                  })
-                }
-              />
-            </label>
-            <label className="chord-ui-slider">
-              <span>
-                {translate(locale, "kidung.settingsPadding", {
-                  percent: chordUiPrefs.fillPaddingPercent,
-                })}
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={400}
-                step={10}
-                value={chordUiPrefs.fillPaddingPercent}
-                onChange={(event) =>
-                  updateChordUiPrefs({
-                    fillPaddingPercent: Number(event.target.value),
-                  })
-                }
-              />
-            </label>
+                  <span>
+                    <strong>
+                      {translate(locale, "kidung.settingsSyncChordFill")}
+                    </strong>
+                  </span>
+                </label>
+                <div
+                  className="chord-ui-palette"
+                  role="group"
+                  aria-label={translate(
+                    locale,
+                    "kidung.settingsChordFillGroup",
+                  )}
+                >
+                  {CHORD_FILL_PRESETS.map((preset) => {
+                    const colorLabel = translate(
+                      locale,
+                      `kidung.chordColor.${preset.key}`,
+                    );
+                    return (
+                      <button
+                        key={preset.key}
+                        type="button"
+                        className={`chord-ui-swatch is-fill${chordUiPrefs.fillColor === preset.key ? " is-selected" : ""}${chordUiPrefs.syncFillWithAccent ? " is-disabled" : ""}`}
+                        disabled={chordUiPrefs.syncFillWithAccent}
+                        style={{ background: preset.color }}
+                        aria-label={translate(
+                          locale,
+                          "kidung.settingsChordFillSwatch",
+                          { color: colorLabel },
+                        )}
+                        title={colorLabel}
+                        onClick={() =>
+                          updateChordUiPrefs({ fillColor: preset.key })
+                        }
+                      />
+                    );
+                  })}
+                </div>
+                <label className="chord-ui-slider">
+                  <span>
+                    {translate(locale, "kidung.settingsOpacity", {
+                      percent: chordUiPrefs.fillOpacityPercent,
+                    })}
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={chordUiPrefs.fillOpacityPercent}
+                    onChange={(event) =>
+                      updateChordUiPrefs({
+                        fillOpacityPercent: Number(event.target.value),
+                      })
+                    }
+                  />
+                </label>
+                <label className="chord-ui-slider">
+                  <span>
+                    {translate(locale, "kidung.settingsPadding", {
+                      percent: chordUiPrefs.fillPaddingPercent,
+                    })}
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={400}
+                    step={10}
+                    value={chordUiPrefs.fillPaddingPercent}
+                    onChange={(event) =>
+                      updateChordUiPrefs({
+                        fillPaddingPercent: Number(event.target.value),
+                      })
+                    }
+                  />
+                </label>
+              </>
+            )}
           </div>
         </div>
       </section>
