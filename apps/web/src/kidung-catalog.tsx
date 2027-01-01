@@ -41,6 +41,17 @@ import { KidungLocalNav } from "./kidung-local-nav.js";
 import { readHymnViewerMode, writeHymnViewerMode } from "./hymn-view-mode.js";
 import { navigateSmooth } from "./route-transitions.js";
 
+let sharedMeasureContext: CanvasRenderingContext2D | null | undefined;
+function getSharedMeasureContext(): CanvasRenderingContext2D | null {
+  if (sharedMeasureContext === undefined) {
+    sharedMeasureContext =
+      typeof document === "undefined"
+        ? null
+        : document.createElement("canvas").getContext("2d");
+  }
+  return sharedMeasureContext;
+}
+
 export function HymnCatalog({
   locale,
   state,
@@ -159,7 +170,7 @@ export function HymnCatalog({
       const list = listRef.current;
       const sample = list?.querySelector(".pujian-title-label");
       if (!list || !sample) return;
-      const ctx = document.createElement("canvas").getContext("2d");
+      const ctx = getSharedMeasureContext();
       if (!ctx) return;
       const { fontFamily, fontWeight } = getComputedStyle(sample);
       ctx.font = `${fontWeight} 100px ${fontFamily}`;
@@ -173,7 +184,10 @@ export function HymnCatalog({
             em = Math.max(1, ctx.measureText(text).width / 100);
             widths.set(key, em);
           }
-          label.style.setProperty("--title-ems", String(em));
+          const next = String(em);
+          if (label.style.getPropertyValue("--title-ems") !== next) {
+            label.style.setProperty("--title-ems", next);
+          }
         });
     };
     const invalidate = () => {

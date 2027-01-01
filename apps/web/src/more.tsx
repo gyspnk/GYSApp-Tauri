@@ -42,8 +42,12 @@ import {
 } from "./egys.js";
 import { EgysGoogleButton } from "./egys-google-button.js";
 import { EgysWhatsApp } from "./egys-whatsapp.js";
-import { loadEgysApple, signInEgysApple } from "./egys-apple.js";
+import { signInEgysApple } from "./egys-apple.js";
 import { EgysLoginMethods } from "./egys-login-methods.js";
+import {
+  installRouteSectionDeepLinks,
+  resolveRouteSectionTarget,
+} from "./route-section-deeplink.js";
 import { AudioSettingsInline } from "./audio-settings-inline.js";
 import { Select } from "./select.js";
 import { readStorageUsage, type StorageUsage } from "./storage-usage.js";
@@ -392,6 +396,10 @@ export function MorePage({
     );
     if (disclosure && !disclosure.open) disclosure.open = true;
   }, [location.search]);
+  useEffect(() => {
+    if (!resolveRouteSectionTarget(location)) return;
+    return installRouteSectionDeepLinks();
+  }, [location.pathname, location.search]);
   const [manifest, setManifest] = useState<PackManifest | undefined>();
   const [assetManifest, setAssetManifest] = useState<AssetManifestV1>();
   const [assetCheck, setAssetCheck] = useState<AssetCheckState>({
@@ -670,9 +678,6 @@ export function MorePage({
     setEgysProvider(undefined);
     setWhatsAppNotice("");
   }, []);
-  useEffect(() => {
-    if (!nativeShell) void loadEgysApple().catch(() => undefined);
-  }, [nativeShell]);
   const providerGeneration = useRef(0);
   const closePendingWhatsAppWindow = useCallback(() => {
     try {
@@ -780,6 +785,14 @@ export function MorePage({
   // a stale tab looks identical otherwise, which already cost a transpose
   // investigation on 4 Nov.
   useEffect(() => {
+    const metaId = document
+      .querySelector('meta[name="gys-build-id"]')
+      ?.getAttribute("content")
+      ?.trim();
+    if (metaId) {
+      setBuildId(metaId);
+      return;
+    }
     let active = true;
     void fetch(`${import.meta.env.BASE_URL}offline-shell-assets.json`, {
       cache: "no-store",

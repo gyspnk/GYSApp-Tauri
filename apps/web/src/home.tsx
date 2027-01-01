@@ -11,12 +11,7 @@ import {
   selectTodaySauh,
   subscribeSauh,
 } from "./sauh.js";
-import {
-  fetchSuara,
-  fetchSuaraSnapshot,
-  getCachedSuara,
-  subscribeSuara,
-} from "./suara.js";
+import { fetchSuara, getCachedSuara, subscribeSuara } from "./suara.js";
 import {
   fetchLiteratureCatalog,
   getCachedLiteratureCatalog,
@@ -66,10 +61,7 @@ export function HomePage({ locale }: { locale: Locale }) {
     () => (sauh.length ? "ready" : "loading"),
   );
   const [suaraStatus, setSuaraStatus] = useState<"loading" | "ready" | "error">(
-    () => {
-      const cached = getCachedSuara();
-      return cached && cached.length ? "ready" : "loading";
-    },
+    () => (suara.length ? "ready" : "loading"),
   );
   const [activity, setActivity] = useState<ActivityState>(() => getActivity());
   useEffect(() => subscribeActivity(() => setActivity(getActivity())), []);
@@ -113,7 +105,8 @@ export function HomePage({ locale }: { locale: Locale }) {
     lastForcedSauhAtRef.current = now;
     void fetchSauh(undefined, true)
       .then((items) => {
-        if (items.length) setSauh(items);
+        const todays = selectTodaySauh(items);
+        if (todays.length) setSauh(todays);
       })
       .catch(() => undefined);
   }, []);
@@ -148,33 +141,20 @@ export function HomePage({ locale }: { locale: Locale }) {
   const loadSuara = useCallback((signal?: AbortSignal) => {
     const cached = getCachedSuara();
     if (!cached || !cached.length) setSuaraStatus("loading");
-    void (async () => {
-      let displayedSnapshot = false;
-      try {
-        const snapshot = await fetchSuaraSnapshot(signal);
+    void fetchSuara(signal)
+      .then((items) => {
         if (signal?.aborted) return;
-        if (snapshot.length) {
-          displayedSnapshot = true;
-          setSuara(snapshot);
-          setSuaraStatus("ready");
-        }
-      } catch {
-        // Live content below remains the recovery path when the snapshot fails.
-      }
-      try {
-        const items = await fetchSuara(signal);
-        if (signal?.aborted) return;
-        // Keep an already-painted shelf when a refresh returns nothing.
         if (items.length) {
           setSuara(items);
           setSuaraStatus("ready");
-        } else
+        } else {
           setSuaraStatus((status) => (status === "ready" ? "ready" : "error"));
-      } catch {
-        if (!signal?.aborted && !displayedSnapshot)
+        }
+      })
+      .catch(() => {
+        if (!signal?.aborted)
           setSuaraStatus((status) => (status === "ready" ? "ready" : "error"));
-      }
-    })();
+      });
   }, []);
   useEffect(() => {
     const controller = new AbortController();

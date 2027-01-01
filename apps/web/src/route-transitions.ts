@@ -180,21 +180,38 @@ export function installRouteTransitions(navigate: RouteNavigate) {
   document.documentElement.classList.add("has-route-transitions");
 
   const main = document.querySelector(".main-content");
-  const observer = new MutationObserver(() => {
+  let viewObserver: MutationObserver | undefined;
+  let observedView: HTMLElement | undefined;
+  const checkView = () => {
     const view = routeView();
     if (!view) return;
     if (document.documentElement.classList.contains("is-reader-transition")) {
       animatedViews.add(view);
+      viewObserver?.disconnect();
+      observedView = undefined;
       return;
     }
-    if (animatedViews.has(view) || !routeViewIsLoaded(view)) return;
+    if (animatedViews.has(view)) return;
+    if (!routeViewIsLoaded(view)) {
+      if (observedView !== view) {
+        viewObserver?.disconnect();
+        observedView = view;
+        viewObserver = new MutationObserver(checkView);
+        viewObserver.observe(view, { childList: true, subtree: false });
+      }
+      return;
+    }
+    viewObserver?.disconnect();
+    observedView = undefined;
     animatedViews.add(view);
     animateRouteView(view);
-  });
-  if (main) observer.observe(main, { childList: true, subtree: true });
+  };
+  const observer = new MutationObserver(checkView);
+  if (main) observer.observe(main, { childList: true, subtree: false });
   return () => {
     navigationGeneration++;
     observer.disconnect();
+    viewObserver?.disconnect();
     document.documentElement.classList.remove("has-route-transitions");
     document.removeEventListener("click", click, true);
     window.removeEventListener("popstate", cancelPendingNavigation);

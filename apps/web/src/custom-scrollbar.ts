@@ -99,6 +99,16 @@ export function installCustomScrollbar(): () => void {
   let currentTrackLen = 0;
   let currentThumbLen = MIN_THUMB_PX;
   let currentMaxScroll = 0;
+  let prevTrackTop = -1;
+  let prevTrackLen = -1;
+  let prevRightOffset = -1;
+  let prevThumbLen = -1;
+  const knownScrollable = new WeakSet<HTMLElement>();
+  const INNER_SCROLL_HINT =
+    ".kidung-reader-rail, .global-search-results, .bible-picker-menu, .pdf-stage, .verse-list, .kidung-rail-list";
+  const coarseOnly =
+    matchMedia("(pointer: coarse)").matches &&
+    !matchMedia("(any-pointer: fine)").matches;
 
   const scheduleHide = () => {
     if (hideTimer !== undefined) window.clearTimeout(hideTimer);
@@ -145,10 +155,22 @@ export function installCustomScrollbar(): () => void {
     currentMaxScroll = maxScroll;
 
     const rightOffset = Math.max(2, window.innerWidth - rect.right + 2);
-    track.style.top = `${trackTop}px`;
-    track.style.height = `${trackLen}px`;
-    track.style.right = `${rightOffset}px`;
-    thumb.style.height = `${thumbLen}px`;
+    if (trackTop !== prevTrackTop) {
+      prevTrackTop = trackTop;
+      track.style.top = `${trackTop}px`;
+    }
+    if (trackLen !== prevTrackLen) {
+      prevTrackLen = trackLen;
+      track.style.height = `${trackLen}px`;
+    }
+    if (rightOffset !== prevRightOffset) {
+      prevRightOffset = rightOffset;
+      track.style.right = `${rightOffset}px`;
+    }
+    if (thumbLen !== prevThumbLen) {
+      prevThumbLen = thumbLen;
+      thumb.style.height = `${thumbLen}px`;
+    }
     thumb.style.transform = `translate3d(0, ${thumbOffset}px, 0)`;
   };
 
@@ -170,8 +192,17 @@ export function installCustomScrollbar(): () => void {
       raw === document.body
     ) {
       activeTarget = document;
-    } else if (raw instanceof HTMLElement && isVerticallyScrollable(raw)) {
-      activeTarget = raw;
+    } else if (raw === activeTarget) {
+      // Fast path: already verified scrollable.
+    } else if (raw instanceof HTMLElement) {
+      if (knownScrollable.has(raw) && raw.scrollHeight > raw.clientHeight + 2) {
+        activeTarget = raw;
+      } else if (isVerticallyScrollable(raw)) {
+        knownScrollable.add(raw);
+        activeTarget = raw;
+      } else {
+        return;
+      }
     } else {
       return;
     }
@@ -191,6 +222,12 @@ export function installCustomScrollbar(): () => void {
     const target = edgeTarget;
     edgeTarget = null;
     if (dragging || !target?.isConnected) return;
+    if (
+      window.innerWidth - edgeX > EDGE_PROXIMITY_PX &&
+      !target.closest(INNER_SCROLL_HINT)
+    ) {
+      return;
+    }
     if (
       target === lastCheckedTarget &&
       lastCheckedCandidate &&
@@ -299,7 +336,11 @@ export function installCustomScrollbar(): () => void {
     capture: true,
     passive: true,
   });
-  document.addEventListener("pointermove", onPointerMoveDoc, { passive: true });
+  if (!coarseOnly) {
+    document.addEventListener("pointermove", onPointerMoveDoc, {
+      passive: true,
+    });
+  }
   window.addEventListener("resize", onResize, { passive: true });
   track.addEventListener("pointerenter", onTrackEnter);
   track.addEventListener("pointerleave", onTrackLeave);
@@ -313,7 +354,9 @@ export function installCustomScrollbar(): () => void {
     if (rafId) window.cancelAnimationFrame(rafId);
     if (hideTimer !== undefined) window.clearTimeout(hideTimer);
     document.removeEventListener("scroll", onScroll, true);
-    document.removeEventListener("pointermove", onPointerMoveDoc);
+    if (!coarseOnly) {
+      document.removeEventListener("pointermove", onPointerMoveDoc);
+    }
     window.removeEventListener("resize", onResize);
     track.removeEventListener("pointerenter", onTrackEnter);
     track.removeEventListener("pointerleave", onTrackLeave);

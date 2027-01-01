@@ -1,4 +1,3 @@
-import { loadMusicLock as loadPinnedMusicLock } from "./music-assets.js";
 import {
   loadCoreHymns,
   loadCoreHymnMetadata,
@@ -130,7 +129,8 @@ function useHymnData<T extends HymnMetadata>(
   useEffect(() => {
     if (!loadMusicLock) return;
     const controller = new AbortController();
-    void loadPinnedMusicLock()
+    void import("./music-assets.js")
+      .then((module) => module.loadMusicLock())
       .then((lock) => {
         if (!controller.signal.aborted) {
           cachedMusicLock = lock;
@@ -312,20 +312,13 @@ function KidungCatalogDataPage({
   locale: Locale;
   playlist: boolean;
 }) {
-  const { catalog, musicLock, retry } = useHymnData(
-    !playlist,
+  const { catalog, retry } = useHymnData(
+    false,
     loadCoreHymnMetadata,
     parseHymnMetadata,
   );
   if (playlist) return <HymnPlaylistPage locale={locale} catalog={catalog} />;
-  return (
-    <HymnCatalog
-      locale={locale}
-      state={catalog}
-      onRetry={retry}
-      {...(musicLock ? { musicLock } : {})}
-    />
-  );
+  return <HymnCatalog locale={locale} state={catalog} onRetry={retry} />;
 }
 
 export function KidungPage({ locale }: { locale: Locale }) {
@@ -333,14 +326,44 @@ export function KidungPage({ locale }: { locale: Locale }) {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const section = searchParams.get("section");
-  // Remember the visit: the chord cache is only verified on startup for a
-  // reader who has actually opened the songbook (see App.tsx).
+  // Remember the visit: chord sync and optional SoundFont warming only run
+  // for a reader who has actually opened the songbook.
   useEffect(() => {
     try {
       window.localStorage.setItem("gys-kidung-visited", "1");
     } catch {
-      // Private mode: the startup sync simply stays off.
+      // Private mode: startup sync simply stays off.
     }
+    if (
+      !import.meta.env.PROD ||
+      typeof navigator === "undefined" ||
+      !("serviceWorker" in navigator)
+    )
+      return;
+    const connection = (
+      navigator as Navigator & {
+        connection?: { saveData?: boolean; effectiveType?: string };
+      }
+    ).connection;
+    if (connection?.saveData || connection?.effectiveType === "2g") return;
+    const warm = () => {
+      void navigator.serviceWorker.ready
+        .then((ready) =>
+          ready.active?.postMessage({ type: "gys-cache-optional" }),
+        )
+        .catch(() => undefined);
+    };
+    const idle =
+      typeof window.requestIdleCallback === "function"
+        ? window.requestIdleCallback(warm, { timeout: 4000 })
+        : undefined;
+    const timer =
+      idle === undefined ? window.setTimeout(warm, 1500) : undefined;
+    return () => {
+      if (idle !== undefined && typeof window.cancelIdleCallback === "function")
+        window.cancelIdleCallback(idle);
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
   }, []);
   if (!songId && section === "settings")
     return <Navigate to="/lainnya?section=kidung" replace />;

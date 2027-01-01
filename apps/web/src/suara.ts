@@ -129,7 +129,21 @@ function mergeSuaraFeeds(
     0,
     Math.max(MAX_PERSISTED_ITEMS, current.length),
   );
-  return JSON.stringify(next) === JSON.stringify(current) ? undefined : next;
+  const unchanged =
+    next.length === current.length &&
+    next.every((item, i) => {
+      const prev = current[i];
+      return (
+        prev !== undefined &&
+        item.id === prev.id &&
+        item.publishedAt === prev.publishedAt &&
+        item.title === prev.title &&
+        item.excerpt === prev.excerpt &&
+        item.imageUrl === prev.imageUrl &&
+        item.url === prev.url
+      );
+    });
+  return unchanged ? undefined : next;
 }
 
 function suaraNetworkCandidates(): string[] {
@@ -394,9 +408,11 @@ function scheduleSuaraRevalidate() {
 export async function fetchSuara(
   signal?: AbortSignal,
 ): Promise<SuaraSejatiPost[]> {
-  const hydrated = readPersistedSuara();
-  if ((!feedCache || !feedCache.items.length) && hydrated?.length) {
-    feedCache = { expiresAt: 0, items: [...hydrated] };
+  if (!feedCache || !feedCache.items.length) {
+    const hydrated = readPersistedSuara();
+    if (hydrated?.length) {
+      feedCache = { expiresAt: 0, items: [...hydrated] };
+    }
   }
   if (feedCache && feedCache.items.length) {
     const items = [...feedCache.items];

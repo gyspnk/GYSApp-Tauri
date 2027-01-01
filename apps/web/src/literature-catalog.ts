@@ -28,6 +28,7 @@ const REVALIDATE_THROTTLE_MS = 60_000;
 let catalogMemoryCache: LiteratureItem[] | undefined;
 let catalogRevalidateAt = 0;
 let catalogRevalidateInFlight = false;
+let loadedFromSnapshotThisSession = false;
 
 const LITERATURE_UPDATE_EVENT = "gys-literature-update";
 
@@ -128,10 +129,23 @@ function mergeCatalogs(
       left.publishedAt ?? left.updatedAt,
     ),
   );
-  return JSON.stringify(next) === JSON.stringify(current) ? undefined : next;
+  const unchanged =
+    next.length === current.length &&
+    next.every((item, i) => {
+      const prev = current[i];
+      return (
+        prev !== undefined &&
+        item.id === prev.id &&
+        item.updatedAt === prev.updatedAt &&
+        item.publishedAt === prev.publishedAt &&
+        item.imageUrl === prev.imageUrl &&
+        item.title === prev.title
+      );
+    });
+  return unchanged ? undefined : next;
 }
 
-function bffCandidates(): string[] {
+function remoteCatalogUrl(): string | undefined {
   const base = import.meta.env.VITE_BFF_BASE_URL?.trim();
   const isCrossPortLocalhost =
     typeof window !== "undefined" &&
@@ -140,12 +154,16 @@ function bffCandidates(): string[] {
       (base.includes("127.0.0.1") || base.includes("localhost")) &&
       !base.includes(`:${window.location.port}`),
     );
-  const proxy = isCrossPortLocalhost
+  return isCrossPortLocalhost
     ? undefined
     : `${(base ?? "").replace(/\/$/, "")}/api/v1/content/literature`;
-  return [proxy, `${import.meta.env.BASE_URL}offline/literature.json`].filter(
-    (value): value is string => Boolean(value),
-  );
+}
+
+function bffCandidates(): string[] {
+  return [
+    remoteCatalogUrl(),
+    `${import.meta.env.BASE_URL}offline/literature.json`,
+  ].filter((value): value is string => Boolean(value));
 }
 
 let initialCatalogRequest: Promise<LiteratureItem[]> | undefined;
@@ -208,6 +226,7 @@ async function loadLiteratureCatalog(): Promise<LiteratureItem[]> {
           ),
         );
         catalogMemoryCache = items;
+        loadedFromSnapshotThisSession = true;
         persistCatalog(items);
         scheduleCatalogRevalidate();
         return items;
@@ -267,10 +286,17 @@ function scheduleCatalogRevalidate() {
 }
 
 async function loadMergedCatalog(current: LiteratureItem[]) {
+  const urls = loadedFromSnapshotThisSession
+    ? (() => {
+        const remote = remoteCatalogUrl();
+        return remote ? [remote] : [];
+      })()
+    : bffCandidates();
+  if (!urls.length) return undefined;
   let refreshed = current;
   let changed = false;
   const sources = await Promise.allSettled(
-    bffCandidates().map((url) =>
+    urls.map((url) =>
       withRequestDeadline(async (signal) => {
         const response = await fetch(url, { cache: "default", signal });
         if (!response.ok)

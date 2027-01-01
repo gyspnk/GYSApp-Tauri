@@ -7,6 +7,7 @@ import {
 import type { NormalizedMidi } from "@gys/domain";
 import { MidiRenderCache, type RenderedPcm } from "./midi-render-cache.js";
 import { recordDiagnostic } from "./diagnostics.js";
+import { reportMidiActivity } from "./media-activity-bus.js";
 
 /**
  * The media player intentionally lives outside React.  A song can keep
@@ -1551,6 +1552,10 @@ export class BrowserMidiPlayer {
       this.persistPreferences();
     }
     // MediaSession + Wake Lock parity lives in media-session.ts (global bridge).
+    reportMidiActivity(
+      this.state.status,
+      Boolean(this.state.songId && this.state.status !== "idle"),
+    );
     for (const listener of this.listeners) listener();
   }
 

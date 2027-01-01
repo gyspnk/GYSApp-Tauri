@@ -258,20 +258,38 @@ export function BiblePickerModal({
       )
       .map((item) => ({ label: item.name, bookId: item.id }));
     const terms = search.split(/\s+/);
+    let cached = sanitizedVerseCache.get(allVerses ?? EMPTY_VERSES);
+    if (!cached && allVerses) {
+      cached = allVerses.map((verse) => {
+        const text = sanitizeBibleText(verse.text);
+        return {
+          verse,
+          bookId: Number(verse.book),
+          text,
+          textLower: text.toLowerCase(),
+        };
+      });
+      sanitizedVerseCache.set(allVerses, cached);
+    }
     const verseHits: Option[] = [];
-    for (const verse of allVerses ?? []) {
-      if (!inScope(Number(verse.book))) continue;
+    for (const item of cached ?? []) {
+      if (!inScope(item.bookId)) continue;
+      const { verse, text, textLower } = item;
       const name =
         names.get(verse.book) ??
         translate(locale, "bible.pickerBookFallback", { book: verse.book });
-      const text = sanitizeBibleText(verse.text);
-      const searchable =
-        `${name} ${verse.chapter}:${verse.verse} ${text}`.toLowerCase();
-      if (!terms.every((term) => searchable.includes(term))) continue;
+      const label = `${name} ${verse.chapter}:${verse.verse}`;
+      const labelLower = label.toLowerCase();
+      if (
+        !terms.every(
+          (term) => labelLower.includes(term) || textLower.includes(term),
+        )
+      )
+        continue;
       verseHits.push({
-        label: `${name} ${verse.chapter}:${verse.verse}`,
+        label,
         text,
-        bookId: Number(verse.book),
+        bookId: item.bookId,
         chapter: verse.chapter,
         verse: verse.verse,
       });

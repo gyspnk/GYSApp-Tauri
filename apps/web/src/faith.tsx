@@ -551,12 +551,6 @@ export function FaithPage({ locale }: { locale: Locale }) {
                     aria-label={translate(locale, "faith.noteLabel", {
                       number: item.number,
                     })}
-                    onPointerEnter={() =>
-                      void import("./pdf.js").catch(() => undefined)
-                    }
-                    onFocus={() =>
-                      void import("./pdf.js").catch(() => undefined)
-                    }
                     onClick={() => toggleSelected(item.number)}
                   >
                     <span className="faith-number" aria-hidden="true">
@@ -642,6 +636,12 @@ export function FaithPage({ locale }: { locale: Locale }) {
                         <button
                           className="primary-button faith-read-more"
                           type="button"
+                          onPointerEnter={() =>
+                            void import("./pdf.js").catch(() => undefined)
+                          }
+                          onFocus={() =>
+                            void import("./pdf.js").catch(() => undefined)
+                          }
                           onClick={(event) => openReadMore(event.currentTarget)}
                         >
                           {translate(locale, "faith.readMore")}

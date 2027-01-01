@@ -174,10 +174,16 @@ function numericVerseId(verse: BibleVerse): number {
   return Number(verse.book) * 1_000_000 + verse.chapter * 1_000 + verse.verse;
 }
 
+const packIndexCache = new WeakMap<BibleReaderPack, PackIndex>();
+
 function buildPackIndex(pack: BibleReaderPack): PackIndex {
+  const cached = packIndexCache.get(pack);
+  if (cached) return cached;
   const byChapter = new Map<string, BibleVerse[]>();
   const byId = new Map<string, BibleVerse>();
   const sortedByNumericId: Array<{ num: number; verse: BibleVerse }> = [];
+  let isSorted = true;
+  let prevNum = -Infinity;
   for (const verse of pack.verses) {
     const key = `${verse.book}:${verse.chapter}`;
     let list = byChapter.get(key);
@@ -187,10 +193,15 @@ function buildPackIndex(pack: BibleReaderPack): PackIndex {
     }
     list.push(verse);
     byId.set(verse.id, verse);
-    sortedByNumericId.push({ num: numericVerseId(verse), verse });
+    const num = numericVerseId(verse);
+    if (num < prevNum) isSorted = false;
+    prevNum = num;
+    sortedByNumericId.push({ num, verse });
   }
-  sortedByNumericId.sort((a, b) => a.num - b.num);
-  return { byChapter, byId, sortedByNumericId };
+  if (!isSorted) sortedByNumericId.sort((a, b) => a.num - b.num);
+  const index = { byChapter, byId, sortedByNumericId };
+  packIndexCache.set(pack, index);
+  return index;
 }
 
 function buildChapterIndex(pack: BibleReaderPack): Map<string, BibleVerse[]> {
@@ -515,9 +526,17 @@ export function BiblePage({ locale }: { locale: Locale }) {
     const sourceRows = source.querySelectorAll<HTMLElement>(".verse-row");
     const targetRows = target.querySelectorAll<HTMLElement>(".verse-row");
     const sourceTop = source.getBoundingClientRect().top;
-    const sourceIndex = Array.from(sourceRows).findIndex(
-      (row) => row.getBoundingClientRect().bottom > sourceTop + 1,
-    );
+    let lo = 0;
+    let hi = sourceRows.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (sourceRows[mid]!.getBoundingClientRect().bottom > sourceTop + 1) {
+        hi = mid;
+      } else {
+        lo = mid + 1;
+      }
+    }
+    const sourceIndex = lo < sourceRows.length ? lo : -1;
     const targetIndex =
       sourceIndex < 0 || targetRows.length === 0
         ? -1
@@ -991,16 +1010,25 @@ export function BiblePage({ locale }: { locale: Locale }) {
         active.currentVerse = nextVerse;
       }
 
-      setQuickNavDrag({
-        activeColumn: active.activeColumn,
-        bookId: nextBookId,
-        chapter: nextChapter,
-        verse: nextVerse,
-        bookName: currentB?.name ?? "Alkitab",
-        totalChapters: currentB?.chapters ?? 1,
-        totalVerses,
-        isOutside: false,
-      });
+      setQuickNavDrag((prev) =>
+        prev &&
+        prev.activeColumn === active.activeColumn &&
+        prev.bookId === nextBookId &&
+        prev.chapter === nextChapter &&
+        prev.verse === nextVerse &&
+        prev.isOutside === false
+          ? prev
+          : {
+              activeColumn: active.activeColumn,
+              bookId: nextBookId,
+              chapter: nextChapter,
+              verse: nextVerse,
+              bookName: currentB?.name ?? "Alkitab",
+              totalChapters: currentB?.chapters ?? 1,
+              totalVerses,
+              isOutside: false,
+            },
+      );
     };
 
     const end = (event: PointerEvent) => {
