@@ -420,7 +420,14 @@ function Header({
         >
           <Icon name="search" size={18} />
           <span>{translate(locale, "shell.search")}</span>
-          <kbd>⌘K</kbd>
+          <kbd>
+            {typeof navigator !== "undefined" &&
+            /Mac|iPhone|iPad|iPod/i.test(
+              navigator.platform || navigator.userAgent,
+            )
+              ? "⌘K"
+              : "Ctrl K"}
+          </kbd>
         </button>
         <Select
           value={locale}
@@ -749,11 +756,13 @@ function Shell({
   useScreenWakeLock(location.pathname, isAudioPlaying);
 
   const openSearch = useCallback(() => setSearchOpen(true), []);
-  const closeSearch = useCallback(() => {
+  const closeSearch = useCallback((restoreFocus = true) => {
     setSearchOpen(false);
-    window.requestAnimationFrame(() =>
-      searchTriggerRef.current?.focus({ preventScroll: true }),
-    );
+    if (restoreFocus) {
+      window.requestAnimationFrame(() =>
+        searchTriggerRef.current?.focus({ preventScroll: true }),
+      );
+    }
   }, []);
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
@@ -798,10 +807,7 @@ function Shell({
       <div
         className={`workspace${sidebarCollapsed ? " is-sidebar-collapsed" : ""}${sidebarAnimating ? " is-sidebar-animating" : ""}`}
       >
-        <aside
-          className="navigation-shell"
-          aria-label={translate(locale, "shell.navigation")}
-        >
+        <aside className="navigation-shell">
           <button
             className="sidebar-collapse-toggle"
             type="button"

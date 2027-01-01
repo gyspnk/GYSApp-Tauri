@@ -293,6 +293,14 @@ function ArticleReaderToolbar({
           </button>
         )}
       </div>
+      <span className="sr-only" role="status" aria-live="polite">
+        {copied ? labels.copied : ""}
+      </span>
+      {copied && (
+        <div className="toast" role="status">
+          {labels.copied}
+        </div>
+      )}
     </div>
   );
 }
@@ -828,6 +836,9 @@ export function SuaraDetailPage({ locale }: { locale: Locale }) {
           shareUrl={state.status === "ready" ? state.post.url : undefined}
         />
       )}
+      {(state.status === "loading" || state.status === "error") && (
+        <h1 className="sr-only">{translate(locale, "suara.title")}</h1>
+      )}
       {state.status === "loading" && (
         <div className="loading-panel" role="status">
           <LoadingProgress label={translate(locale, "suara.detailLoading")} />
@@ -865,7 +876,13 @@ export function SuaraDetailPage({ locale }: { locale: Locale }) {
               label={translate(locale, "suara.officialSource")}
             />
           )}
-          <button className="quiet-button" type="button" onClick={load}>
+          <button
+            className="quiet-button"
+            type="button"
+            onClick={() => {
+              void load();
+            }}
+          >
             {translate(locale, "suara.detailRetry")}
           </button>
         </div>

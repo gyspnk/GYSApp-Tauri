@@ -359,6 +359,8 @@ const MORE_SECTION_SETTINGS: Record<string, string> = {
   kidung: "hymns",
   appearance: "appearance",
   audio: "audio",
+  "cloud-sync": "cloud-sync",
+  sync: "cloud-sync",
 };
 
 export function MorePage({
@@ -1416,38 +1418,72 @@ export function MorePage({
                     {selectedAccentLabel}
                   </span>
                 </div>
-                <div
-                  className="accent-palette-grid"
-                  role="radiogroup"
-                  aria-label={translate(locale, "more.chooseAccent")}
-                >
-                  {ACCENT_PRESETS.map((preset) => {
-                    const active = accentColor === preset.color;
-                    const presetName = translate(
-                      locale,
-                      `more.accent.${preset.id}`,
-                    );
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        className={`accent-palette-item${active ? " is-active" : ""}`}
-                        onClick={() => setAccentColor(preset.color)}
-                        aria-label={translate(locale, "more.accentLabel", {
-                          name: presetName,
-                        })}
-                        title={presetName}
-                      >
-                        <span
-                          className="accent-swatch-circle"
-                          style={{ backgroundColor: preset.color }}
-                        />
-                        <span className="accent-swatch-name">{presetName}</span>
-                      </button>
-                    );
-                  })}
+                <div className="accent-palette-grid">
+                  <div
+                    role="radiogroup"
+                    aria-label={translate(locale, "more.chooseAccent")}
+                    style={{ display: "contents" }}
+                  >
+                    {ACCENT_PRESETS.map((preset, index) => {
+                      const active = accentColor === preset.color;
+                      const fallbackTab = !selectedAccent && index === 0;
+                      const presetName = translate(
+                        locale,
+                        `more.accent.${preset.id}`,
+                      );
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          tabIndex={active || fallbackTab ? 0 : -1}
+                          className={`accent-palette-item${active ? " is-active" : ""}`}
+                          onClick={() => setAccentColor(preset.color)}
+                          onKeyDown={(event) => {
+                            let nextIndex: number | undefined;
+                            if (
+                              event.key === "ArrowRight" ||
+                              event.key === "ArrowDown"
+                            )
+                              nextIndex = (index + 1) % ACCENT_PRESETS.length;
+                            else if (
+                              event.key === "ArrowLeft" ||
+                              event.key === "ArrowUp"
+                            )
+                              nextIndex =
+                                (index - 1 + ACCENT_PRESETS.length) %
+                                ACCENT_PRESETS.length;
+                            else if (event.key === "Home") nextIndex = 0;
+                            else if (event.key === "End")
+                              nextIndex = ACCENT_PRESETS.length - 1;
+                            if (nextIndex === undefined) return;
+                            event.preventDefault();
+                            const nextPreset = ACCENT_PRESETS[nextIndex];
+                            if (!nextPreset) return;
+                            setAccentColor(nextPreset.color);
+                            event.currentTarget.parentElement
+                              ?.querySelectorAll<HTMLButtonElement>(
+                                '[role="radio"]',
+                              )
+                              [nextIndex]?.focus();
+                          }}
+                          aria-label={translate(locale, "more.accentLabel", {
+                            name: presetName,
+                          })}
+                          title={presetName}
+                        >
+                          <span
+                            className="accent-swatch-circle"
+                            style={{ backgroundColor: preset.color }}
+                          />
+                          <span className="accent-swatch-name">
+                            {presetName}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                   <label
                     className={`accent-palette-item is-custom${!selectedAccent ? " is-active" : ""}`}
                     title={translate(locale, "more.customAccent")}
@@ -1539,6 +1575,7 @@ export function MorePage({
             <div className="more-secondary-grid">
               <div
                 className="more-card more-reminder-inline"
+                role="group"
                 aria-label={translate(locale, "more.reminderPanel")}
               >
                 <span className="more-icon">
@@ -1567,6 +1604,7 @@ export function MorePage({
                   <button
                     className="text-button"
                     type="button"
+                    disabled={!reminderTime}
                     onClick={disableReminder}
                   >
                     {translate(locale, "more.disable")}

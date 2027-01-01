@@ -72,7 +72,7 @@
 .bible-address-field > span {
   padding-inline: 4px;
   color: var(--muted);
-  font-size: 0.6875rem;
+  font-size: var(--type-meta);
   font-weight: 600;
 }
 .bible-address-trigger {
@@ -171,7 +171,7 @@
   border-radius: 10px;
   background: transparent;
   color: var(--muted);
-  font-size: 0.6875rem;
+  font-size: var(--type-meta);
 }
 .bible-picker-testament-pills button[aria-pressed="true"] {
   background: var(--blue-soft);
@@ -221,11 +221,6 @@
   color: var(--muted);
   font-size: 0.75rem;
   line-height: 1.45;
-}
-.bible-address-options p {
-  margin: 8px;
-  color: var(--muted);
-  font-size: 0.8125rem;
 }
 .bible-picker-numpad {
   display: grid;
@@ -388,7 +383,7 @@
 .bible-picker-group {
   margin: 10px 6px 4px;
   color: var(--muted);
-  font-size: 0.6875rem;
+  font-size: var(--type-meta);
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -446,6 +441,7 @@
 .bible-picker-empty {
   margin: 12px 6px;
   color: var(--muted);
+  font-size: var(--type-body-sm);
 }
 
 .bible-picker-result:not(:last-child) {

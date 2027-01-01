@@ -44,10 +44,11 @@ export function ConfirmDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
+        aria-describedby="confirm-dialog-body"
         onClick={(event) => event.stopPropagation()}
       >
         <h2 id="confirm-dialog-title">{title}</h2>
-        <p>{body}</p>
+        <p id="confirm-dialog-body">{body}</p>
         <div className="confirm-dialog-actions">
           <button
             type="button"

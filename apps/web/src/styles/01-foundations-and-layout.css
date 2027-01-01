@@ -1330,10 +1330,12 @@ img {
   border-color: var(--blue);
   background: var(--blue-soft);
 }
-.global-search-result > span {
+.global-search-result > span:not(.search-result-mark) {
   display: grid;
+  flex: 1 1 auto;
   gap: 2px;
   min-width: 0;
+  text-align: start;
 }
 .global-search-result strong {
   color: var(--navy);
@@ -1349,10 +1351,14 @@ img {
   -webkit-box-orient: vertical;
 }
 .search-result-mark {
-  background: color-mix(in srgb, var(--blue) 18%, transparent);
-  color: var(--navy);
-  border-radius: var(--radius-sm);
-  padding: 0 2px;
+  display: grid;
+  flex: 0 0 36px;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-control);
+  background: var(--blue-soft);
+  color: var(--blue);
 }
 
 /* ── Confirm Dialog ── */
@@ -1624,9 +1630,7 @@ img {
   padding: 12px 16px;
   border: 0;
   border-radius: var(--radius-control);
-  background: var(--surface-glass);
-  -webkit-backdrop-filter: blur(20px) saturate(165%);
-  backdrop-filter: blur(20px) saturate(165%);
+  background: var(--surface-elevated);
   color: var(--ink);
   font-size: var(--type-body-sm);
   font-weight: 500;
@@ -1646,9 +1650,7 @@ img {
   padding: 12px 16px;
   border: 0;
   border-radius: var(--radius-card);
-  background: var(--surface-glass);
-  -webkit-backdrop-filter: blur(20px) saturate(165%);
-  backdrop-filter: blur(20px) saturate(165%);
+  background: var(--surface-elevated);
   color: var(--ink);
   box-shadow: var(--shadow-float);
 }

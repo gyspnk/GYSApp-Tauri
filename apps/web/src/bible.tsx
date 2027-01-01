@@ -2,7 +2,7 @@ import { createChapterSwipe } from "./chapter-swipe.js";
 import { formatVerseNumbers, sortByVerseNumber } from "./verse-selection.js";
 import { installReadingZoom } from "./reading-zoom.js";
 import { BibleNotesPopup } from "./bible-notes-popup.js";
-import { useDialogFocus } from "./dialog-focus.js";
+import { rememberDialogOpener, useDialogFocus } from "./dialog-focus.js";
 import {
   type BibleNotes,
   BOOK_KEY,
@@ -287,6 +287,7 @@ export function BiblePage({ locale }: { locale: Locale }) {
   }, []);
   const quickNavSuppressTimerRef = useRef<number | undefined>(undefined);
   const copiedTimerRef = useRef<number | undefined>(undefined);
+  const toastTimerRef = useRef<number | undefined>(undefined);
   const noteFocusTimerRef = useRef<number | undefined>(undefined);
   const scrollIntoViewTimerRef = useRef<number | undefined>(undefined);
   const bookRef = useRef<BibleBook | undefined>(undefined);
@@ -298,6 +299,8 @@ export function BiblePage({ locale }: { locale: Locale }) {
         window.clearTimeout(quickNavSuppressTimerRef.current);
       if (copiedTimerRef.current !== undefined)
         window.clearTimeout(copiedTimerRef.current);
+      if (toastTimerRef.current !== undefined)
+        window.clearTimeout(toastTimerRef.current);
       if (noteFocusTimerRef.current !== undefined)
         window.clearTimeout(noteFocusTimerRef.current);
       if (scrollIntoViewTimerRef.current !== undefined)
@@ -317,6 +320,16 @@ export function BiblePage({ locale }: { locale: Locale }) {
     () => searchParams.get("settings") === "audio",
   );
   const [copied, setCopied] = useState(false);
+  const [toast, setToast] = useState("");
+  const flashToast = useCallback((message: string) => {
+    setToast(message);
+    if (toastTimerRef.current !== undefined)
+      window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = undefined;
+      setToast("");
+    }, 2400);
+  }, []);
   const [selectionToolbar, setSelectionToolbar] = useState<
     SelectionToolbarState | undefined
   >();
@@ -1452,6 +1465,7 @@ export function BiblePage({ locale }: { locale: Locale }) {
     try {
       await navigator.clipboard?.writeText(text);
       setCopied(true);
+      flashToast(message);
       if (copiedTimerRef.current !== undefined)
         window.clearTimeout(copiedTimerRef.current);
       copiedTimerRef.current = window.setTimeout(() => {
@@ -1655,7 +1669,14 @@ export function BiblePage({ locale }: { locale: Locale }) {
   };
 
   const noteSelection = () => {
-    if (selectionToolbar?.verseId) setSelectedVerseId(selectionToolbar.verseId);
+    const verseId = selectionToolbar?.verseId;
+    if (verseId) {
+      setSelectedVerseId(verseId);
+      setNoteTargetIds([verseId]);
+      setSelectedNoteId(undefined);
+      setNoteDraft("");
+      setNotesPopupOpen(true);
+    }
     window.getSelection()?.removeAllRanges();
     setSelectionToolbar(undefined);
   };
@@ -1710,6 +1731,7 @@ export function BiblePage({ locale }: { locale: Locale }) {
     });
     setSelectedNoteId(noteId);
     setNoteDraft(text);
+    flashToast(translate(locale, "bible.noteSaved"));
   };
 
   const beginNoteForSelectedVerse = () => {
@@ -1923,6 +1945,7 @@ export function BiblePage({ locale }: { locale: Locale }) {
               pericopes={packState.pack.pericopes}
               crossRefs={packState.pack.crossRefs}
               onOpenCrossRefs={(id, refs, title) => {
+                rememberDialogOpener(crossRefOpenerRef);
                 setCrossRefModal({ pericopeId: id, title, refs });
               }}
               onSelectParallel={(bId, ch, v) => {
@@ -1957,10 +1980,22 @@ export function BiblePage({ locale }: { locale: Locale }) {
                 tabIndex={0}
                 onPointerDown={startSplitDrag}
                 onKeyDown={(event) => {
-                  if (event.key === "ArrowLeft" || event.key === "ArrowUp")
+                  if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+                    event.preventDefault();
                     setSplitRatio((value) => Math.max(20, value - 2));
-                  if (event.key === "ArrowRight" || event.key === "ArrowDown")
+                  } else if (
+                    event.key === "ArrowRight" ||
+                    event.key === "ArrowDown"
+                  ) {
+                    event.preventDefault();
                     setSplitRatio((value) => Math.min(80, value + 2));
+                  } else if (event.key === "Home") {
+                    event.preventDefault();
+                    setSplitRatio(20);
+                  } else if (event.key === "End") {
+                    event.preventDefault();
+                    setSplitRatio(80);
+                  }
                 }}
               >
                 <span aria-hidden="true" />
@@ -1970,15 +2005,21 @@ export function BiblePage({ locale }: { locale: Locale }) {
               (() => {
                 if (secondaryPackState.status === "loading") {
                   return (
-                    <div className="bible-pane-secondary bible-side-empty">
+                    <div
+                      className="bible-pane-secondary bible-side-empty"
+                      role="status"
+                    >
                       {translate(locale, "bible.secondaryLoading")}
                     </div>
                   );
                 }
                 if (secondaryPackState.status === "error") {
                   return (
-                    <div className="bible-pane-secondary bible-side-empty">
-                      <span>
+                    <div
+                      className="bible-pane-secondary bible-side-empty"
+                      role="alert"
+                    >
+                      <p>
                         {translate(locale, "bible.secondaryError", {
                           version:
                             bibleVersionOptions.find(
@@ -1988,8 +2029,7 @@ export function BiblePage({ locale }: { locale: Locale }) {
                               .replace(/^b_/u, "")
                               .toUpperCase(),
                         })}
-                      </span>
-                      <br />
+                      </p>
                       <button
                         className="text-button"
                         type="button"
@@ -2015,6 +2055,7 @@ export function BiblePage({ locale }: { locale: Locale }) {
                     pericopes={secPack.pericopes}
                     crossRefs={secPack.crossRefs}
                     onOpenCrossRefs={(id, refs, title) => {
+                      rememberDialogOpener(crossRefOpenerRef);
                       setCrossRefModal({ pericopeId: id, title, refs });
                     }}
                     onSelectParallel={(bId, ch, v) => {
@@ -2173,6 +2214,7 @@ export function BiblePage({ locale }: { locale: Locale }) {
               </button>
               <div
                 className="selected-verse-highlights"
+                role="group"
                 aria-label={translate(locale, "bible.highlightColor")}
               >
                 {DEFAULT_HIGHLIGHT_COLORS.map((color) => {
@@ -2408,6 +2450,11 @@ export function BiblePage({ locale }: { locale: Locale }) {
           </div>,
           document.body,
         )}
+      {toast && (
+        <div className="toast" role="status">
+          {toast}
+        </div>
+      )}
     </div>
   );
 }

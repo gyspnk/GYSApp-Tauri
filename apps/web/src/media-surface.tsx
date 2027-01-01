@@ -968,6 +968,7 @@ export function MediaSurface({ locale }: { locale: Locale }) {
   const transportControls = (
     <div
       className="media-transport-controls"
+      role="group"
       aria-label={translate(
         locale,
         speechActive ? "media.controlsSpeech" : "media.controlsMidi",
@@ -1182,6 +1183,7 @@ export function MediaSurface({ locale }: { locale: Locale }) {
           playlist.items.length > 0 && (
             <div
               className="media-queue-controls"
+              role="group"
               aria-label={translate(locale, "media.queueTitle")}
             >
               <button

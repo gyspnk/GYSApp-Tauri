@@ -431,7 +431,7 @@ export function EgysWhatsApp({
             );
             if (NON_RETRYABLE_CLOSE_CODES.has(event.code)) {
               fail(
-                "Sesi pelacakan WhatsApp tidak valid atau telah berakhir. Tekan WhatsApp lagi.",
+                "Sesi verifikasi WhatsApp tidak valid atau telah berakhir. Tekan WhatsApp lagi.",
               );
               return;
             }

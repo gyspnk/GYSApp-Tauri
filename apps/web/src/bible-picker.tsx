@@ -579,60 +579,72 @@ export function BiblePickerModal({
                   </button>
                 ))}
               </div>
-              <div
-                className="bible-picker-results"
-                role="listbox"
-                aria-label={translate(locale, "bible.pickerSearchAria")}
-              >
-                {searchMatches.books.length > 0 && (
-                  <p className="bible-picker-group">
-                    {translate(locale, "bible.pickerGroupBooks")}
-                  </p>
-                )}
-                {searchMatches.books.map((option) => (
-                  <button
-                    key={`book-${option.bookId}`}
-                    type="button"
-                    role="option"
-                    aria-selected={option.bookId === draft.bookId}
-                    className="bible-picker-result is-book"
-                    onClick={() => pickSearchBook(option)}
-                  >
-                    <span>{option.label}</span>
-                    <small>
-                      {translate(locale, "bible.pickerChapterCount", {
-                        count:
-                          books.find((item) => item.id === option.bookId)
-                            ?.chapters ?? 0,
-                      })}
-                    </small>
-                  </button>
-                ))}
-                {searchMatches.verses.length > 0 && (
-                  <p className="bible-picker-group">
-                    {translate(locale, "bible.pickerGroupVerses")}
-                  </p>
-                )}
-                {searchMatches.verses.map((option) => (
-                  <button
-                    key={`verse-${option.bookId}-${option.chapter}-${option.verse}`}
-                    type="button"
-                    role="option"
-                    aria-selected={false}
-                    className="bible-picker-result is-verse"
-                    onClick={() => pickSearchVerse(option)}
-                  >
-                    <span>{option.label}</span>
-                    {option.text && <small>{option.text}</small>}
-                  </button>
-                ))}
-                {!searchMatches.books.length &&
-                  !searchMatches.verses.length && (
-                    <p className="bible-picker-empty">
-                      {translate(locale, "bible.pickerNoResults", { query })}
+              {!searchMatches.books.length && !searchMatches.verses.length ? (
+                <p
+                  className="bible-picker-empty"
+                  role="status"
+                  aria-live="polite"
+                >
+                  {translate(locale, "bible.pickerNoResults", { query })}
+                </p>
+              ) : (
+                <div
+                  className="bible-picker-results"
+                  role="listbox"
+                  aria-label={translate(locale, "bible.pickerSearchAria")}
+                >
+                  {searchMatches.books.length > 0 && (
+                    <p
+                      className="bible-picker-group"
+                      role="presentation"
+                      aria-hidden="true"
+                    >
+                      {translate(locale, "bible.pickerGroupBooks")}
                     </p>
                   )}
-              </div>
+                  {searchMatches.books.map((option) => (
+                    <button
+                      key={`book-${option.bookId}`}
+                      type="button"
+                      role="option"
+                      aria-selected={option.bookId === draft.bookId}
+                      className="bible-picker-result is-book"
+                      onClick={() => pickSearchBook(option)}
+                    >
+                      <span>{option.label}</span>
+                      <small>
+                        {translate(locale, "bible.pickerChapterCount", {
+                          count:
+                            books.find((item) => item.id === option.bookId)
+                              ?.chapters ?? 0,
+                        })}
+                      </small>
+                    </button>
+                  ))}
+                  {searchMatches.verses.length > 0 && (
+                    <p
+                      className="bible-picker-group"
+                      role="presentation"
+                      aria-hidden="true"
+                    >
+                      {translate(locale, "bible.pickerGroupVerses")}
+                    </p>
+                  )}
+                  {searchMatches.verses.map((option) => (
+                    <button
+                      key={`verse-${option.bookId}-${option.chapter}-${option.verse}`}
+                      type="button"
+                      role="option"
+                      aria-selected={false}
+                      className="bible-picker-result is-verse"
+                      onClick={() => pickSearchVerse(option)}
+                    >
+                      <span>{option.label}</span>
+                      {option.text && <small>{option.text}</small>}
+                    </button>
+                  ))}
+                </div>
+              )}
             </>
           )}
           <div
@@ -740,46 +752,51 @@ export function BiblePickerModal({
                     </div>
                   </>
                 )}
-                <div
-                  id={`${id}-list`}
-                  role="listbox"
-                  aria-label={labelFor(listField)}
-                  className={`bible-address-options${listField !== "book" ? " is-numbers" : ""}`}
-                  aria-busy={
-                    listField === "book" &&
-                    query.trim().toLowerCase() !== search
-                  }
-                >
-                  {options.map((option, index) => (
-                    <button
-                      key={`${option.bookId}-${option.chapter ?? 0}-${option.verse ?? option.label}`}
-                      id={`${id}-option-${index}`}
-                      data-picker-option={index}
-                      type="button"
-                      role="option"
-                      tabIndex={-1}
-                      aria-selected={
-                        listField === "book"
-                          ? option.bookId === draft.bookId &&
-                            (!option.verse ||
-                              (option.chapter === Number(draft.chapter) &&
-                                option.verse === Number(draft.verse)))
-                          : option.label === draft[listField]
-                      }
-                      className={`${index === activeIndex ? "is-active" : ""}${option.text ? " bible-picker-verse-item" : ""}`}
-                      onClick={() => choose(option)}
-                      onPointerMove={() => setActiveIndex(index)}
-                    >
-                      <span>{option.label}</span>
-                      {option.text && <small>{option.text}</small>}
-                    </button>
-                  ))}
-                  {!options.length && (
-                    <p>
-                      {translate(locale, "bible.pickerNoResults", { query })}
-                    </p>
-                  )}
-                </div>
+                {!options.length ? (
+                  <p
+                    className="bible-picker-empty"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    {translate(locale, "bible.pickerNoResults", { query })}
+                  </p>
+                ) : (
+                  <div
+                    id={`${id}-list`}
+                    role="listbox"
+                    aria-label={labelFor(listField)}
+                    className={`bible-address-options${listField !== "book" ? " is-numbers" : ""}`}
+                    aria-busy={
+                      listField === "book" &&
+                      query.trim().toLowerCase() !== search
+                    }
+                  >
+                    {options.map((option, index) => (
+                      <button
+                        key={`${option.bookId}-${option.chapter ?? 0}-${option.verse ?? option.label}`}
+                        id={`${id}-option-${index}`}
+                        data-picker-option={index}
+                        type="button"
+                        role="option"
+                        tabIndex={-1}
+                        aria-selected={
+                          listField === "book"
+                            ? option.bookId === draft.bookId &&
+                              (!option.verse ||
+                                (option.chapter === Number(draft.chapter) &&
+                                  option.verse === Number(draft.verse)))
+                            : option.label === draft[listField]
+                        }
+                        className={`${index === activeIndex ? "is-active" : ""}${option.text ? " bible-picker-verse-item" : ""}`}
+                        onClick={() => choose(option)}
+                        onPointerMove={() => setActiveIndex(index)}
+                      >
+                        <span>{option.label}</span>
+                        {option.text && <small>{option.text}</small>}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>

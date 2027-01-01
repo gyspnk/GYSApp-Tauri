@@ -285,7 +285,7 @@ export function HomePage({ locale }: { locale: Locale }) {
               <SauhSkeleton locale={locale} />
             )}
             {sauhStatus === "error" && !selectedToday && (
-              <div className="sauh-offline-state">
+              <div className="sauh-offline-state" role="alert">
                 <strong>{translate(locale, "home.sauhUnavailable")}</strong>
                 <small>{translate(locale, "home.sauhOfflineHint")}</small>
                 <button

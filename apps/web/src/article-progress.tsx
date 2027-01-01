@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   useSyncExternalStore,
@@ -57,7 +58,34 @@ export function ArticleProgress({
   const [resume, setResume] = useState(() => saved);
   const [choicesOpen, setChoicesOpen] = useState(false);
   const choicesRef = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
   const choicesPresent = useMenuPresence(choicesOpen, choicesRef);
+  useEffect(() => {
+    if (!choicesOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setChoicesOpen(false);
+      toggleRef.current?.focus({ preventScroll: true });
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (
+        choicesRef.current?.contains(target) ||
+        toggleRef.current?.contains(target)
+      )
+        return;
+      setChoicesOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [choicesOpen]);
   const savePosition = useCallback(
     (ratio: number) => {
       const now = new Date().toISOString();
@@ -141,9 +169,11 @@ export function ArticleProgress({
         />
         <output className="article-progress-pct">{percent}%</output>
         <button
+          ref={toggleRef}
           className="article-resume-toggle"
           type="button"
           aria-expanded={choicesOpen}
+          aria-controls={choicesPresent ? menuId : undefined}
           aria-label={translate(locale, "article.positions")}
           title={translate(locale, "article.positions")}
           onClick={() => {
@@ -157,8 +187,10 @@ export function ArticleProgress({
       <ProgressSaveNotice id={id} locale={locale} />
       {choicesPresent && (
         <div
+          id={menuId}
           ref={choicesRef}
           className="article-resume-options"
+          role="group"
           data-menu-open={choicesOpen}
           inert={!choicesOpen}
           aria-label={translate(locale, "article.positions")}

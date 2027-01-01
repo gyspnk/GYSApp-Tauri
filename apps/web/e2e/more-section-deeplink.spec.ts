@@ -187,7 +187,7 @@ test("More data deep link remains visible after asynchronous layout settles", as
   await expect(page.locator(".account-loading-box")).toHaveCount(0, {
     timeout: 10_000,
   });
-  await expect(page.getByText("Memuat katalog aset…")).toHaveCount(0, {
+  await expect(page.getByText("Memuat daftar unduhan…")).toHaveCount(0, {
     timeout: 10_000,
   });
 
@@ -223,5 +223,5 @@ test("More audio settings link opens the existing Bible voice controls", async (
   await expect(
     page.locator(".reader-hamburger-drawer .speech-settings-toggle"),
   ).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByLabel("Mesin")).toBeVisible();
+  await expect(page.getByLabel("Sumber suara")).toBeVisible();
 });
