@@ -32,7 +32,9 @@ export async function clearAppData() {
   }
   if (resetError) throw resetError;
   clearPendingLiteratureProgress();
-  window.dispatchEvent(new Event("gys-cloud-sync-applied"));
+  window.dispatchEvent(
+    new CustomEvent("gys-cloud-sync-applied", { detail: { reason: "reset" } }),
+  );
   window.dispatchEvent(new Event("gys-reminder-change"));
   resetHymnViewerMode();
 }

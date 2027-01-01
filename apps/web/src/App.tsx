@@ -206,7 +206,12 @@ function useAppSettings() {
     return () => mq.removeEventListener("change", onScheme);
   }, [settings.theme]);
   useEffect(() => {
-    const onCloudSync = () => {
+    const onCloudSync = (event: Event) => {
+      if (
+        (event as CustomEvent<{ reason?: string }>).detail?.reason === "reset"
+      ) {
+        return;
+      }
       const next = readShellSettings(storage);
       let localeChanged = false;
       setSettings((current) => {
