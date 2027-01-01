@@ -45,10 +45,26 @@ async function readGzipOrJson(response: Response): Promise<unknown> {
   // browser has already inflated the body and only the bytes tell the truth.
   const gzipped = bytes[0] === 0x1f && bytes[1] === 0x8b;
   if (!gzipped) return JSON.parse(new TextDecoder().decode(bytes));
+  if (typeof DecompressionStream === "undefined") {
+    throw new Error("Gzip decompression is unavailable in this browser");
+  }
   const inflated = new Response(bytes).body!.pipeThrough(
     new DecompressionStream("gzip"),
   );
   return await new Response(inflated).json();
+}
+
+function fetchPackWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = 20_000,
+): Promise<Response> {
+  const signal =
+    typeof AbortSignal !== "undefined" &&
+    typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(timeoutMs)
+      : undefined;
+  return fetch(url, signal ? { ...init, signal } : init);
 }
 
 type PackHook = { __gysBiblePack?: Promise<Response | undefined> };
@@ -64,7 +80,7 @@ async function fetchGzip(url: string): Promise<Response> {
     if (early?.ok) return early;
     void early?.body?.cancel().catch(() => undefined);
   }
-  return fetch(`${url}.gz`, { cache: "force-cache" });
+  return fetchPackWithTimeout(`${url}.gz`, { cache: "force-cache" });
 }
 
 async function readPackJson(url: string): Promise<unknown> {
@@ -77,7 +93,7 @@ async function readPackJson(url: string): Promise<unknown> {
       /* fall through to the plain pack */
     }
   }
-  const response = await fetch(url, { cache: "force-cache" });
+  const response = await fetchPackWithTimeout(url, { cache: "force-cache" });
   if (!response.ok) {
     void response.body?.cancel().catch(() => undefined);
     throw new Error(`TB reader pack failed: ${response.status}`);
@@ -148,7 +164,9 @@ const bookPacks = new Map<string, Promise<BibleBookPack>>();
 export function loadBibleBookPack(bookId: string): Promise<BibleBookPack> {
   const cached = bookPacks.get(bookId);
   if (cached) return cached;
-  const pending = fetch(bibleBookPackUrl(bookId), { cache: "force-cache" })
+  const pending = fetchPackWithTimeout(bibleBookPackUrl(bookId), {
+    cache: "force-cache",
+  })
     .then(async (response) => {
       if (!response.ok) {
         void response.body?.cancel().catch(() => undefined);
@@ -159,7 +177,7 @@ export function loadBibleBookPack(bookId: string): Promise<BibleBookPack> {
       return parsed;
     })
     .catch((error: unknown) => {
-      bookPacks.delete(bookId);
+      if (bookPacks.get(bookId) === pending) bookPacks.delete(bookId);
       throw error;
     });
   bookPacks.set(bookId, pending);

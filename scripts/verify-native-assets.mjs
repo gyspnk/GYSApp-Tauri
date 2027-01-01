@@ -50,11 +50,17 @@ try {
     ["connect-src", "https://*.tjc.org"],
     ["connect-src", "https://raw.githubusercontent.com"],
     ["img-src", "https://tjcorguploads.s3.amazonaws.com"],
-    ["style-src", "https://fonts.googleapis.com"],
-    ["font-src", "https://fonts.gstatic.com"],
+    ["style-src", "'self'"],
+    ["font-src", "'self'"],
   ]) {
     if (!directives.get(directive)?.includes(origin))
       throw new Error(`Tauri CSP ${directive} must allow ${origin}`);
+  }
+  if (
+    csp.includes("fonts.googleapis.com") ||
+    csp.includes("fonts.gstatic.com")
+  ) {
+    throw new Error("Tauri CSP must not include unused Google Fonts origins");
   }
 } catch (error) {
   throw new Error(`Unable to validate Tauri packaging boundary: ${error}`);

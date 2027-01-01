@@ -48,9 +48,10 @@ describe("shared bundled Bible loading", () => {
     expect(search).toBe(reader);
     expect(await load()).toBe(reader);
     expect(request).toHaveBeenCalledTimes(1);
-    expect(request).toHaveBeenCalledWith("/offline/bible/tb-reader.json.gz", {
-      cache: "force-cache",
-    });
+    expect(request).toHaveBeenCalledWith(
+      "/offline/bible/tb-reader.json.gz",
+      expect.objectContaining({ cache: "force-cache" }),
+    );
   });
 
   it("accepts a gzip sibling the host already inflated", async () => {
@@ -61,9 +62,10 @@ describe("shared bundled Bible loading", () => {
     const load = createBundledBibleLoader("/offline/bible/tb-reader.json");
     await expect(load()).resolves.toMatchObject({ translation: "TB" });
     expect(request).toHaveBeenCalledTimes(1);
-    expect(request).toHaveBeenCalledWith("/offline/bible/tb-reader.json.gz", {
-      cache: "force-cache",
-    });
+    expect(request).toHaveBeenCalledWith(
+      "/offline/bible/tb-reader.json.gz",
+      expect.objectContaining({ cache: "force-cache" }),
+    );
   });
 
   it("reuses the response the shell already started", async () => {

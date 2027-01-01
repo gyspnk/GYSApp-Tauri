@@ -51,7 +51,13 @@ const bffBase = process.env.VITE_BFF_BASE_URL;
 const hintedShell = injectBffHints(shell, bffBase);
 // Every route paints BFF-proxied images; only the home and /sauh also preload
 // the shelf JSON.
-const preconnectShell = injectBffPreconnect(shell, bffBase);
+const stripSauhPreload = (html) =>
+  html.replace(
+    /[ \t]*<link\s+rel="preload"\s+href="[^"]*offline\/sauh\.json"[^>]*>\s*/gi,
+    "\n    ",
+  );
+const nonHomeShell = stripSauhPreload(shell);
+const preconnectShell = injectBffPreconnect(nonHomeShell, bffBase);
 // The Suara library reads a live BFF feed; start it during parse too. The
 // first cover is the LCP element, so preload it behind the same proxy the card
 // uses — the feed itself only arrives after boot.
@@ -66,7 +72,7 @@ const suaraCover = await readFile(
     return typeof first?.imageUrl === "string" ? first.imageUrl : undefined;
   })
   .catch(() => undefined);
-const suaraShell = injectSuaraHints(shell, bffBase, base, suaraCover);
+const suaraShell = injectSuaraHints(nonHomeShell, bffBase, base, suaraCover);
 // The manifest is a build artefact: if a future config stops emitting it, the
 // stubs stay valid, they just lose the parallel route fetch.
 const manifest = await readFile(join(dist, ".vite", "manifest.json"), "utf8")
@@ -112,10 +118,7 @@ const [hymnRoutes, literatureRoutes, suaraRoutes] = fastBuild
     ]);
 
 // Precompute dynamic HTML shells once instead of recomputing them 997 times.
-const hymnHtml = injectHymnMetadataPreload(
-  withRoute(preconnectShell, "src/kidung.tsx"),
-  base,
-);
+const hymnHtml = withRoute(preconnectShell, "src/kidung.tsx");
 const literatureHtml = withRoute(
   preconnectShell,
   "src/literature.tsx",

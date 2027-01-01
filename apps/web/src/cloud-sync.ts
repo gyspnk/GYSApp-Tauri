@@ -4,6 +4,7 @@ import {
   restorePortableBackupSettings,
 } from "./backup-settings.js";
 import { recordDiagnostic } from "./diagnostics.js";
+import { translate, type Locale } from "./i18n.js";
 
 const CLOUD_SYNC_META_KEY = "gys-cloud-sync-meta-v2";
 const LEGACY_CLOUD_SYNC_CONFIG_KEY = "gys-firebase-cloud-sync-v1";
@@ -14,6 +15,11 @@ const MAX_SETTINGS_BYTES = 262_144;
 const MAX_SETTINGS_KEYS = 200;
 const LOCAL_POLL_INTERVAL_MS = 10_000;
 const LOCAL_PUSH_DEBOUNCE_MS = 1_500;
+const RETRY_BACKOFF_STEPS_MS = [5_000, 15_000, 60_000, 300_000] as const;
+const TERMINAL_AUTO_RETRY_CODES = new Set([
+  "permission-denied",
+  "unauthenticated",
+]);
 
 export type CloudSyncStatus =
   "signed-out" | "idle" | "syncing" | "live" | "error";
@@ -38,6 +44,7 @@ export type CloudSyncMeta = {
   uid?: string;
   lastSyncedAt?: string;
   lastSyncedHash?: string;
+  localModifiedAtMs?: number;
 };
 
 export type RemoteCloudSyncDoc = {
@@ -88,20 +95,95 @@ let snapshot: CloudSyncSnapshot = {
 
 let firebaseBundlePromise: Promise<FirebaseBundle> | undefined;
 let authListenerAttached = false;
+let sessionGeneration = 0;
 let docListenerGeneration = 0;
 let activeUid: string | null = null;
 let activeDocExists = false;
 let lastKnownLocalHash = "";
+let cachedRemoteDoc: RemoteCloudSyncDoc | null = null;
 let unsubAuth: (() => void) | undefined;
 let unsubDoc: (() => void) | undefined;
 let syncInFlight: Promise<CloudSyncSnapshot> | undefined;
 let pendingForcePush = false;
+let pendingSync = false;
 let reconcileQueue: Promise<unknown> = Promise.resolve();
 let pushDebounceTimer: number | undefined;
+let pollTimer: number | undefined;
+let retryBackoffMs = 0;
+let retryStepIndex = 0;
+let nextRetryAtMs = 0;
+let autoRetryHalted = false;
 let applyingRemote = false;
 
 function compareKeys(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function getActiveLocale(): Locale {
+  try {
+    const raw = localStorage.getItem("gys-locale");
+    if (raw === "en" || raw === "zh") return raw;
+  } catch {
+    // Default to Indonesian when storage is inaccessible.
+  }
+  return "id";
+}
+
+function extractErrorCode(error: unknown): string {
+  return error && typeof error === "object" && "code" in error
+    ? String((error as { code?: unknown }).code ?? "").trim()
+    : "";
+}
+
+function resetRetryBackoff(): void {
+  retryBackoffMs = 0;
+  retryStepIndex = 0;
+  nextRetryAtMs = 0;
+  autoRetryHalted = false;
+}
+
+function recordAutoRetryFailure(error: unknown): void {
+  const code = extractErrorCode(error);
+  if (TERMINAL_AUTO_RETRY_CODES.has(code)) {
+    autoRetryHalted = true;
+    retryBackoffMs = 0;
+    nextRetryAtMs = Number.POSITIVE_INFINITY;
+    return;
+  }
+  const delay =
+    RETRY_BACKOFF_STEPS_MS[
+      Math.min(retryStepIndex, RETRY_BACKOFF_STEPS_MS.length - 1)
+    ]!;
+  retryStepIndex = Math.min(
+    retryStepIndex + 1,
+    RETRY_BACKOFF_STEPS_MS.length - 1,
+  );
+  retryBackoffMs = delay;
+  nextRetryAtMs = Date.now() + delay;
+}
+
+function stopPolling(): void {
+  if (typeof window !== "undefined" && pollTimer !== undefined) {
+    window.clearInterval(pollTimer);
+  }
+  pollTimer = undefined;
+}
+
+let pollCallback: (() => void) | undefined;
+
+function ensurePollingState(): void {
+  if (typeof window === "undefined" || !pollCallback) {
+    stopPolling();
+    return;
+  }
+  const meta = readCloudSyncMeta();
+  if (activeUid && meta.enabled) {
+    if (pollTimer === undefined) {
+      pollTimer = window.setInterval(pollCallback, LOCAL_POLL_INTERVAL_MS);
+    }
+  } else {
+    stopPolling();
+  }
 }
 
 async function loadFirebaseBundle(): Promise<FirebaseBundle> {
@@ -215,11 +297,258 @@ export function sanitizeSettingsForCloud(settings: Record<string, string>): {
   };
 }
 
+type LiteratureLoc =
+  | { kind: "page"; page: number; totalPages: number }
+  | { kind: "scroll"; ratio: number };
+
+function literatureLocRatio(loc: unknown): number {
+  if (!loc || typeof loc !== "object" || Array.isArray(loc)) return -1;
+  const record = loc as Partial<LiteratureLoc>;
+  if (
+    record.kind === "scroll" &&
+    typeof record.ratio === "number" &&
+    Number.isFinite(record.ratio)
+  ) {
+    return record.ratio;
+  }
+  if (
+    record.kind === "page" &&
+    typeof record.page === "number" &&
+    typeof record.totalPages === "number" &&
+    record.totalPages > 0
+  ) {
+    return record.page / record.totalPages;
+  }
+  return -1;
+}
+
+function mergeCollectionValue(
+  key: string,
+  loserRaw: string,
+  winnerRaw: string,
+): string {
+  try {
+    const loser: unknown = JSON.parse(loserRaw);
+    const winner: unknown = JSON.parse(winnerRaw);
+    if (key === "gys-bible-bookmarks") {
+      if (Array.isArray(loser) && Array.isArray(winner)) {
+        const merged = [
+          ...new Set(
+            [...loser, ...winner].filter(
+              (entry): entry is string => typeof entry === "string",
+            ),
+          ),
+        ];
+        return JSON.stringify(merged);
+      }
+      return winnerRaw;
+    }
+    if (key === "gys-bible-highlights-v1") {
+      if (
+        loser &&
+        winner &&
+        typeof loser === "object" &&
+        typeof winner === "object" &&
+        !Array.isArray(loser) &&
+        !Array.isArray(winner)
+      ) {
+        return JSON.stringify({
+          ...(loser as Record<string, unknown>),
+          ...(winner as Record<string, unknown>),
+        });
+      }
+      return winnerRaw;
+    }
+    if (key === "gys-bible-notes-v1") {
+      if (
+        loser &&
+        winner &&
+        typeof loser === "object" &&
+        typeof winner === "object" &&
+        !Array.isArray(loser) &&
+        !Array.isArray(winner)
+      ) {
+        const left = loser as Record<string, unknown>;
+        const right = winner as Record<string, unknown>;
+        const merged: Record<string, unknown> = {};
+        const verses = new Set([...Object.keys(left), ...Object.keys(right)]);
+        for (const verseId of verses) {
+          const leftVal = left[verseId];
+          const rightVal = right[verseId];
+          if (Array.isArray(leftVal) && Array.isArray(rightVal)) {
+            const byId = new Map<string, unknown>();
+            const extras: unknown[] = [];
+            for (const entry of [...leftVal, ...rightVal]) {
+              if (
+                entry &&
+                typeof entry === "object" &&
+                typeof (entry as { id?: unknown }).id === "string"
+              ) {
+                byId.set((entry as { id: string }).id, entry);
+              } else {
+                extras.push(entry);
+              }
+            }
+            merged[verseId] = [...byId.values(), ...extras];
+          } else {
+            merged[verseId] = rightVal !== undefined ? rightVal : leftVal;
+          }
+        }
+        return JSON.stringify(merged);
+      }
+      return winnerRaw;
+    }
+    if (key === "gys-favorites-v1") {
+      const leftItems = (loser as { items?: unknown } | null)?.items;
+      const rightItems = (winner as { items?: unknown } | null)?.items;
+      if (Array.isArray(leftItems) && Array.isArray(rightItems)) {
+        const byKey = new Map<string, Record<string, unknown>>();
+        for (const item of [...leftItems, ...rightItems]) {
+          if (!item || typeof item !== "object" || Array.isArray(item)) {
+            continue;
+          }
+          const rec = item as Record<string, unknown>;
+          if (typeof rec.kind !== "string" || typeof rec.id !== "string") {
+            continue;
+          }
+          const mapKey = `${rec.kind}:${rec.id}`;
+          const prev = byKey.get(mapKey);
+          if (!prev) {
+            byKey.set(mapKey, rec);
+            continue;
+          }
+          const prevMs =
+            typeof prev.updatedAt === "string" ? Date.parse(prev.updatedAt) : 0;
+          const nextMs =
+            typeof rec.updatedAt === "string" ? Date.parse(rec.updatedAt) : 0;
+          if (
+            (Number.isNaN(nextMs) ? 0 : nextMs) >=
+            (Number.isNaN(prevMs) ? 0 : prevMs)
+          ) {
+            byKey.set(mapKey, rec);
+          }
+        }
+        return JSON.stringify({ version: 1, items: [...byKey.values()] });
+      }
+      return winnerRaw;
+    }
+    if (key === "gys-kidung-playlists-v1") {
+      if (Array.isArray(loser) && Array.isArray(winner)) {
+        const byId = new Map<string, Record<string, unknown>>();
+        for (const item of [...loser, ...winner]) {
+          if (
+            item &&
+            typeof item === "object" &&
+            !Array.isArray(item) &&
+            typeof (item as { id?: unknown }).id === "string"
+          ) {
+            byId.set(
+              (item as { id: string }).id,
+              item as Record<string, unknown>,
+            );
+          }
+        }
+        return JSON.stringify([...byId.values()]);
+      }
+      return winnerRaw;
+    }
+    if (key === "gys-literature-progress-v2") {
+      if (
+        loser &&
+        winner &&
+        typeof loser === "object" &&
+        typeof winner === "object" &&
+        !Array.isArray(loser) &&
+        !Array.isArray(winner)
+      ) {
+        const left = loser as Record<string, unknown>;
+        const right = winner as Record<string, unknown>;
+        const merged: Record<string, unknown> = {};
+        const ids = new Set([...Object.keys(left), ...Object.keys(right)]);
+        for (const id of ids) {
+          const a = left[id] as Record<string, unknown> | undefined;
+          const b = right[id] as Record<string, unknown> | undefined;
+          if (!a || typeof a !== "object") {
+            if (b !== undefined) merged[id] = b;
+            continue;
+          }
+          if (!b || typeof b !== "object") {
+            merged[id] = a;
+            continue;
+          }
+          const aMs =
+            typeof a.updatedAt === "string" ? Date.parse(a.updatedAt) : 0;
+          const bMs =
+            typeof b.updatedAt === "string" ? Date.parse(b.updatedAt) : 0;
+          const newer =
+            (Number.isNaN(bMs) ? 0 : bMs) >= (Number.isNaN(aMs) ? 0 : aMs)
+              ? b
+              : a;
+          if (a.resourceVersion === b.resourceVersion) {
+            const aPct = typeof a.percent === "number" ? a.percent : 0;
+            const bPct = typeof b.percent === "number" ? b.percent : 0;
+            const aFurthest = a.furthestLocation ?? a.location;
+            const bFurthest = b.furthestLocation ?? b.location;
+            const furthest =
+              literatureLocRatio(bFurthest) >= literatureLocRatio(aFurthest)
+                ? bFurthest
+                : aFurthest;
+            merged[id] = {
+              ...newer,
+              percent: Math.max(aPct, bPct),
+              ...(furthest !== undefined ? { furthestLocation: furthest } : {}),
+              ...(a.completed === true || b.completed === true
+                ? { completed: true }
+                : {}),
+            };
+          } else {
+            merged[id] = newer;
+          }
+        }
+        return JSON.stringify(merged);
+      }
+      return winnerRaw;
+    }
+  } catch {
+    return winnerRaw;
+  }
+  return winnerRaw;
+}
+
+const MERGED_COLLECTION_KEYS = new Set([
+  "gys-bible-bookmarks",
+  "gys-bible-highlights-v1",
+  "gys-bible-notes-v1",
+  "gys-favorites-v1",
+  "gys-kidung-playlists-v1",
+  "gys-literature-progress-v2",
+]);
+
+function mergeSettingMaps(
+  loser: Record<string, string>,
+  winner: Record<string, string>,
+): Record<string, string> {
+  const merged: Record<string, string> = { ...loser, ...winner };
+  for (const key of MERGED_COLLECTION_KEYS) {
+    const leftVal = loser[key];
+    const rightVal = winner[key];
+    if (
+      typeof leftVal === "string" &&
+      typeof rightVal === "string" &&
+      leftVal !== rightVal
+    ) {
+      merged[key] = mergeCollectionValue(key, leftVal, rightVal);
+    }
+  }
+  return merged;
+}
+
 export function reconcileCloudSync(params: {
   localSettings: Record<string, string>;
   remote: RemoteCloudSyncDoc | null;
   lastSyncedHash?: string | undefined;
   lastSyncedAtMs?: number | undefined;
+  localModifiedAtMs?: number | undefined;
   forcePush?: boolean | undefined;
 }): ReconcileAction {
   const local = sanitizeSettingsForCloud(params.localSettings);
@@ -260,10 +589,9 @@ export function reconcileCloudSync(params: {
         settingsHash: remote.settingsHash,
       };
     }
-    const merged = sanitizeSettingsForCloud({
-      ...local.settings,
-      ...remote.settings,
-    });
+    const merged = sanitizeSettingsForCloud(
+      mergeSettingMaps(local.settings, remote.settings),
+    );
     if (merged.settingsHash === remote.settingsHash) {
       return {
         kind: "pull",
@@ -297,11 +625,13 @@ export function reconcileCloudSync(params: {
     };
   }
   if (remoteChanged && localChanged) {
-    const remoteWins = remote.updatedAtMs >= (params.lastSyncedAtMs ?? 0);
+    const localTimestamp =
+      params.localModifiedAtMs ?? params.lastSyncedAtMs ?? 0;
+    const remoteWins = remote.updatedAtMs >= localTimestamp;
     const merged = sanitizeSettingsForCloud(
       remoteWins
-        ? { ...local.settings, ...remote.settings }
-        : { ...remote.settings, ...local.settings },
+        ? mergeSettingMaps(local.settings, remote.settings)
+        : mergeSettingMaps(remote.settings, local.settings),
     );
     if (merged.settingsHash === remote.settingsHash) {
       return {
@@ -342,6 +672,13 @@ export function readCloudSyncMeta(
     ) {
       meta.lastSyncedHash = parsed.lastSyncedHash.trim();
     }
+    if (
+      typeof parsed.localModifiedAtMs === "number" &&
+      Number.isFinite(parsed.localModifiedAtMs) &&
+      parsed.localModifiedAtMs > 0
+    ) {
+      meta.localModifiedAtMs = parsed.localModifiedAtMs;
+    }
     return meta;
   } catch {
     return { enabled: true };
@@ -362,8 +699,19 @@ export function saveCloudSyncMeta(
   if (meta.lastSyncedHash?.trim()) {
     normalized.lastSyncedHash = meta.lastSyncedHash.trim();
   }
-  storage.setItem(CLOUD_SYNC_META_KEY, JSON.stringify(normalized));
-  storage.removeItem(LEGACY_CLOUD_SYNC_CONFIG_KEY);
+  if (
+    typeof meta.localModifiedAtMs === "number" &&
+    Number.isFinite(meta.localModifiedAtMs) &&
+    meta.localModifiedAtMs > 0
+  ) {
+    normalized.localModifiedAtMs = meta.localModifiedAtMs;
+  }
+  try {
+    storage.setItem(CLOUD_SYNC_META_KEY, JSON.stringify(normalized));
+    storage.removeItem(LEGACY_CLOUD_SYNC_CONFIG_KEY);
+  } catch (error) {
+    recordDiagnostic("warn", "cloud-sync.meta.save", error);
+  }
   return normalized;
 }
 
@@ -435,21 +783,27 @@ function parseRemoteDoc(data: unknown): RemoteCloudSyncDoc | null {
 }
 
 function formatErrorMessage(error: unknown): string {
-  const code =
-    error && typeof error === "object" && "code" in error
-      ? String((error as { code?: unknown }).code ?? "")
-      : "";
+  const locale = getActiveLocale();
+  const code = extractErrorCode(error);
   if (code) {
-    if (code === "auth/popup-closed-by-user") return "Sign-in was cancelled.";
-    if (code === "auth/popup-blocked")
-      return "Sign-in popup was blocked by the browser.";
-    if (code === "auth/unauthorized-domain")
-      return "This domain is not authorized for sign-in.";
-    if (code === "auth/network-request-failed")
-      return "Network error while syncing. Please check your connection.";
-    if (code === "permission-denied")
-      return "Sync permission denied. Please sign in again.";
-    if (code === "unavailable") return "Cloud sync is temporarily unavailable.";
+    if (code === "auth/popup-closed-by-user") {
+      return translate(locale, "cloudSync.errorPopupClosed");
+    }
+    if (code === "auth/popup-blocked") {
+      return translate(locale, "cloudSync.errorPopupBlocked");
+    }
+    if (code === "auth/unauthorized-domain") {
+      return translate(locale, "cloudSync.errorUnauthorizedDomain");
+    }
+    if (code === "auth/network-request-failed") {
+      return translate(locale, "cloudSync.errorNetwork");
+    }
+    if (code === "permission-denied" || code === "unauthenticated") {
+      return translate(locale, "cloudSync.errorPermissionDenied");
+    }
+    if (code === "unavailable") {
+      return translate(locale, "cloudSync.errorUnavailable");
+    }
   }
   if (error instanceof Error) {
     try {
@@ -462,7 +816,7 @@ function formatErrorMessage(error: unknown): string {
     }
     return error.message;
   }
-  return "Cloud sync failed";
+  return translate(locale, "cloudSync.errorGeneric");
 }
 
 function applyRemoteSettings(
@@ -471,7 +825,7 @@ function applyRemoteSettings(
 ): void {
   applyingRemote = true;
   try {
-    restorePortableBackupSettings(settings, storage);
+    restorePortableBackupSettings(settings, storage, { replace: true });
     lastKnownLocalHash = sanitizeSettingsForCloud(
       collectPortableBackupSettings(storage),
     ).settingsHash;
@@ -496,29 +850,47 @@ async function writeCloudDoc(
   const sanitized = sanitizeSettingsForCloud(settings);
   const deviceId = getOrCreateDeviceId();
 
+  const createPayload = {
+    ownerId: uid,
+    version: CLOUD_SYNC_SCHEMA_VERSION,
+    settingsJson: sanitized.settingsJson,
+    settingsHash: sanitized.settingsHash,
+    settingsCount: sanitized.settingsCount,
+    deviceId,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  let effectiveMode = mode;
   try {
     if (mode === "create") {
-      await setDoc(docRef, {
-        ownerId: uid,
-        version: CLOUD_SYNC_SCHEMA_VERSION,
-        settingsJson: sanitized.settingsJson,
-        settingsHash: sanitized.settingsHash,
-        settingsCount: sanitized.settingsCount,
-        deviceId,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      await setDoc(docRef, createPayload);
     } else {
-      await updateDoc(docRef, {
-        version: CLOUD_SYNC_SCHEMA_VERSION,
-        settingsJson: sanitized.settingsJson,
-        settingsHash: sanitized.settingsHash,
-        settingsCount: sanitized.settingsCount,
-        deviceId,
-        updatedAt: serverTimestamp(),
-      });
+      try {
+        await updateDoc(docRef, {
+          version: CLOUD_SYNC_SCHEMA_VERSION,
+          settingsJson: sanitized.settingsJson,
+          settingsHash: sanitized.settingsHash,
+          settingsCount: sanitized.settingsCount,
+          deviceId,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (updateError) {
+        if (extractErrorCode(updateError) === "not-found") {
+          effectiveMode = "create";
+          await setDoc(docRef, createPayload);
+        } else {
+          throw updateError;
+        }
+      }
     }
     activeDocExists = true;
+    cachedRemoteDoc = {
+      settings: sanitized.settings,
+      settingsHash: sanitized.settingsHash,
+      updatedAtMs: Date.now(),
+      deviceId,
+    };
     return {
       settingsHash: sanitized.settingsHash,
       updatedAtIso: new Date().toISOString(),
@@ -526,7 +898,7 @@ async function writeCloudDoc(
   } catch (error) {
     return handleFirestoreError(
       error,
-      mode === "create" ? OperationType.CREATE : OperationType.UPDATE,
+      effectiveMode === "create" ? OperationType.CREATE : OperationType.UPDATE,
       path,
     );
   }
@@ -537,6 +909,7 @@ function recordSyncSuccess(
   settingsHash: string,
   updatedAtIso: string,
 ): CloudSyncSnapshot {
+  resetRetryBackoff();
   const currentMeta = readCloudSyncMeta();
   saveCloudSyncMeta({
     enabled: currentMeta.enabled,
@@ -557,6 +930,7 @@ function recordSyncSuccess(
 async function applyReconcileAction(
   bundle: FirebaseBundle,
   uid: string,
+  gen: number,
   action: ReconcileAction,
   remoteUpdatedAtMs?: number,
 ): Promise<CloudSyncSnapshot> {
@@ -570,6 +944,7 @@ async function applyReconcileAction(
       collectPortableBackupSettings(storage),
     ).settingsHash;
     lastKnownLocalHash = localHash;
+    if (activeUid !== uid || sessionGeneration !== gen) return snapshot;
     return recordSyncSuccess(uid, localHash, updatedAtIso);
   }
 
@@ -578,6 +953,7 @@ async function applyReconcileAction(
     const updatedAtIso = remoteUpdatedAtMs
       ? new Date(remoteUpdatedAtMs).toISOString()
       : new Date().toISOString();
+    if (activeUid !== uid || sessionGeneration !== gen) return snapshot;
     return recordSyncSuccess(uid, action.settingsHash, updatedAtIso);
   }
 
@@ -589,7 +965,7 @@ async function applyReconcileAction(
       activeDocExists ? "update" : "create",
       action.settings,
     );
-    if (activeUid !== uid) return snapshot;
+    if (activeUid !== uid || sessionGeneration !== gen) return snapshot;
     return recordSyncSuccess(uid, pushed.settingsHash, pushed.updatedAtIso);
   }
 
@@ -599,7 +975,7 @@ async function applyReconcileAction(
     activeDocExists ? "update" : "create",
     action.settings,
   );
-  if (activeUid !== uid) return snapshot;
+  if (activeUid !== uid || sessionGeneration !== gen) return snapshot;
   lastKnownLocalHash = pushed.settingsHash;
   return recordSyncSuccess(uid, pushed.settingsHash, pushed.updatedAtIso);
 }
@@ -614,21 +990,34 @@ function detachDocListener(): void {
   docListenerGeneration += 1;
   unsubDoc?.();
   unsubDoc = undefined;
+  cachedRemoteDoc = null;
 }
 
 async function attachDocListener(uid: string): Promise<void> {
   detachDocListener();
   const generation = docListenerGeneration;
+  const sessGen = sessionGeneration;
   const meta = readCloudSyncMeta();
   if (!meta.enabled) {
     patchSnapshot({ status: "idle", enabled: false }, ["error"]);
+    ensurePollingState();
     return;
   }
 
   const bundle = await loadFirebaseBundle();
-  if (activeUid !== uid || docListenerGeneration !== generation) return;
+  if (
+    activeUid !== uid ||
+    docListenerGeneration !== generation ||
+    sessionGeneration !== sessGen
+  )
+    return;
   const firestore = await bundle.loadFirestore();
-  if (activeUid !== uid || docListenerGeneration !== generation) return;
+  if (
+    activeUid !== uid ||
+    docListenerGeneration !== generation ||
+    sessionGeneration !== sessGen
+  )
+    return;
 
   const { OperationType, handleFirestoreError } = bundle;
   const { db, doc, onSnapshot } = firestore;
@@ -640,14 +1029,25 @@ async function attachDocListener(uid: string): Promise<void> {
   unsubDoc = onSnapshot(
     docRef,
     (docSnap) => {
-      if (activeUid !== uid || docListenerGeneration !== generation) return;
+      if (
+        activeUid !== uid ||
+        docListenerGeneration !== generation ||
+        sessionGeneration !== sessGen
+      )
+        return;
       if (docSnap.metadata.hasPendingWrites) return;
       const exists = docSnap.exists();
       const data = exists ? docSnap.data() : undefined;
       void enqueueReconcile(async () => {
-        if (activeUid !== uid || docListenerGeneration !== generation) return;
+        if (
+          activeUid !== uid ||
+          docListenerGeneration !== generation ||
+          sessionGeneration !== sessGen
+        )
+          return;
         activeDocExists = exists;
         const remote = exists && data ? parseRemoteDoc(data) : null;
+        cachedRemoteDoc = remote;
         const currentMeta = readCloudSyncMeta();
         const metaForUser = currentMeta.uid === uid ? currentMeta : undefined;
         const localSettings = collectPortableBackupSettings(localStorage);
@@ -663,10 +1063,19 @@ async function attachDocListener(uid: string): Promise<void> {
             lastSyncedAtMs && !Number.isNaN(lastSyncedAtMs)
               ? lastSyncedAtMs
               : undefined,
+          localModifiedAtMs: metaForUser?.localModifiedAtMs,
         });
 
-        await applyReconcileAction(bundle, uid, action, remote?.updatedAtMs);
+        await applyReconcileAction(
+          bundle,
+          uid,
+          sessGen,
+          action,
+          remote?.updatedAtMs,
+        );
       }).catch((error: unknown) => {
+        if (activeUid !== uid || sessionGeneration !== sessGen) return;
+        recordAutoRetryFailure(error);
         recordDiagnostic("warn", "cloud-sync.firestore.apply", error);
         patchSnapshot({
           status: "error",
@@ -675,10 +1084,12 @@ async function attachDocListener(uid: string): Promise<void> {
       });
     },
     (error) => {
-      if (docListenerGeneration !== generation) return;
+      if (docListenerGeneration !== generation || sessionGeneration !== sessGen)
+        return;
       try {
         handleFirestoreError(error, OperationType.GET, path);
       } catch (wrapped) {
+        recordAutoRetryFailure(wrapped);
         recordDiagnostic("warn", "cloud-sync.firestore.snapshot", wrapped);
         patchSnapshot({
           status: "error",
@@ -687,6 +1098,7 @@ async function attachDocListener(uid: string): Promise<void> {
       }
     },
   );
+  ensurePollingState();
 }
 
 function attachAuthStateListener(bundle: FirebaseBundle): void {
@@ -695,9 +1107,12 @@ function attachAuthStateListener(bundle: FirebaseBundle): void {
   unsubAuth?.();
   unsubAuth = bundle.onAuthStateChanged(bundle.auth, (user) => {
     detachDocListener();
+    sessionGeneration += 1;
+    resetRetryBackoff();
     if (!user) {
       activeUid = null;
       activeDocExists = false;
+      ensurePollingState();
       patchSnapshot(
         {
           status: "signed-out",
@@ -719,6 +1134,7 @@ function attachAuthStateListener(bundle: FirebaseBundle): void {
     activeUid = user.uid;
     activeDocExists = false;
     const refreshedMeta = readCloudSyncMeta();
+    ensurePollingState();
     patchSnapshot(
       {
         status: refreshedMeta.enabled ? "syncing" : "idle",
@@ -736,7 +1152,10 @@ function attachAuthStateListener(bundle: FirebaseBundle): void {
     );
 
     if (refreshedMeta.enabled) {
+      const gen = sessionGeneration;
       void attachDocListener(user.uid).catch((error: unknown) => {
+        if (activeUid !== user.uid || sessionGeneration !== gen) return;
+        recordAutoRetryFailure(error);
         recordDiagnostic("warn", "cloud-sync.firestore.attach", error);
         patchSnapshot({
           status: "error",
@@ -748,14 +1167,31 @@ function attachAuthStateListener(bundle: FirebaseBundle): void {
 }
 
 export async function syncCloudNow(
-  options: { forcePush?: boolean } = {},
+  options: { forcePush?: boolean; source?: "auto" | "manual" } = {},
 ): Promise<CloudSyncSnapshot> {
+  const source = options.source ?? "manual";
+  if (source === "auto") {
+    if (autoRetryHalted || Date.now() < nextRetryAtMs) {
+      return snapshot;
+    }
+  } else {
+    resetRetryBackoff();
+  }
+
   if (syncInFlight) {
     if (options.forcePush) pendingForcePush = true;
+    else pendingSync = true;
     const result = await syncInFlight;
-    if (pendingForcePush && !syncInFlight) {
-      pendingForcePush = false;
-      return syncCloudNow({ forcePush: true });
+    if (!syncInFlight && activeUid) {
+      if (pendingForcePush) {
+        pendingForcePush = false;
+        pendingSync = false;
+        return syncCloudNow({ forcePush: true, source: "manual" });
+      }
+      if (pendingSync) {
+        pendingSync = false;
+        return syncCloudNow({ source: "auto" });
+      }
     }
     return result;
   }
@@ -774,24 +1210,33 @@ export async function syncCloudNow(
       }
 
       const uid = currentUser.uid;
+      const gen = sessionGeneration;
       patchSnapshot({ status: "syncing", enabled: true }, ["error"]);
       const path = `${CLOUD_SYNC_COLLECTION}/${uid}`;
 
       try {
-        const { db, doc, getDoc } = await bundle.loadFirestore();
-        const docRef = doc(db, CLOUD_SYNC_COLLECTION, uid);
-        let docSnap;
-        try {
-          docSnap = await getDoc(docRef);
-        } catch (error) {
-          throw bundle.handleFirestoreError(
-            error,
-            bundle.OperationType.GET,
-            path,
-          );
+        let remote: RemoteCloudSyncDoc | null;
+        if (source === "auto" && !options.forcePush && cachedRemoteDoc) {
+          remote = cachedRemoteDoc;
+        } else {
+          const { db, doc, getDoc } = await bundle.loadFirestore();
+          if (activeUid !== uid || sessionGeneration !== gen) return snapshot;
+          const docRef = doc(db, CLOUD_SYNC_COLLECTION, uid);
+          let docSnap;
+          try {
+            docSnap = await getDoc(docRef);
+          } catch (error) {
+            throw bundle.handleFirestoreError(
+              error,
+              bundle.OperationType.GET,
+              path,
+            );
+          }
+          if (activeUid !== uid || sessionGeneration !== gen) return snapshot;
+          activeDocExists = docSnap.exists();
+          remote = docSnap.exists() ? parseRemoteDoc(docSnap.data()) : null;
+          cachedRemoteDoc = remote;
         }
-        activeDocExists = docSnap.exists();
-        const remote = docSnap.exists() ? parseRemoteDoc(docSnap.data()) : null;
         const metaForUser = meta.uid === uid ? meta : undefined;
         const lastSyncedAtMs = metaForUser?.lastSyncedAt
           ? Date.parse(metaForUser.lastSyncedAt)
@@ -804,15 +1249,19 @@ export async function syncCloudNow(
             lastSyncedAtMs && !Number.isNaN(lastSyncedAtMs)
               ? lastSyncedAtMs
               : undefined,
+          localModifiedAtMs: metaForUser?.localModifiedAtMs,
           forcePush: options.forcePush,
         });
         return await applyReconcileAction(
           bundle,
           uid,
+          gen,
           action,
           remote?.updatedAtMs,
         );
       } catch (error) {
+        if (activeUid !== uid || sessionGeneration !== gen) return snapshot;
+        recordAutoRetryFailure(error);
         recordDiagnostic("warn", "cloud-sync.firestore.sync", error);
         return patchSnapshot({
           status: "error",
@@ -831,8 +1280,10 @@ export async function setCloudSyncEnabled(enabled: boolean): Promise<void> {
   const meta = readCloudSyncMeta();
   saveCloudSyncMeta({ ...meta, enabled });
   patchSnapshot({ enabled }, ["error"]);
+  ensurePollingState();
   if (!activeUid) return;
   if (enabled) {
+    resetRetryBackoff();
     await attachDocListener(activeUid);
   } else {
     detachDocListener();
@@ -855,10 +1306,7 @@ export async function signInCloudSyncWithGoogle(): Promise<CloudSyncSnapshot> {
     await bundle.signInWithPopup(bundle.auth, bundle.googleProvider);
     return snapshot;
   } catch (error) {
-    const code =
-      error && typeof error === "object" && "code" in error
-        ? String((error as { code?: unknown }).code ?? "")
-        : "";
+    const code = extractErrorCode(error);
     recordDiagnostic("warn", "cloud-sync.auth.sign-in", error);
     const needsBrowserSignIn = POPUP_FALLBACK_CODES.has(code);
     return patchSnapshot({
@@ -869,12 +1317,41 @@ export async function signInCloudSyncWithGoogle(): Promise<CloudSyncSnapshot> {
   }
 }
 
-export async function signOutCloudSync(): Promise<void> {
+function clearLocalSessionState(): void {
   if (typeof window !== "undefined") window.clearTimeout(pushDebounceTimer);
+  pushDebounceTimer = undefined;
+  stopPolling();
+  sessionGeneration += 1;
   detachDocListener();
   activeUid = null;
   activeDocExists = false;
+  pendingForcePush = false;
+  pendingSync = false;
   lastKnownLocalHash = "";
+  cachedRemoteDoc = null;
+  resetRetryBackoff();
+}
+
+export async function resetCloudSyncSession(): Promise<void> {
+  clearLocalSessionState();
+  const currentMeta = readCloudSyncMeta();
+  try {
+    if (firebaseBundlePromise) {
+      const bundle = await loadFirebaseBundle();
+      await bundle.signOut(bundle.auth);
+    }
+  } catch (error) {
+    recordDiagnostic("warn", "cloud-sync.auth.reset", error);
+  }
+  setSnapshot({
+    status: "signed-out",
+    enabled: currentMeta.enabled,
+    user: null,
+  });
+}
+
+export async function signOutCloudSync(): Promise<void> {
+  clearLocalSessionState();
   const currentMeta = readCloudSyncMeta();
   saveCloudSyncMeta({ enabled: currentMeta.enabled });
   try {
@@ -896,9 +1373,11 @@ export function startAutoCloudSync(): () => void {
   if (typeof window === "undefined") return () => {};
 
   const initialMeta = readCloudSyncMeta();
-  lastKnownLocalHash = sanitizeSettingsForCloud(
-    collectPortableBackupSettings(localStorage),
-  ).settingsHash;
+  if (initialMeta.uid) {
+    lastKnownLocalHash = sanitizeSettingsForCloud(
+      collectPortableBackupSettings(localStorage),
+    ).settingsHash;
+  }
   patchSnapshot({
     enabled: initialMeta.enabled,
     ...(initialMeta.lastSyncedAt
@@ -906,24 +1385,40 @@ export function startAutoCloudSync(): () => void {
       : {}),
   });
 
+  const markLocalModified = (nextHash: string) => {
+    const meta = readCloudSyncMeta();
+    if (meta.uid && nextHash !== lastKnownLocalHash) {
+      saveCloudSyncMeta({ ...meta, localModifiedAtMs: Date.now() });
+    }
+  };
+
   const scheduleLocalPush = (delayMs = LOCAL_PUSH_DEBOUNCE_MS) => {
     window.clearTimeout(pushDebounceTimer);
+    if (autoRetryHalted) return;
+    const waitMs = Math.max(delayMs, retryBackoffMs);
     pushDebounceTimer = window.setTimeout(() => {
-      if (!activeUid || applyingRemote || navigator.onLine === false) return;
+      if (
+        !activeUid ||
+        applyingRemote ||
+        navigator.onLine === false ||
+        autoRetryHalted
+      )
+        return;
       if (!readCloudSyncMeta().enabled) return;
       const nextHash = sanitizeSettingsForCloud(
         collectPortableBackupSettings(localStorage),
       ).settingsHash;
       if (nextHash !== lastKnownLocalHash) {
-        void syncCloudNow();
+        markLocalModified(nextHash);
+        void syncCloudNow({ source: "auto" });
       }
-    }, delayMs);
+    }, waitMs);
   };
 
   let disposed = false;
-  // Only download the Firebase SDK after boot when the user has previously
-  // signed in with Cloud Sync enabled; signed-out visitors load it on demand.
-  if (initialMeta.uid && initialMeta.enabled) {
+  // Load Firebase Auth when a user has previously signed in; attaching the
+  // Firestore listener stays gated on `enabled` inside attachAuthStateListener.
+  if (initialMeta.uid) {
     void loadFirebaseBundle()
       .then((bundle) => {
         if (disposed) return;
@@ -944,18 +1439,25 @@ export function startAutoCloudSync(): () => void {
     if (applyingRemote) return;
     scheduleLocalPush(LOCAL_PUSH_DEBOUNCE_MS);
   };
-  const onOnline = () => scheduleLocalPush(400);
+  const onOnline = () => {
+    resetRetryBackoff();
+    scheduleLocalPush(400);
+  };
   const flushIfDirty = () => {
     if (
       activeUid &&
       !applyingRemote &&
       navigator.onLine !== false &&
-      readCloudSyncMeta().enabled
+      readCloudSyncMeta().enabled &&
+      !autoRetryHalted
     ) {
       const nextHash = sanitizeSettingsForCloud(
         collectPortableBackupSettings(localStorage),
       ).settingsHash;
-      if (nextHash !== lastKnownLocalHash) void syncCloudNow();
+      if (nextHash !== lastKnownLocalHash) {
+        markLocalModified(nextHash);
+        void syncCloudNow({ source: "auto" });
+      }
     }
   };
   const onVisibilityChange = () => {
@@ -966,13 +1468,14 @@ export function startAutoCloudSync(): () => void {
     }
   };
 
-  const pollId = window.setInterval(() => {
+  pollCallback = () => {
     if (
       !activeUid ||
       applyingRemote ||
       document.visibilityState !== "visible" ||
       navigator.onLine === false ||
-      !readCloudSyncMeta().enabled
+      !readCloudSyncMeta().enabled ||
+      autoRetryHalted
     ) {
       return;
     }
@@ -980,15 +1483,19 @@ export function startAutoCloudSync(): () => void {
       collectPortableBackupSettings(localStorage),
     ).settingsHash;
     if (nextHash !== lastKnownLocalHash) {
+      markLocalModified(nextHash);
       scheduleLocalPush(600);
     }
-  }, LOCAL_POLL_INTERVAL_MS);
+  };
+  ensurePollingState();
 
   const domainEvents = [
     "gys-activity-change",
     "gys-favorites-change",
     "gys-reminder-change",
     "gys-literature-progress-change",
+    "gys-kidung-playlists-change",
+    "gys-midi-playlist-change",
   ];
   window.addEventListener("storage", onStorage);
   window.addEventListener("online", onOnline);
@@ -1000,8 +1507,9 @@ export function startAutoCloudSync(): () => void {
 
   return () => {
     disposed = true;
+    pollCallback = undefined;
     window.clearTimeout(pushDebounceTimer);
-    window.clearInterval(pollId);
+    stopPolling();
     detachDocListener();
     unsubAuth?.();
     unsubAuth = undefined;

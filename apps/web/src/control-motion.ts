@@ -22,7 +22,6 @@ export function installControlMotion(): () => void {
   const running = new Map<HTMLElement, Animation>();
   const pressed = new Set<HTMLElement>();
   let spotlightRaf = 0;
-  let pendingSpotlight: { el: HTMLElement; x: number; y: number } | null = null;
 
   document.documentElement.classList.add("has-control-motion");
 
@@ -87,9 +86,13 @@ export function installControlMotion(): () => void {
     pressed.clear();
   };
 
-  let rectCache = new WeakMap<HTMLElement, { rect: DOMRect; ts: number }>();
+  let scrollEpoch = 0;
+  const rectCache = new WeakMap<
+    HTMLElement,
+    { rect: DOMRect; ts: number; epoch: number }
+  >();
   const clearRectCache = () => {
-    rectCache = new WeakMap();
+    scrollEpoch += 1;
   };
   window.addEventListener("scroll", clearRectCache, {
     capture: true,
@@ -97,6 +100,8 @@ export function installControlMotion(): () => void {
   });
   window.addEventListener("resize", clearRectCache, { passive: true });
 
+  let pendingRaw: { target: Element | null; x: number; y: number } | null =
+    null;
   const onPointerMove = (event: PointerEvent) => {
     if (
       reduced.matches ||
@@ -104,36 +109,44 @@ export function installControlMotion(): () => void {
       event.pointerType !== "mouse"
     )
       return;
-    const target =
-      event.target instanceof Element
-        ? event.target.closest<HTMLElement>(SPOTLIGHT_SELECTOR)
-        : null;
-    if (!target) return;
-    pendingSpotlight = { el: target, x: event.clientX, y: event.clientY };
+    pendingRaw = {
+      target: event.target instanceof Element ? event.target : null,
+      x: event.clientX,
+      y: event.clientY,
+    };
     if (spotlightRaf) return;
     spotlightRaf = window.requestAnimationFrame(() => {
       spotlightRaf = 0;
-      const item = pendingSpotlight;
-      pendingSpotlight = null;
-      if (!item || !item.el.isConnected) return;
+      const item = pendingRaw;
+      pendingRaw = null;
+      if (!item?.target) return;
+      const el = item.target.closest<HTMLElement>(SPOTLIGHT_SELECTOR);
+      if (!el || !el.isConnected) return;
       const now = performance.now();
-      let cached = rectCache.get(item.el);
-      if (!cached || now - cached.ts > 150) {
-        cached = { rect: item.el.getBoundingClientRect(), ts: now };
-        rectCache.set(item.el, cached);
+      let cached = rectCache.get(el);
+      if (!cached || cached.epoch !== scrollEpoch || now - cached.ts > 150) {
+        cached = {
+          rect: el.getBoundingClientRect(),
+          ts: now,
+          epoch: scrollEpoch,
+        };
+        rectCache.set(el, cached);
       }
-      item.el.style.setProperty(
-        "--pointer-x",
-        `${item.x - cached.rect.left}px`,
-      );
-      item.el.style.setProperty("--pointer-y", `${item.y - cached.rect.top}px`);
+      el.style.setProperty("--pointer-x", `${item.x - cached.rect.left}px`);
+      el.style.setProperty("--pointer-y", `${item.y - cached.rect.top}px`);
     });
   };
 
+  const openDetails = new Set<HTMLDetailsElement>();
   const syncDisclosure = (details: HTMLDetailsElement) => {
     for (const child of details.children) {
       if (child.tagName === "SUMMARY") continue;
       if (child instanceof HTMLElement) child.inert = !details.open;
+    }
+    if (details.open && details.matches(DISMISSABLE_DETAILS_SELECTOR)) {
+      openDetails.add(details);
+    } else {
+      openDetails.delete(details);
     }
   };
 
@@ -151,24 +164,26 @@ export function installControlMotion(): () => void {
   };
 
   const dismiss = (event: PointerEvent | KeyboardEvent) => {
-    if (event.defaultPrevented) return;
+    if (event.defaultPrevented || openDetails.size === 0) return;
     const escape = event instanceof KeyboardEvent && event.key === "Escape";
     if (event instanceof KeyboardEvent && !escape) return;
-    document
-      .querySelectorAll<HTMLDetailsElement>(DISMISSABLE_DETAILS_SELECTOR)
-      .forEach((details) => {
-        const containsTarget =
-          event.target instanceof Node && details.contains(event.target);
-        if (!escape && containsTarget) return;
-        details.open = false;
-        syncDisclosure(details);
-        if (escape && containsTarget) {
-          event.preventDefault();
-          details
-            .querySelector<HTMLElement>(":scope > summary")
-            ?.focus({ preventScroll: true });
-        }
-      });
+    for (const details of [...openDetails]) {
+      if (!details.isConnected || !details.open) {
+        openDetails.delete(details);
+        continue;
+      }
+      const containsTarget =
+        event.target instanceof Node && details.contains(event.target);
+      if (!escape && containsTarget) continue;
+      details.open = false;
+      syncDisclosure(details);
+      if (escape && containsTarget) {
+        event.preventDefault();
+        details
+          .querySelector<HTMLElement>(":scope > summary")
+          ?.focus({ preventScroll: true });
+      }
+    }
   };
 
   document.addEventListener("pointerdown", press);

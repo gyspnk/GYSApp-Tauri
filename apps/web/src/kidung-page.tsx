@@ -1,10 +1,10 @@
-import { loadMusicLock as loadPinnedMusicLock } from "./music-assets.js";
 import {
   loadCoreHymns,
   loadCoreHymnMetadata,
+  getCachedCoreHymns,
   getCachedCoreHymnMetadata,
 } from "./hymn-payloads.js";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { preloadable } from "./preloadable.js";
 import {
   Navigate,
@@ -38,10 +38,25 @@ const HymnPlaylistPage = preloadable(() =>
     default: module.HymnPlaylistPage,
   })),
 );
+let cachedMusicLock: UpstreamMusicLock | undefined;
+function warmMusicLock(): Promise<UpstreamMusicLock | undefined> {
+  if (cachedMusicLock) return Promise.resolve(cachedMusicLock);
+  return import("./music-assets.js")
+    .then((module) => module.loadMusicLock())
+    .then((lock) => {
+      cachedMusicLock = lock;
+      return lock;
+    })
+    .catch(() => undefined);
+}
 export const preloadKidungCatalog = HymnCatalog.preload;
 export function preloadKidungView(path: string): Promise<unknown> {
   if (path.split(/[?#]/)[0]?.startsWith("/kidung/"))
-    return Promise.all([HymnDetail.preload(), loadCoreHymns()]);
+    return Promise.all([
+      HymnDetail.preload(),
+      loadCoreHymns(),
+      warmMusicLock(),
+    ]);
   const section = new URLSearchParams(path.split("?")[1]).get("section");
   return section === "playlist"
     ? HymnPlaylistPage.preload()
@@ -51,7 +66,6 @@ export function preloadKidungView(path: string): Promise<unknown> {
 // Retain the last successful catalog across reader/list navigation. Installed
 // collections still refresh in the background and on asset-change events.
 const catalogCache = new Map<() => Promise<HymnMetadata[]>, HymnMetadata[]>();
-let cachedMusicLock: UpstreamMusicLock | undefined;
 
 function hasSavedBookIn(
   items: readonly HymnMetadata[],
@@ -69,7 +83,9 @@ function useHymnData<T extends HymnMetadata>(
     const cached = (catalogCache.get(loadCore) ??
       (loadCore === loadCoreHymnMetadata
         ? getCachedCoreHymnMetadata()
-        : undefined)) as T[] | undefined;
+        : (loadCore as unknown) === loadCoreHymns
+          ? getCachedCoreHymns()
+          : undefined)) as T[] | undefined;
     return cached && hasSavedBookIn(cached, readStoredCollection())
       ? { status: "ready", items: cached }
       : { status: "loading" };
@@ -100,9 +116,15 @@ function useHymnData<T extends HymnMetadata>(
       ])
         .then(([core, distributed]) => {
           if (!controller.signal.aborted && current === generation) {
-            const items = [...core, ...parse({ items: distributed })];
+            const extra =
+              distributed.length > 0 ? parse({ items: distributed }) : [];
+            const items = extra.length > 0 ? [...core, ...extra] : core;
             catalogCache.set(loadCore, items);
-            setCatalog({ status: "ready", items });
+            setCatalog((prev) =>
+              prev.status === "ready" && prev.items === items
+                ? prev
+                : { status: "ready", items },
+            );
           }
         })
         .catch((error: unknown) => {
@@ -128,18 +150,15 @@ function useHymnData<T extends HymnMetadata>(
     };
   }, [loadCore, parse, reload]);
   useEffect(() => {
-    if (!loadMusicLock) return;
+    if (!loadMusicLock || cachedMusicLock) {
+      if (loadMusicLock && cachedMusicLock)
+        setMusicLock((prev) => prev ?? cachedMusicLock);
+      return;
+    }
     const controller = new AbortController();
-    void loadPinnedMusicLock()
-      .then((lock) => {
-        if (!controller.signal.aborted) {
-          cachedMusicLock = lock;
-          setMusicLock(lock);
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setMusicLock(undefined);
-      });
+    void warmMusicLock().then((lock) => {
+      if (!controller.signal.aborted) setMusicLock(lock);
+    });
     return () => controller.abort();
   }, [loadMusicLock]);
   return {
@@ -181,7 +200,7 @@ function KidungReaderDataPage({
     },
     [],
   );
-  const toggleRailCollapsed = () => {
+  const toggleRailCollapsed = useCallback(() => {
     const next = !railCollapsed;
     const activeEl = document.activeElement;
     const fromToggle =
@@ -227,7 +246,7 @@ function KidungReaderDataPage({
           ?.focus(),
       );
     }
-  };
+  }, [railCollapsed]);
   const split =
     catalog.status === "ready"
       ? splitHymnFallback(
@@ -312,20 +331,13 @@ function KidungCatalogDataPage({
   locale: Locale;
   playlist: boolean;
 }) {
-  const { catalog, musicLock, retry } = useHymnData(
-    !playlist,
+  const { catalog, retry } = useHymnData(
+    false,
     loadCoreHymnMetadata,
     parseHymnMetadata,
   );
   if (playlist) return <HymnPlaylistPage locale={locale} catalog={catalog} />;
-  return (
-    <HymnCatalog
-      locale={locale}
-      state={catalog}
-      onRetry={retry}
-      {...(musicLock ? { musicLock } : {})}
-    />
-  );
+  return <HymnCatalog locale={locale} state={catalog} onRetry={retry} />;
 }
 
 export function KidungPage({ locale }: { locale: Locale }) {
@@ -333,14 +345,44 @@ export function KidungPage({ locale }: { locale: Locale }) {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const section = searchParams.get("section");
-  // Remember the visit: the chord cache is only verified on startup for a
-  // reader who has actually opened the songbook (see App.tsx).
+  // Remember the visit: chord sync and optional SoundFont warming only run
+  // for a reader who has actually opened the songbook.
   useEffect(() => {
     try {
       window.localStorage.setItem("gys-kidung-visited", "1");
     } catch {
-      // Private mode: the startup sync simply stays off.
+      // Private mode: startup sync simply stays off.
     }
+    if (
+      !import.meta.env.PROD ||
+      typeof navigator === "undefined" ||
+      !("serviceWorker" in navigator)
+    )
+      return;
+    const connection = (
+      navigator as Navigator & {
+        connection?: { saveData?: boolean; effectiveType?: string };
+      }
+    ).connection;
+    if (connection?.saveData || connection?.effectiveType === "2g") return;
+    const warm = () => {
+      void navigator.serviceWorker.ready
+        .then((ready) =>
+          ready.active?.postMessage({ type: "gys-cache-optional" }),
+        )
+        .catch(() => undefined);
+    };
+    const idle =
+      typeof window.requestIdleCallback === "function"
+        ? window.requestIdleCallback(warm, { timeout: 4000 })
+        : undefined;
+    const timer =
+      idle === undefined ? window.setTimeout(warm, 1500) : undefined;
+    return () => {
+      if (idle !== undefined && typeof window.cancelIdleCallback === "function")
+        window.cancelIdleCallback(idle);
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
   }, []);
   if (!songId && section === "settings")
     return <Navigate to="/lainnya?section=kidung" replace />;

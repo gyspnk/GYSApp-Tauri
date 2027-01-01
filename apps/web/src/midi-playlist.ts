@@ -19,6 +19,7 @@ const controller = new MidiPlaylistController();
 let hydrated = false;
 let revision = 0;
 let stableSnapshot: MidiPlaylist = controller.snapshot();
+let cloudSyncBound = false;
 const listeners = new Set<() => void>();
 
 function notifyPlaylist(): void {
@@ -44,7 +45,7 @@ function receivePlaylist(event: StorageEvent): void {
 
 function openBackupDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(IDB_DB, 1);
+    const request = indexedDB.open(IDB_DB);
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(IDB_STORE)) {
         request.result.createObjectStore(IDB_STORE);
@@ -52,6 +53,7 @@ function openBackupDb(): Promise<IDBDatabase> {
     };
     request.onsuccess = () => {
       const db = request.result;
+      db.onversionchange = () => db.close();
       if (db.objectStoreNames.contains(IDB_STORE)) {
         resolve(db);
       } else {
@@ -63,7 +65,10 @@ function openBackupDb(): Promise<IDBDatabase> {
             retry.result.createObjectStore(IDB_STORE);
           }
         };
-        retry.onsuccess = () => resolve(retry.result);
+        retry.onsuccess = () => {
+          retry.result.onversionchange = () => retry.result.close();
+          resolve(retry.result);
+        };
         retry.onerror = () => reject(retry.error);
         retry.onblocked = () => reject(new Error("IndexedDB upgrade blocked"));
       }
@@ -155,6 +160,10 @@ export function getAutoNextMode(): AutoNextMode {
 function hydrate(): void {
   if (hydrated || typeof window === "undefined") return;
   hydrated = true;
+  if (!cloudSyncBound) {
+    cloudSyncBound = true;
+    window.addEventListener("gys-cloud-sync-applied", receiveCloudSyncApplied);
+  }
   let serialized: string | null = null;
   try {
     serialized = localStorage.getItem(STORAGE_KEY);
@@ -212,6 +221,19 @@ function persist(): void {
 export function getMidiPlaylist(): MidiPlaylist {
   hydrate();
   return stableSnapshot;
+}
+
+function receiveCloudSyncApplied(): void {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    controller.import(raw ?? JSON.stringify({ version: 1, items: [] }));
+    revision++;
+    hydrated = true;
+    stableSnapshot = controller.snapshot();
+    notifyPlaylist();
+  } catch {
+    // Preserve last valid queue on corrupt storage.
+  }
 }
 
 export function subscribeMidiPlaylist(listener: () => void): () => void {

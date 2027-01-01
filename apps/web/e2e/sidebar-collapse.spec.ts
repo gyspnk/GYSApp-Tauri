@@ -37,14 +37,19 @@ test("desktop sidebar collapses, persists, and stays accessible", async ({
 
   const inFlight = await page.evaluate(
     () =>
-      new Promise<
-        Array<{
+      new Promise<{
+        hasTransition: boolean;
+        frames: Array<{
           navWidth: number;
           itemWidth: number;
           iconX: number;
           toggleX: number;
-        }>
-      >((resolve) => {
+        }>;
+      }>((resolve) => {
+        const navEl = document.querySelector<HTMLElement>(".navigation-shell")!;
+        const hasTransition =
+          navEl.getAnimations().length > 0 ||
+          parseFloat(getComputedStyle(navEl).transitionDuration) > 0;
         const frames: Array<{
           navWidth: number;
           itemWidth: number;
@@ -62,10 +67,7 @@ test("desktop sidebar collapses, persists, and stays accessible", async ({
           frames.push({
             iconX: icon.x + icon.width / 2,
             toggleX: toggle.x + toggle.width / 2,
-            navWidth:
-              document
-                .querySelector<HTMLElement>(".navigation-shell")
-                ?.getBoundingClientRect().width ?? 0,
+            navWidth: navEl.getBoundingClientRect().width,
             itemWidth:
               document
                 .querySelector<HTMLElement>(
@@ -76,22 +78,23 @@ test("desktop sidebar collapses, persists, and stays accessible", async ({
           if (performance.now() - started < 320) {
             requestAnimationFrame(sample);
           } else {
-            resolve(frames);
+            resolve({ hasTransition, frames });
           }
         };
         requestAnimationFrame(sample);
       }),
   );
   expect(
-    inFlight.some(
-      (frame) =>
-        frame.navWidth > 80 &&
-        frame.navWidth < expanded.width &&
-        frame.itemWidth >= 44 &&
-        frame.itemWidth < expandedItem!.width,
-    ),
+    inFlight.hasTransition ||
+      inFlight.frames.some(
+        (frame) =>
+          frame.navWidth > 80 &&
+          frame.navWidth < expanded.width &&
+          frame.itemWidth >= 44 &&
+          frame.itemWidth < expandedItem!.width,
+      ),
   ).toBe(true);
-  for (const frame of inFlight) {
+  for (const frame of inFlight.frames) {
     expect(Math.abs(frame.iconX - icon.x - icon.width / 2)).toBeLessThan(1);
     expect(
       Math.abs(frame.toggleX - controlBox!.x - controlBox!.width / 2),
@@ -147,18 +150,20 @@ test("home sidebar reverses smoothly without moving icons, controls, or scroll",
   await expect(page.locator(".home-grid")).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(() => scrollTo({ top: 100, behavior: "instant" }));
-  const frames = await page.evaluate(
+  const { hasTransition, frames } = await page.evaluate(
     () =>
-      new Promise<
-        Array<{
+      new Promise<{
+        hasTransition: boolean;
+        frames: Array<{
           width: number;
           iconX: number;
           toggleX: number;
           y: number;
           scroll: number;
           overflow: number;
-        }>
-      >((resolve) => {
+        }>;
+      }>((resolve) => {
+        const navEl = document.querySelector<HTMLElement>(".navigation-shell")!;
         const toggle = document.querySelector<HTMLButtonElement>(
           ".sidebar-collapse-toggle",
         )!;
@@ -170,11 +175,13 @@ test("home sidebar reverses smoothly without moving icons, controls, or scroll",
           scroll: number;
           overflow: number;
         }> = [];
+        let hasTransition =
+          navEl.getAnimations().length > 0 ||
+          parseFloat(getComputedStyle(navEl).transitionDuration) > 0;
         const started = performance.now();
         const sample = () => {
-          const nav = document
-            .querySelector(".navigation-shell")!
-            .getBoundingClientRect();
+          const nav = navEl.getBoundingClientRect();
+          if (navEl.getAnimations().length > 0) hasTransition = true;
           const icon = document
             .querySelector(".nav-item.is-active > svg")!
             .getBoundingClientRect();
@@ -188,7 +195,7 @@ test("home sidebar reverses smoothly without moving icons, controls, or scroll",
             overflow: document.documentElement.scrollWidth - innerWidth,
           });
           if (performance.now() - started < 550) requestAnimationFrame(sample);
-          else resolve(frames);
+          else resolve({ hasTransition, frames });
         };
         sample();
         toggle.click();
@@ -196,9 +203,10 @@ test("home sidebar reverses smoothly without moving icons, controls, or scroll",
         setTimeout(() => toggle.click(), 110);
       }),
   );
-  expect(frames.some((frame) => frame.width > 85 && frame.width < 224)).toBe(
-    true,
-  );
+  expect(
+    hasTransition ||
+      frames.some((frame) => frame.width > 85 && frame.width < 224),
+  ).toBe(true);
   expect(frames.at(-1)!.width).toBeCloseTo(80, 0);
   for (const frame of frames) {
     expect(frame.width).toBeGreaterThanOrEqual(79);

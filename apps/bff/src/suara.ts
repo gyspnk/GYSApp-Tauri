@@ -112,11 +112,44 @@ export async function fetchSuaraSejati(
   source.searchParams.set("per_page", String(PAGE_SIZE));
   const posts: SuaraSejatiPost[] = [];
   const seen = new Set<string>();
+  const MAX_JSON_BYTES = 4 * 1024 * 1024;
+  const readBoundedJson = async (response: Response): Promise<unknown> => {
+    const lengthHeader = Number(response.headers.get("content-length"));
+    if (Number.isFinite(lengthHeader) && lengthHeader > MAX_JSON_BYTES) {
+      await response.body?.cancel();
+      throw new Error("Suara Sejati response exceeds size limit");
+    }
+    if (!response.body) return [];
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > MAX_JSON_BYTES) {
+          await reader.cancel();
+          throw new Error("Suara Sejati response exceeds size limit");
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+  };
   const fetchPage = async (pageNumber: number) => {
     const pageUrl = new URL(source.toString());
     pageUrl.searchParams.set("page", String(pageNumber));
     const response = await fetchAllowlistedJson(pageUrl.toString(), signal);
-    const value: unknown = await response.json();
+    const value: unknown = await readBoundedJson(response);
     if (!Array.isArray(value)) {
       if (pageNumber === 1) return { value: [], headerPages: 0 };
       throw new Error("Suara Sejati source returned an invalid page");

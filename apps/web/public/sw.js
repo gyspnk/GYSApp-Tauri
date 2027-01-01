@@ -106,12 +106,17 @@ async function waitForCacheWrites() {
 
 async function clearApplicationCaches() {
   cacheWritesPaused = true;
-  await waitForCacheWrites();
-  const names = await caches.keys();
-  await Promise.all(
-    names.filter(isAppCache).map((name) => caches.delete(name)),
-  );
-  await waitForCacheWrites();
+  try {
+    await waitForCacheWrites();
+    const names = await caches.keys();
+    await Promise.all(
+      names.filter(isAppCache).map((name) => caches.delete(name)),
+    );
+    await waitForCacheWrites();
+  } catch (error) {
+    cacheWritesPaused = false;
+    throw error;
+  }
 }
 
 async function cacheOptional() {
@@ -410,10 +415,25 @@ self.addEventListener("message", (event) => {
   }
 });
 
+function timeoutSignal(ms) {
+  if (
+    typeof AbortSignal !== "undefined" &&
+    typeof AbortSignal.timeout === "function"
+  ) {
+    return AbortSignal.timeout(ms);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  controller.signal.addEventListener("abort", () => clearTimeout(timer), {
+    once: true,
+  });
+  return controller.signal;
+}
+
 async function fetchAndCacheShell(request, waitUntil) {
   const response = await fetch(request, {
     cache: "no-cache",
-    signal: AbortSignal.timeout(4500),
+    signal: timeoutSignal(4500),
   });
   if (response.ok) {
     // Do not overwrite the active offline shell with HTML from a deployment
@@ -437,7 +457,7 @@ function refreshEditorial(request, cache, cacheKey = request) {
   if (existing) return existing;
   const task = fetch(request, {
     cache: "no-cache",
-    signal: AbortSignal.timeout(8000),
+    signal: timeoutSignal(8000),
   })
     .then(async (response) => {
       if (!response.ok) throw new Error(String(response.status));
@@ -464,24 +484,39 @@ self.addEventListener("fetch", (event) => {
       /\.(?:avif|gif|jpe?g|png|webp)(?:$|\?)/i.test(requestUrl.pathname);
     if (!isTjcMedia) return;
     if (cacheWritesPaused) return;
+    let finishWrite = () => {};
+    const writeDone = new Promise((resolve) => {
+      finishWrite = resolve;
+    });
+    if (typeof event.waitUntil === "function") event.waitUntil(writeDone);
     event.respondWith(
-      caches.open(REMOTE_MEDIA_CACHE).then((cache) =>
-        cache.match(event.request).then(async (cached) => {
-          if (cached) {
-            return cached;
-          }
-          const response = await fetch(event.request);
-          if (response.ok && response.type !== "opaque") {
-            try {
-              await putCached(cache, event.request, response.clone());
-              await pruneRemoteMediaCache(cache);
-            } catch {
-              // Storage quota or cache errors must not drop a live image.
+      caches
+        .open(REMOTE_MEDIA_CACHE)
+        .then((cache) =>
+          cache.match(event.request).then(async (cached) => {
+            if (cached) {
+              finishWrite();
+              return cached;
             }
-          }
-          return response;
+            const response = await fetch(event.request);
+            if (response.ok && response.type !== "opaque") {
+              const copy = response.clone();
+              void putCached(cache, event.request, copy)
+                .then(() => pruneRemoteMediaCache(cache))
+                .catch(() => {
+                  // Storage quota or cache errors must not drop a live image.
+                })
+                .finally(finishWrite);
+            } else {
+              finishWrite();
+            }
+            return response;
+          }),
+        )
+        .catch((error) => {
+          finishWrite();
+          throw error;
         }),
-      ),
     );
     return;
   }

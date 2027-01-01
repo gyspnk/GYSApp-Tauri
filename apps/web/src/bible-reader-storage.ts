@@ -17,13 +17,21 @@ export const MAX_CUSTOM_HIGHLIGHT_COLORS = 6;
 
 export function readSavedNumber(key: string, fallback: number): number {
   if (typeof window === "undefined") return fallback;
-  const saved = Number(localStorage.getItem(key));
-  return Number.isInteger(saved) && saved > 0 ? saved : fallback;
+  try {
+    const saved = Number(localStorage.getItem(key));
+    return Number.isInteger(saved) && saved > 0 ? saved : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 export function readSavedVersion(): string {
   if (typeof window === "undefined") return "b_tb";
-  return localStorage.getItem(VERSION_KEY) ?? "b_tb";
+  try {
+    return localStorage.getItem(VERSION_KEY) ?? "b_tb";
+  } catch {
+    return "b_tb";
+  }
 }
 
 export function readStringSet(key: string): Set<string> {

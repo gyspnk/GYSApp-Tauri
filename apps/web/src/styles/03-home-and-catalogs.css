@@ -694,8 +694,6 @@
   font-family: var(--font-reading);
   font-style: italic;
   color: var(--ink-soft);
-  border-left: 3px solid var(--blue);
-  padding-left: 12px;
   overflow-wrap: anywhere;
 }
 

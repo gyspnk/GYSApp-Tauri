@@ -13,6 +13,7 @@ import {
   readSpeechSettings,
 } from "./speech-settings.js";
 import { recordDiagnostic } from "./diagnostics.js";
+import { reportSpeechActivity } from "./media-activity-bus.js";
 
 export type SpeechContext = { path: string; label: string };
 export type SpeechQueueItem = {
@@ -530,6 +531,13 @@ class BrowserSpeechSession {
 
   private patch(next: Partial<SpeechSnapshot>): void {
     this.state = { ...this.state, ...next };
+    reportSpeechActivity(
+      this.state.status,
+      Boolean(
+        (this.state.total > 0 && this.state.status !== "idle") ||
+        this.state.playerOpen,
+      ),
+    );
     for (const listener of this.listeners) listener();
   }
 

@@ -1090,12 +1090,12 @@ test.describe("responsive reader navigation", () => {
     await expect(speechToggle).toBeVisible();
     await expect(speechToggle).toHaveAttribute("aria-expanded", "false");
     await speechToggle.click();
-    const engine = page.getByLabel("Mesin");
+    const engine = page.getByLabel("Sumber suara");
     await expect(engine).toBeVisible();
     await expect(engine.locator("option")).toHaveText([
       "Otomatis",
-      "Edge neural (online)",
-      "TTS lokal",
+      "Suara online",
+      "Suara perangkat",
     ]);
   });
 
@@ -1169,7 +1169,7 @@ test.describe("responsive reader navigation", () => {
         theme: "Pilih Tema",
         appearance: "Tampilan",
         themes: ["Otomatis", "Terang", "Gelap", "AMOLED Gelap", "Sepia Hangat"],
-        engine: "Mesin",
+        engine: "Sumber suara",
         endpoint: "https://... (bawaan)",
       },
       en: {
@@ -1177,7 +1177,7 @@ test.describe("responsive reader navigation", () => {
         theme: "Choose theme",
         appearance: "Appearance",
         themes: ["Automatic", "Light", "Dark", "AMOLED Dark", "Warm Sepia"],
-        engine: "Engine",
+        engine: "Voice source",
         endpoint: "https://... (default)",
       },
       zh: {
@@ -1185,7 +1185,7 @@ test.describe("responsive reader navigation", () => {
         theme: "选择主题",
         appearance: "外观",
         themes: ["自动", "明亮", "深色", "AMOLED 深色", "暖褐"],
-        engine: "引擎",
+        engine: "语音来源",
         endpoint: "https://...（默认）",
       },
     } as const;

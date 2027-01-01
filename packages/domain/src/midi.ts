@@ -71,6 +71,7 @@ export class MidiSession {
       this.patch({ status: "ready" });
     } catch (error) {
       if (this.loadGeneration !== generation) return;
+      this.current = undefined;
       this.patch({
         status: "error",
         error: error instanceof Error ? error.message : "MIDI load failed",
@@ -96,6 +97,7 @@ export class MidiSession {
   }
   public async stop(): Promise<void> {
     if (!this.current) return;
+    this.loadGeneration += 1;
     await this.backend.stop();
     this.patch({ status: "stopped" });
   }
@@ -194,7 +196,9 @@ export class RenderCache {
   }
   public async pin(key: string, pinned: boolean): Promise<void> {
     const entry = this.entries.get(key);
-    if (entry) entry.pinned = pinned;
+    if (!entry || entry.pinned === pinned) return;
+    entry.pinned = pinned;
+    if (!pinned) await this.gc();
   }
   public async gc(): Promise<void> {
     if (this.bytes <= this.limitBytes) return;

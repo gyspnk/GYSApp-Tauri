@@ -1,9 +1,14 @@
 import { execFileSync, spawn } from "node:child_process";
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildCommand, isFresh, newestSource } from "./e2e-one.mjs";
+import {
+  estimateWeight,
+  listSpecFiles,
+  planShards,
+} from "./e2e-shard-plan.mjs";
 import { pnpmInvocation } from "./process-result.mjs";
 
 /**
@@ -105,15 +110,46 @@ const ownPreview = await ensurePreview();
 const outputDir = path.join(webDir, "test-results", "shards");
 await mkdir(outputDir, { recursive: true });
 
+const hasExplicitSpecs = rawArgs.some(
+  (arg) => !arg.startsWith("-") && /\.spec\.ts(?:$|:)/.test(arg),
+);
+const e2eDir = path.join(webDir, "e2e");
+const plannedShards = hasExplicitSpecs
+  ? null
+  : (() => {
+      const files = listSpecFiles(e2eDir);
+      const contents = new Map(
+        files.map((file) => [
+          file,
+          readFileSync(path.join(e2eDir, file), "utf8"),
+        ]),
+      );
+      return planShards(files, shards, (file) =>
+        estimateWeight(file, contents.get(file) ?? ""),
+      ).shards;
+    })();
+
 const runShard = (index) =>
   new Promise((resolve) => {
     const started = Date.now();
+    const shardArgs = plannedShards
+      ? plannedShards[index].map((file) => `e2e/${file}`)
+      : ["--shard", `${index + 1}/${shards}`];
+    if (plannedShards && shardArgs.length === 0) {
+      resolve({
+        index,
+        code: 0,
+        seconds: 0,
+        logPath: path.join(outputDir, `shard-${index + 1}.log`),
+        chunks: [],
+      });
+      return;
+    }
     const invocation = pnpmInvocation([
       "exec",
       "playwright",
       "test",
-      "--shard",
-      `${index + 1}/${shards}`,
+      ...shardArgs,
       "--workers",
       String(workers),
       "--fully-parallel",

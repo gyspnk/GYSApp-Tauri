@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import {
   getCloudSyncSnapshot,
   getStandaloneSignInUrl,
@@ -48,35 +48,57 @@ export function CloudSyncPanel({
           ? formatSyncTime(live.lastSyncedAt, locale)
           : translate(locale, "cloudSync.paused");
 
+  const [signingIn, setSigningIn] = useState(false);
+
   const handleSignIn = async () => {
-    const result = await signInCloudSyncWithGoogle();
-    if (result.status === "error") {
+    if (signingIn) return;
+    setSigningIn(true);
+    try {
+      const result = await signInCloudSyncWithGoogle();
+      if (result.status === "error") {
+        show(translate(locale, "cloudSync.failedToast"));
+      }
+    } catch {
       show(translate(locale, "cloudSync.failedToast"));
+    } finally {
+      setSigningIn(false);
     }
   };
 
   const handleToggleAutoSync = async () => {
     const nextEnabled = !live.enabled;
-    await setCloudSyncEnabled(nextEnabled);
-    show(
-      nextEnabled
-        ? translate(locale, "cloudSync.resumedToast")
-        : translate(locale, "cloudSync.pausedToast"),
-    );
+    try {
+      await setCloudSyncEnabled(nextEnabled);
+      show(
+        nextEnabled
+          ? translate(locale, "cloudSync.resumedToast")
+          : translate(locale, "cloudSync.pausedToast"),
+      );
+    } catch {
+      show(translate(locale, "cloudSync.failedToast"));
+    }
   };
 
   const handleSyncNow = async () => {
-    const result = await syncCloudNow({ forcePush: true });
-    if (result.status === "live") {
-      show(translate(locale, "cloudSync.syncedToast"));
-    } else if (result.status === "error") {
+    try {
+      const result = await syncCloudNow({ forcePush: true });
+      if (result.status === "live") {
+        show(translate(locale, "cloudSync.syncedToast"));
+      } else if (result.status === "error") {
+        show(translate(locale, "cloudSync.failedToast"));
+      }
+    } catch {
       show(translate(locale, "cloudSync.failedToast"));
     }
   };
 
   const handleSignOut = async () => {
-    await signOutCloudSync();
-    show(translate(locale, "cloudSync.signedOutToast"));
+    try {
+      await signOutCloudSync();
+      show(translate(locale, "cloudSync.signedOutToast"));
+    } catch {
+      show(translate(locale, "cloudSync.failedToast"));
+    }
   };
 
   return (
@@ -115,6 +137,7 @@ export function CloudSyncPanel({
               <button
                 className="primary-button"
                 type="button"
+                disabled={signingIn}
                 onClick={() => void handleSignIn()}
               >
                 {translate(locale, "cloudSync.signIn")}

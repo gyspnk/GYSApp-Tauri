@@ -328,6 +328,8 @@ class BrowserKeyValueStore implements PlatformDatabase {
     try {
       await this.run("readwrite", (store) => store.delete(key));
     } catch {
+      // Fallback cleanup below still runs when IndexedDB is unavailable.
+    } finally {
       try {
         localStorage.removeItem(key);
       } catch {
@@ -448,9 +450,9 @@ class BrowserBlobStore implements AtomicBlobStore {
       await this.run("readwrite", (store) => store.put(copy, key));
       persisted = true;
     } catch {
-      // Continue with Cache Storage and the in-memory compatibility fallback.
+      // Fall back to Cache Storage only when IndexedDB write fails.
     }
-    if ("caches" in globalThis) {
+    if (!persisted && "caches" in globalThis) {
       try {
         const cache = await caches.open("gysapp-blobs");
         await cache.put(
@@ -495,10 +497,13 @@ function createSpeechProviders(): SpeechProvider[] {
   return [edgeSpeech, speech];
 }
 
+let cachedBrowserPlatformServices: PlatformServices | undefined;
+
 export function createBrowserPlatformServices(): PlatformServices {
+  if (cachedBrowserPlatformServices) return cachedBrowserPlatformServices;
   const speech = createSpeechProviders();
   const database = new BrowserKeyValueStore();
-  return {
+  cachedBrowserPlatformServices = {
     hasCapability(capability) {
       if (capability === "speech")
         return (
@@ -539,6 +544,7 @@ export function createBrowserPlatformServices(): PlatformServices {
     },
     now: () => Date.now(),
   };
+  return cachedBrowserPlatformServices;
 }
 
 /**

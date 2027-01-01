@@ -246,17 +246,29 @@ export function removeLiteratureProgress(id: string): void {
 
   if (hadCurrent) {
     delete current[id];
-    localStorage.setItem(LITERATURE_PROGRESS_KEY, JSON.stringify(current));
+    try {
+      localStorage.setItem(LITERATURE_PROGRESS_KEY, JSON.stringify(current));
+    } catch {
+      // Ignore quota or restricted storage write failures.
+    }
   }
   if (hadLegacy) {
     delete legacy[id];
-    localStorage.setItem(LEGACY_PROGRESS_KEY, JSON.stringify(legacy));
+    try {
+      localStorage.setItem(LEGACY_PROGRESS_KEY, JSON.stringify(legacy));
+    } catch {
+      // Ignore quota or restricted storage write failures.
+    }
   }
 
   const pagePrefix = `gys-pdf-page:literature:${id}:`;
-  for (let index = localStorage.length - 1; index >= 0; index -= 1) {
-    const key = localStorage.key(index);
-    if (key?.startsWith(pagePrefix)) localStorage.removeItem(key);
+  try {
+    for (let index = localStorage.length - 1; index >= 0; index -= 1) {
+      const key = localStorage.key(index);
+      if (key?.startsWith(pagePrefix)) localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore restricted storage cleanup errors.
   }
   pendingProgress.delete(id);
   window.dispatchEvent(new CustomEvent(CHANGE_EVENT));

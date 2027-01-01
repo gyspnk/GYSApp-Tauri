@@ -234,6 +234,12 @@ describe("BibleRepository", () => {
       ),
     ).toEqual(["43:3:16"]);
     expect(
+      (await repository.search("Yoh 3:16")).map((verse) => verse.id),
+    ).toEqual(["43:3:16"]);
+    expect(
+      (await repository.search("Yoh. 3:16")).map((verse) => verse.id),
+    ).toEqual(["43:3:16"]);
+    expect(
       await repository.search("Yohanes 3:16", { testament: "old" }),
     ).toEqual([]);
   });

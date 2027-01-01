@@ -188,9 +188,38 @@ export function FaithPage({ locale }: { locale: Locale }) {
   const faithOpenerRef = useRef<HTMLElement | null>(null);
   const noteDialogRef = useRef<HTMLDivElement | null>(null);
   const noteOpenerRef = useRef<HTMLElement | null>(null);
+  const pdfSourcesRef = useRef<HTMLDetailsElement | null>(null);
   const modalCloseTimerRef = useRef<number | undefined>(undefined);
   const noteCloseTimerRef = useRef<number | undefined>(undefined);
   const flashTimerRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    if (!pdfRead) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const details = pdfSourcesRef.current;
+      if (!details?.open) return;
+      if (event.target instanceof Node && !details.contains(event.target)) {
+        details.open = false;
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      const details = pdfSourcesRef.current;
+      if (!details?.open) return;
+      event.preventDefault();
+      event.stopPropagation();
+      details.open = false;
+      details.querySelector<HTMLElement>("summary")?.focus({
+        preventScroll: true,
+      });
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [pdfRead]);
 
   useEffect(() => {
     return () => {
@@ -551,12 +580,6 @@ export function FaithPage({ locale }: { locale: Locale }) {
                     aria-label={translate(locale, "faith.noteLabel", {
                       number: item.number,
                     })}
-                    onPointerEnter={() =>
-                      void import("./pdf.js").catch(() => undefined)
-                    }
-                    onFocus={() =>
-                      void import("./pdf.js").catch(() => undefined)
-                    }
                     onClick={() => toggleSelected(item.number)}
                   >
                     <span className="faith-number" aria-hidden="true">
@@ -642,6 +665,12 @@ export function FaithPage({ locale }: { locale: Locale }) {
                         <button
                           className="primary-button faith-read-more"
                           type="button"
+                          onPointerEnter={() =>
+                            void import("./pdf.js").catch(() => undefined)
+                          }
+                          onFocus={() =>
+                            void import("./pdf.js").catch(() => undefined)
+                          }
                           onClick={(event) => openReadMore(event.currentTarget)}
                         >
                           {translate(locale, "faith.readMore")}
@@ -817,7 +846,7 @@ export function FaithPage({ locale }: { locale: Locale }) {
                   </span>
                 )}
                 <div className="faith-pdf-head-actions">
-                  <details className="faith-pdf-sources">
+                  <details ref={pdfSourcesRef} className="faith-pdf-sources">
                     <summary
                       aria-label={translate(locale, "faith.openOfficialSource")}
                     >

@@ -33,6 +33,7 @@ import {
   type BibleSearchEntry,
 } from "./global-bible-search.js";
 import { BibleSearchClient } from "./bible-search.js";
+import { readSavedVersion } from "./bible-reader-storage.js";
 import { loadInstalledDistributedHymnCatalog } from "./distributed-hymnals.js";
 import { getDistributedAssetManager } from "./distributed-asset-manager.js";
 import { withRequestDeadline } from "./request-deadline.js";
@@ -279,7 +280,7 @@ export function GlobalSearch({
 }: {
   locale: Locale;
   open: boolean;
-  onClose: () => void;
+  onClose: (restoreFocus?: boolean) => void;
   returnFocusRef?: RefObject<HTMLButtonElement | null>;
   layerRef?: RefObject<HTMLDivElement | null>;
 }) {
@@ -298,6 +299,7 @@ export function GlobalSearch({
 
   const openerRef = useRef<HTMLElement | null>(null);
   const wasOpenRef = useRef(false);
+  const suppressRestoreFocusRef = useRef(false);
 
   useEffect(() => {
     if (!open) {
@@ -305,6 +307,10 @@ export function GlobalSearch({
         wasOpenRef.current = false;
         const opener = openerRef.current;
         openerRef.current = null;
+        if (suppressRestoreFocusRef.current) {
+          suppressRestoreFocusRef.current = false;
+          return;
+        }
         window.requestAnimationFrame(() => {
           const active = document.activeElement;
           if (
@@ -444,7 +450,7 @@ export function GlobalSearch({
           bibleClientRef.current = client;
           const verses = await client.search(normalized);
           if (cancelled || sequence !== bibleSequenceRef.current) return;
-          setBibleEntries(bibleVerseEntries(pack, verses, "b_tb"));
+          setBibleEntries(bibleVerseEntries(pack, verses, readSavedVersion()));
         } catch (error: unknown) {
           if (!cancelled) recordDiagnostic("warn", "search.bible", error);
         }
@@ -500,7 +506,8 @@ export function GlobalSearch({
 
   const submit = (event: FormEvent<HTMLFormElement>) => event.preventDefault();
   const openResult = (entry: SearchEntry | BibleSearchEntry) => {
-    onClose();
+    suppressRestoreFocusRef.current = true;
+    onClose(false);
     if (entry.href) navigate(entry.href);
   };
 
@@ -580,17 +587,15 @@ export function GlobalSearch({
             autoComplete="off"
           />
         </form>
-        {searchStatus && (
-          <p
-            id="global-search-status"
-            className="global-search-status"
-            role="status"
-            aria-live="polite"
-            aria-atomic="true"
-          >
-            {searchStatus}
-          </p>
-        )}
+        <p
+          id="global-search-status"
+          className={`global-search-status${searchStatus ? "" : " sr-only"}`}
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          {searchStatus}
+        </p>
         {status === "error" && (
           <div
             id="global-search-error"

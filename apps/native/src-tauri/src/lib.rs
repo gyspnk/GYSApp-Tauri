@@ -407,7 +407,7 @@ fn egys_login_url(theme: Option<&str>) -> String {
 }
 
 fn is_allowed_egys_navigation(url: &url::Url) -> bool {
-    if url.scheme() != "https" {
+    if url.scheme() != "https" || !matches!(url.port(), None | Some(443)) {
         return false;
     }
     matches!(
@@ -450,6 +450,7 @@ fn egys_popup_action(url: &url::Url) -> EgysPopup {
 
 fn is_allowed_egys_external_link(url: &url::Url) -> bool {
     url.scheme() == "https"
+        && matches!(url.port(), None | Some(443))
         && matches!(
             url.host_str(),
             Some("api.whatsapp.com") | Some("wa.me") | Some("web.whatsapp.com")
@@ -729,6 +730,8 @@ async fn file_dialog_open(
 async fn file_dialog_save(app: AppHandle, file: NativeFileToSave) -> Result<bool, String> {
     let name = file.name.trim();
     if name.is_empty()
+        || name == "."
+        || name == ".."
         || name.len() > 255
         || name.chars().any(|value| {
             value.is_control()
@@ -742,15 +745,6 @@ async fn file_dialog_save(app: AppHandle, file: NativeFileToSave) -> Result<bool
         file.bytes.len(),
         "file",
     )?;
-    let bytes = tauri::async_runtime::spawn_blocking(move || {
-        let decoded = BASE64
-            .decode(file.bytes)
-            .map_err(|_| "native file payload is invalid".to_owned())?;
-        enforce_cap(FILE_DIALOG_MAX_BYTES, decoded.len(), "file")?;
-        Ok::<Vec<u8>, String>(decoded)
-    })
-    .await
-    .map_err(|_| "native file decode task failed".to_owned())??;
     let (sender, receiver) = tokio::sync::oneshot::channel();
     app.dialog()
         .file()
@@ -764,8 +758,13 @@ async fn file_dialog_save(app: AppHandle, file: NativeFileToSave) -> Result<bool
     else {
         return Ok(false);
     };
+    let encoded_bytes = file.bytes;
     let app_for_write = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let bytes = BASE64
+            .decode(encoded_bytes)
+            .map_err(|_| "native file payload is invalid".to_owned())?;
+        enforce_cap(FILE_DIALOG_MAX_BYTES, bytes.len(), "file")?;
         let mut open_options = OpenOptions::default();
         open_options.write(true).create(true).truncate(true);
         let mut output = app_for_write
@@ -842,7 +841,6 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = path
         .parent()
         .ok_or_else(|| "native storage path has no parent".to_owned())?;
-    ensure_directory(parent)?;
     let temporary = path.with_extension(format!(
         "tmp-{}-{}",
         std::process::id(),
@@ -945,7 +943,7 @@ fn open_database(app: &AppHandle) -> Result<Connection, String> {
                value TEXT NOT NULL
              );
              PRAGMA incremental_vacuum(64);
-             PRAGMA optimize;",
+             PRAGMA optimize(0x10002);",
         )
         .map_err(|_| "native database schema cannot be initialized".to_owned())?;
     Ok(connection)
@@ -1026,6 +1024,7 @@ async fn database_remove(app: AppHandle, key: String) -> Result<(), String> {
 
 #[tauri::command]
 async fn key_value_get(app: AppHandle, key: String) -> Result<Option<String>, String> {
+    enforce_cap(DATABASE_KEY_MAX_BYTES, key.len(), "key-value key")?;
     tauri::async_runtime::spawn_blocking(move || {
         let path = value_path(&app, &key)?;
         match read_file_bounded(&path, KV_VALUE_MAX_BYTES, "key-value")? {
@@ -1041,6 +1040,7 @@ async fn key_value_get(app: AppHandle, key: String) -> Result<Option<String>, St
 
 #[tauri::command]
 async fn key_value_set(app: AppHandle, key: String, value: String) -> Result<(), String> {
+    enforce_cap(DATABASE_KEY_MAX_BYTES, key.len(), "key-value key")?;
     enforce_cap(KV_VALUE_MAX_BYTES, value.len(), "key-value")?;
     tauri::async_runtime::spawn_blocking(move || {
         let path = value_path(&app, &key)?;
@@ -1052,6 +1052,7 @@ async fn key_value_set(app: AppHandle, key: String, value: String) -> Result<(),
 
 #[tauri::command]
 async fn key_value_remove(app: AppHandle, key: String) -> Result<(), String> {
+    enforce_cap(DATABASE_KEY_MAX_BYTES, key.len(), "key-value key")?;
     tauri::async_runtime::spawn_blocking(move || {
         let path = value_path(&app, &key)?;
         match fs::remove_file(path) {
@@ -1066,6 +1067,7 @@ async fn key_value_remove(app: AppHandle, key: String) -> Result<(), String> {
 
 #[tauri::command]
 async fn blob_get(app: AppHandle, key: String) -> Result<Option<String>, String> {
+    enforce_cap(DATABASE_KEY_MAX_BYTES, key.len(), "blob key")?;
     tauri::async_runtime::spawn_blocking(move || {
         let path = blob_path(&app, &key)?;
         Ok(read_file_bounded(&path, BLOB_PAYLOAD_MAX_BYTES, "blob")?
@@ -1077,6 +1079,7 @@ async fn blob_get(app: AppHandle, key: String) -> Result<Option<String>, String>
 
 #[tauri::command]
 async fn blob_put_atomic(app: AppHandle, key: String, bytes: String) -> Result<(), String> {
+    enforce_cap(DATABASE_KEY_MAX_BYTES, key.len(), "blob key")?;
     enforce_cap(max_base64_len(BLOB_PAYLOAD_MAX_BYTES), bytes.len(), "blob")?;
     tauri::async_runtime::spawn_blocking(move || {
         let decoded = BASE64
@@ -1092,6 +1095,7 @@ async fn blob_put_atomic(app: AppHandle, key: String, bytes: String) -> Result<(
 
 #[tauri::command]
 async fn blob_remove(app: AppHandle, key: String) -> Result<(), String> {
+    enforce_cap(DATABASE_KEY_MAX_BYTES, key.len(), "blob key")?;
     tauri::async_runtime::spawn_blocking(move || {
         let path = blob_path(&app, &key)?;
         match fs::remove_file(path) {
@@ -1184,6 +1188,10 @@ mod tests {
         assert_eq!(egys_popup_action(&hostile), EgysPopup::Deny);
         let insecure: url::Url = "http://accounts.google.com/".parse().expect("http url");
         assert_eq!(egys_popup_action(&insecure), EgysPopup::Deny);
+        let alt_port: url::Url = "https://e.gys.or.id:8443/login"
+            .parse()
+            .expect("alt port url");
+        assert_eq!(egys_popup_action(&alt_port), EgysPopup::Deny);
     }
 
     #[test]
@@ -1305,6 +1313,12 @@ mod tests {
         ));
         assert!(is_allowed_egys_external_link(
             &url::Url::parse("https://wa.me/123").expect("valid URL")
+        ));
+        assert!(is_allowed_egys_external_link(
+            &url::Url::parse("https://wa.me:443/123").expect("valid URL")
+        ));
+        assert!(!is_allowed_egys_external_link(
+            &url::Url::parse("https://wa.me:8443/123").expect("valid URL")
         ));
         assert!(!is_allowed_egys_external_link(
             &url::Url::parse("https://evil.example/?next=https://api.whatsapp.com")

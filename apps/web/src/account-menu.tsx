@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Link, useLocation } from "react-router-dom";
 import { AccountAvatar } from "./account-avatar.js";
 import {
@@ -14,11 +21,15 @@ import {
   openNativeEgysLogin,
   subscribeNativeEgysLogin,
 } from "./native-platform.js";
-import { createPlatformServices } from "./platform.js";
 import { translate, type Locale } from "./i18n.js";
 import { Icon } from "./icons.js";
 import { useMenuPresence } from "./use-menu-presence.js";
-import { EgysGoogleButton } from "./egys-google-button.js";
+
+const EgysGoogleButton = lazy(() =>
+  import("./egys-google-button.js").then(({ EgysGoogleButton: Button }) => ({
+    default: Button,
+  })),
+);
 
 export function AccountMenu({ locale }: { locale: Locale }) {
   const [profile, setProfile] = useState(readCachedEgysProfile);
@@ -162,7 +173,12 @@ export function AccountMenu({ locale }: { locale: Locale }) {
                   {translate(locale, "more.googleLogin")}
                 </button>
               ) : (
-                <EgysGoogleButton locale={locale} onCredential={googleLogin} />
+                <Suspense fallback={null}>
+                  <EgysGoogleButton
+                    locale={locale}
+                    onCredential={googleLogin}
+                  />
+                </Suspense>
               )}
             </div>
           )}
@@ -179,9 +195,13 @@ export function AccountMenu({ locale }: { locale: Locale }) {
             <button
               type="button"
               onClick={() =>
-                void run(() =>
-                  createPlatformServices().openExternal("https://e.gys.or.id"),
-                )
+                void run(async () => {
+                  const { createPlatformServices } =
+                    await import("./platform.js");
+                  await createPlatformServices().openExternal(
+                    "https://e.gys.or.id",
+                  );
+                })
               }
             >
               <Icon name="externalLink" size={18} />

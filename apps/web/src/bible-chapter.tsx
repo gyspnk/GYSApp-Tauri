@@ -370,16 +370,9 @@ export const ChapterPane = memo(function ChapterPane({
                   </span>
                   {hasVerseRefs && onOpenCrossRefs && verseRefs && "\u2060"}
                   {hasVerseRefs && onOpenCrossRefs && verseRefs && (
-                    <span
+                    <button
+                      type="button"
                       className="bible-crossref-inline"
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault();
-                          event.currentTarget.click();
-                        }
-                      }}
                       aria-label={translate(
                         locale,
                         "bible.crossReferenceAria",
@@ -403,7 +396,7 @@ export const ChapterPane = memo(function ChapterPane({
                       <span className="bible-crossref-count">
                         {verseRefs.length}
                       </span>
-                    </span>
+                    </button>
                   )}
                 </div>
                 {speaking && (

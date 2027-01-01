@@ -482,7 +482,7 @@ test.describe("the media dock is thumb-sized", () => {
 
     await page.getByRole("button", { name: "Menu Alkitab" }).click();
     await page
-      .getByRole("button", { name: /Player Alkitab Suara/ })
+      .getByRole("button", { name: /Pemutar Alkitab Suara/ })
       .first()
       .click();
     await page.getByRole("button", { name: "Perbesar pemutar" }).click();

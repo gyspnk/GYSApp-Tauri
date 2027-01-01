@@ -588,21 +588,38 @@ export function MediaSurface({ locale }: { locale: Locale }) {
   useLayoutEffect(() => {
     const anchor = document.querySelector<HTMLElement>(".sidebar-media-anchor");
     if (!anchor) return;
+    let frame = 0;
     const measure = () => {
       const rect = anchor.getBoundingClientRect();
-      setSidebarBounds({ left: rect.left, width: rect.width });
+      setSidebarBounds((prev) =>
+        prev && prev.left === rect.left && prev.width === rect.width
+          ? prev
+          : { left: rect.left, width: rect.width },
+      );
     };
-    const observer = new ResizeObserver(measure);
+    const scheduleMeasure = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        measure();
+      });
+    };
+    const observer = new ResizeObserver(scheduleMeasure);
     observer.observe(anchor);
     measure();
-    window.addEventListener("resize", measure);
+    window.addEventListener("resize", scheduleMeasure);
     return () => {
+      if (frame) cancelAnimationFrame(frame);
       observer.disconnect();
-      window.removeEventListener("resize", measure);
+      window.removeEventListener("resize", scheduleMeasure);
     };
   }, []);
   useLayoutEffect(() => {
-    if (!isKidungMedia || minimized) {
+    if (
+      !isKidungMedia ||
+      minimized ||
+      !location.pathname.startsWith("/kidung/")
+    ) {
       setPaneBounds(null);
       return;
     }
@@ -655,7 +672,8 @@ export function MediaSurface({ locale }: { locale: Locale }) {
     if (pane) {
       observer.observe(pane);
     } else {
-      bodyObserver.observe(document.body, { childList: true, subtree: true });
+      const root = document.getElementById("main-content");
+      if (root) bodyObserver.observe(root, { childList: true, subtree: true });
     }
     const split = document.querySelector<HTMLElement>(".kidung-reader-split");
     const onTransitionEnd = (event: TransitionEvent) => {
@@ -950,6 +968,7 @@ export function MediaSurface({ locale }: { locale: Locale }) {
   const transportControls = (
     <div
       className="media-transport-controls"
+      role="group"
       aria-label={translate(
         locale,
         speechActive ? "media.controlsSpeech" : "media.controlsMidi",
@@ -1164,6 +1183,7 @@ export function MediaSurface({ locale }: { locale: Locale }) {
           playlist.items.length > 0 && (
             <div
               className="media-queue-controls"
+              role="group"
               aria-label={translate(locale, "media.queueTitle")}
             >
               <button

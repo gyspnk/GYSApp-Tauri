@@ -200,6 +200,12 @@ describe("Tauri platform adapter", () => {
       "secret_remove",
       "secret_get",
     ]);
+
+    calls.length = 0;
+    await expect(openNativeEgysLogin(invoke, "dark")).resolves.toBeUndefined();
+    expect(calls).toEqual([
+      { command: "open_egys_login", args: { theme: "dark" } },
+    ]);
   });
 
   it("uses native file dialog commands for import/export", async () => {

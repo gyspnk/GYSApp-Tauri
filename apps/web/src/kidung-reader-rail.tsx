@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { HymnMetadata } from "@gys/contracts";
 import { translate, type Locale } from "./i18n.js";
@@ -16,7 +16,7 @@ import { Select } from "./select.js";
 // so moving between songs never costs a trip back to the catalog and never
 // truncates KR (or any other collection) behind incremental scroll pages.
 
-export function KidungReaderRail({
+export const KidungReaderRail = memo(function KidungReaderRail({
   locale,
   state,
   activeId,
@@ -45,7 +45,7 @@ export function KidungReaderRail({
       />
     </aside>
   );
-}
+});
 
 // Landscape phones and tablets have no room for a permanent rail, so the index
 // rides in a disclosure above the text: one tap to pick another song, closed by

@@ -52,26 +52,19 @@ import {
   type Destination,
 } from "./navigation.js";
 import { loadLocaleMessages, translate, type Locale } from "./i18n.js";
-import { midiPlayer } from "./midi-player.js";
-import { installMidiQueueCoordinator } from "./midi-queue.js";
-import { installMediaSessionBridge } from "./media-session.js";
-import { speechPlayer } from "./speech-player.js";
+import {
+  getMediaActivitySnapshot,
+  subscribeMediaActivity,
+} from "./media-activity-bus.js";
 import { Select } from "./select.js";
 import { recordDiagnostic } from "./diagnostics.js";
 import {
   chordStartupSyncAllowed,
   type StartupConnection,
 } from "./chord-sync-gate.js";
-import { installHeadphoneDisconnectGuard } from "./headphone-guard.js";
 import { useScreenWakeLock } from "./wake-lock.js";
-import { installDailyReminder } from "./daily-reminder.js";
-import { getShellSettingsStorage } from "./settings.js";
 import {
-  getEgysProfile,
-  saveEgysProfile,
-  signInEgysWithGoogle,
-} from "./egys.js";
-import {
+  getShellSettingsStorage,
   readShellSettings,
   writeShellSettings,
   type ShellTheme,
@@ -88,25 +81,6 @@ const MediaSurface = lazy(() =>
     default: Surface,
   })),
 );
-
-function subscribeMediaSession(listener: () => void): () => void {
-  const unsubscribeMidi = midiPlayer.subscribe(listener);
-  const unsubscribeSpeech = speechPlayer.subscribe(listener);
-  return () => {
-    unsubscribeMidi();
-    unsubscribeSpeech();
-  };
-}
-
-function hasMediaSession(): boolean {
-  const midi = midiPlayer.snapshot();
-  const speech = speechPlayer.snapshot();
-  return Boolean(
-    (midi.songId && midi.status !== "idle") ||
-    (speech.total > 0 && speech.status !== "idle") ||
-    speech.playerOpen,
-  );
-}
 
 const GlobalSearch = lazy(() =>
   import("./global-search.js").then(({ GlobalSearch: Search }) => ({
@@ -232,7 +206,12 @@ function useAppSettings() {
     return () => mq.removeEventListener("change", onScheme);
   }, [settings.theme]);
   useEffect(() => {
-    const onCloudSync = () => {
+    const onCloudSync = (event: Event) => {
+      if (
+        (event as CustomEvent<{ reason?: string }>).detail?.reason === "reset"
+      ) {
+        return;
+      }
       const next = readShellSettings(storage);
       let localeChanged = false;
       setSettings((current) => {
@@ -446,7 +425,14 @@ function Header({
         >
           <Icon name="search" size={18} />
           <span>{translate(locale, "shell.search")}</span>
-          <kbd>⌘K</kbd>
+          <kbd>
+            {typeof navigator !== "undefined" &&
+            /Mac|iPhone|iPad|iPod/i.test(
+              navigator.platform || navigator.userAgent,
+            )
+              ? "⌘K"
+              : "Ctrl K"}
+          </kbd>
         </button>
         <Select
           value={locale}
@@ -765,40 +751,23 @@ function Shell({
     }, 10_000);
     return stop;
   }, [location.pathname]);
-  const midiStatus = useSyncExternalStore(
-    midiPlayer.subscribe,
-    () => midiPlayer.snapshot().status,
+  const mediaActivity = useSyncExternalStore(
+    subscribeMediaActivity,
+    getMediaActivitySnapshot,
   );
-  const isMidiPlaying = midiStatus === "playing";
-  const mediaVisible = useSyncExternalStore(
-    subscribeMediaSession,
-    hasMediaSession,
-  );
-  const previousMidiStatusRef = useRef(midiStatus);
-  useEffect(() => {
-    const previousStatus = previousMidiStatusRef.current;
-    previousMidiStatusRef.current = midiStatus;
-    if (
-      previousStatus !== midiStatus &&
-      (midiStatus === "loading" || midiStatus === "playing")
-    ) {
-      void speechPlayer.pause().catch(() => undefined);
-    }
-  }, [midiStatus]);
-
-  const isSpeaking = useSyncExternalStore(
-    speechPlayer.subscribe,
-    () => speechPlayer.snapshot().status === "speaking",
-  );
-  const isAudioPlaying = isMidiPlaying || isSpeaking;
+  const mediaVisible = mediaActivity.mediaVisible;
+  const isAudioPlaying = mediaActivity.isAudioPlaying;
+  const everActivated = mediaActivity.everActivated;
   useScreenWakeLock(location.pathname, isAudioPlaying);
 
   const openSearch = useCallback(() => setSearchOpen(true), []);
-  const closeSearch = useCallback(() => {
+  const closeSearch = useCallback((restoreFocus = true) => {
     setSearchOpen(false);
-    window.requestAnimationFrame(() =>
-      searchTriggerRef.current?.focus({ preventScroll: true }),
-    );
+    if (restoreFocus) {
+      window.requestAnimationFrame(() =>
+        searchTriggerRef.current?.focus({ preventScroll: true }),
+      );
+    }
   }, []);
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
@@ -843,10 +812,7 @@ function Shell({
       <div
         className={`workspace${sidebarCollapsed ? " is-sidebar-collapsed" : ""}${sidebarAnimating ? " is-sidebar-animating" : ""}`}
       >
-        <aside
-          className="navigation-shell"
-          aria-label={translate(locale, "shell.navigation")}
-        >
+        <aside className="navigation-shell">
           <button
             className="sidebar-collapse-toggle"
             type="button"
@@ -874,7 +840,12 @@ function Shell({
           <div
             className="route-view"
             key={
-              /^\/kidung\/[^/]+$/.test(location.pathname)
+              /^\/kidung\/[^/]+$/.test(location.pathname) ||
+              location.pathname === "/lainnya" ||
+              location.pathname === "/more" ||
+              location.pathname === "/bible" ||
+              location.pathname === "/alkitab" ||
+              location.pathname === "/iman"
                 ? location.pathname
                 : location.pathname === "/kidung"
                   ? `${location.pathname}?section=${new URLSearchParams(location.search).get("section") ?? ""}`
@@ -948,7 +919,36 @@ function RoutedApp() {
   const locale = settings.locale;
   const reminderLocale = useRef(locale);
   reminderLocale.current = locale;
-  useEffect(() => installDailyReminder(() => reminderLocale.current), []);
+  useEffect(() => {
+    let active = true;
+    let installed = false;
+    let dispose: (() => void) | undefined;
+    const ensureInstalled = () => {
+      if (!active || installed) return;
+      installed = true;
+      void import("./daily-reminder.js")
+        .then((module) => {
+          if (active)
+            dispose = module.installDailyReminder(() => reminderLocale.current);
+        })
+        .catch(() => {
+          installed = false;
+        });
+    };
+    try {
+      if (window.localStorage.getItem("gys-reminder-time-v1")) {
+        ensureInstalled();
+      }
+    } catch {
+      // Restricted storage skips reminder scheduling.
+    }
+    window.addEventListener("gys-reminder-change", ensureInstalled);
+    return () => {
+      active = false;
+      window.removeEventListener("gys-reminder-change", ensureInstalled);
+      dispose?.();
+    };
+  }, []);
   useEffect(() => {
     // Every chord in the catalogue is verified against the lock file, so the
     // sync is ~250 requests. It only pays off for a reader who has opened the
@@ -986,13 +986,39 @@ function RoutedApp() {
       if (fallbackTimer !== undefined) window.clearTimeout(fallbackTimer);
     };
   }, []);
-  useEffect(() => installMidiQueueCoordinator(), []);
-  useEffect(() => installMediaSessionBridge(), []);
-  useEffect(() => installHeadphoneDisconnectGuard(), []);
+  const { everActivated } = useSyncExternalStore(
+    subscribeMediaActivity,
+    getMediaActivitySnapshot,
+  );
+  useEffect(() => {
+    if (!everActivated) return;
+    let active = true;
+    const disposers: Array<() => void> = [];
+    void Promise.all([
+      import("./midi-queue.js"),
+      import("./media-session.js"),
+      import("./headphone-guard.js"),
+    ])
+      .then(([queueMod, sessionMod, guardMod]) => {
+        if (!active) return;
+        disposers.push(
+          queueMod.installMidiQueueCoordinator(),
+          sessionMod.installMediaSessionBridge(),
+          guardMod.installHeadphoneDisconnectGuard(),
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      for (const dispose of disposers) dispose();
+    };
+  }, [everActivated]);
   // The welcome screen signs in through the same e-GYS call as the account
   // card; a failure leaves the screen open so the reader can still skip.
   const completeWelcomeLogin = useCallback(
     async (credential: string) => {
+      const { getEgysProfile, saveEgysProfile, signInEgysWithGoogle } =
+        await import("./egys.js");
       await signInEgysWithGoogle(credential);
       const profile = await getEgysProfile();
       if (!profile)

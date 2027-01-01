@@ -1,7 +1,6 @@
 import { AppUpdateController, isUpdateBusy } from "./app-update.js";
-import { midiPlayer } from "./midi-player.js";
-import { speechPlayer } from "./speech-player.js";
-import { readShellSettings } from "./settings.js";
+import { subscribeMediaActivity } from "./media-activity-bus.js";
+import { getShellSettingsStorage, readShellSettings } from "./settings.js";
 import { translate } from "./i18n.js";
 import { recordDiagnostic } from "./diagnostics.js";
 
@@ -67,7 +66,8 @@ export function installServiceWorkerUpdates(): () => void {
       syncPendingTimer();
       return;
     }
-    const locale = readShellSettings(localStorage).locale;
+    const storage = getShellSettingsStorage();
+    const locale = storage ? readShellSettings(storage).locale : "id";
     const updating = controller.updating || (controller.pending && !busy());
     message.textContent = updating
       ? translate(locale, "update.activating")
@@ -118,7 +118,11 @@ export function installServiceWorkerUpdates(): () => void {
   listen(window, "popstate", pump);
   listen(document, "focusin", pump);
   listen(document, "focusout", () => queueMicrotask(pump));
-  disposers.push(midiPlayer.subscribe(render), speechPlayer.subscribe(render));
+  disposers.push(
+    subscribeMediaActivity(() => {
+      if (controller.pending) render();
+    }),
+  );
   disposers.push(() => {
     if (timer !== undefined) {
       clearInterval(timer);
@@ -181,8 +185,16 @@ export function installServiceWorkerUpdates(): () => void {
           connection?: { saveData?: boolean; effectiveType?: string };
         }
       ).connection;
+      let kidungVisited = false;
+      try {
+        kidungVisited =
+          window.localStorage.getItem("gys-kidung-visited") === "1";
+      } catch {
+        // Private mode keeps optional MIDI warming deferred until Kidung opens.
+      }
       if (
         !disposed &&
+        kidungVisited &&
         !connection?.saveData &&
         connection?.effectiveType !== "2g"
       )

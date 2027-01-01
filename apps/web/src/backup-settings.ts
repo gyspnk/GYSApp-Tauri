@@ -5,7 +5,10 @@ import {
   LITERATURE_PROGRESS_KEY,
 } from "./literature-progress.js";
 
-type PortableStorage = Pick<Storage, "getItem" | "setItem" | "length" | "key">;
+type PortableStorage = Pick<
+  Storage,
+  "getItem" | "setItem" | "removeItem" | "length" | "key"
+>;
 
 const PORTABLE_BACKUP_KEYS = new Set([
   "gys-locale",
@@ -101,15 +104,20 @@ export function collectPortableBackupSettings(
 export function restorePortableBackupSettings(
   settings: unknown,
   storage: PortableStorage = localStorage,
+  options: { replace?: boolean } = {},
 ): number {
   if (!settings || typeof settings !== "object" || Array.isArray(settings))
     throw new Error("settings missing");
+  const incoming = new Set<string>();
   let restored = 0;
   let progressRestored = false;
   let activityRestored = false;
   let favoritesRestored = false;
+  let playlistsRestored = false;
+  let midiPlaylistRestored = false;
   for (const [key, value] of Object.entries(settings)) {
     if (!isPortableBackupSetting(key) || typeof value !== "string") continue;
+    incoming.add(key);
     storage.setItem(key, value);
     if (
       key === "gys-literature-progress-v2" ||
@@ -118,7 +126,38 @@ export function restorePortableBackupSettings(
       progressRestored = true;
     if (key === "gys-activity-v1") activityRestored = true;
     if (key === "gys-favorites-v1") favoritesRestored = true;
+    if (
+      key === "gys-kidung-playlists-v1" ||
+      key === "gys-kidung-active-playlist"
+    )
+      playlistsRestored = true;
+    if (key === "gys-midi-playlist-v1") midiPlaylistRestored = true;
     restored += 1;
+  }
+  if (options.replace) {
+    const toRemove: string[] = [];
+    for (let index = 0; index < storage.length; index += 1) {
+      const key = storage.key(index);
+      if (key && isPortableBackupSetting(key) && !incoming.has(key)) {
+        toRemove.push(key);
+      }
+    }
+    for (const key of toRemove) {
+      storage.removeItem(key);
+      if (
+        key === "gys-literature-progress-v2" ||
+        key === "gys-literature-progress-v1"
+      )
+        progressRestored = true;
+      if (key === "gys-activity-v1") activityRestored = true;
+      if (key === "gys-favorites-v1") favoritesRestored = true;
+      if (
+        key === "gys-kidung-playlists-v1" ||
+        key === "gys-kidung-active-playlist"
+      )
+        playlistsRestored = true;
+      if (key === "gys-midi-playlist-v1") midiPlaylistRestored = true;
+    }
   }
   if (typeof window !== "undefined" && storage === window.localStorage) {
     if (progressRestored) {
@@ -129,6 +168,10 @@ export function restorePortableBackupSettings(
       window.dispatchEvent(new Event("gys-activity-change"));
     if (favoritesRestored)
       window.dispatchEvent(new Event("gys-favorites-change"));
+    if (playlistsRestored)
+      window.dispatchEvent(new Event("gys-kidung-playlists-change"));
+    if (midiPlaylistRestored)
+      window.dispatchEvent(new Event("gys-midi-playlist-change"));
     window.dispatchEvent(new Event("gys-reminder-change"));
   }
   return restored;

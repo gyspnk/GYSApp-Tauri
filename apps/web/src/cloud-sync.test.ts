@@ -324,4 +324,141 @@ describe("Firestore live cloud sync helpers", () => {
       viModule.vi.resetModules();
     }
   });
+
+  it("merges collection keys without dropping edits from either device", () => {
+    const baseHash = computeSettingsHash({ "gys-theme": "light" });
+    const remote = remoteDoc(
+      {
+        "gys-bible-bookmarks": JSON.stringify(["1:1:1", "43:3:16"]),
+        "gys-bible-highlights-v1": JSON.stringify({
+          "1:1:1": "yellow",
+          "43:3:16": "green",
+        }),
+        "gys-bible-notes-v1": JSON.stringify({
+          "43:3:16": [{ id: "r1", text: "Remote note" }],
+        }),
+        "gys-favorites-v1": JSON.stringify({
+          version: 1,
+          items: [
+            {
+              id: "h1",
+              kind: "hymn",
+              title: "Hymn Old",
+              updatedAt: "2026-01-01T00:00:00.000Z",
+            },
+            {
+              id: "l1",
+              kind: "literature",
+              title: "Lit Remote",
+              updatedAt: "2026-02-01T00:00:00.000Z",
+            },
+          ],
+        }),
+        "gys-kidung-playlists-v1": JSON.stringify([
+          { id: "p1", name: "Remote P1", songIds: ["hymn-001"], createdAt: 1 },
+        ]),
+        "gys-literature-progress-v2": JSON.stringify({
+          book1: {
+            version: 2,
+            percent: 40,
+            updatedAt: "2026-02-01T00:00:00.000Z",
+            lastOpenedAt: "2026-02-01T00:00:00.000Z",
+            resourceVersion: "v1",
+            location: { kind: "page", page: 4, totalPages: 10 },
+          },
+        }),
+      },
+      5000,
+    );
+
+    const action = reconcileCloudSync({
+      localSettings: {
+        "gys-bible-bookmarks": JSON.stringify(["1:1:1", "19:23:1"]),
+        "gys-bible-highlights-v1": JSON.stringify({
+          "1:1:1": "blue",
+          "19:23:1": "pink",
+        }),
+        "gys-bible-notes-v1": JSON.stringify({
+          "43:3:16": [{ id: "l1", text: "Local note" }],
+        }),
+        "gys-favorites-v1": JSON.stringify({
+          version: 1,
+          items: [
+            {
+              id: "h1",
+              kind: "hymn",
+              title: "Hymn New",
+              updatedAt: "2026-03-01T00:00:00.000Z",
+            },
+          ],
+        }),
+        "gys-kidung-playlists-v1": JSON.stringify([
+          { id: "p2", name: "Local P2", songIds: ["hymn-002"], createdAt: 2 },
+        ]),
+        "gys-literature-progress-v2": JSON.stringify({
+          book1: {
+            version: 2,
+            percent: 60,
+            updatedAt: "2026-01-15T00:00:00.000Z",
+            lastOpenedAt: "2026-01-15T00:00:00.000Z",
+            resourceVersion: "v1",
+            location: { kind: "page", page: 6, totalPages: 10 },
+            completed: true,
+          },
+        }),
+      },
+      remote,
+      lastSyncedHash: baseHash,
+      lastSyncedAtMs: 1000,
+    });
+
+    expect(action.kind).toBe("pull-and-push");
+    if (action.kind !== "pull-and-push") return;
+    expect(JSON.parse(action.settings["gys-bible-bookmarks"]!)).toEqual([
+      "1:1:1",
+      "19:23:1",
+      "43:3:16",
+    ]);
+    expect(JSON.parse(action.settings["gys-bible-highlights-v1"]!)).toEqual({
+      "1:1:1": "yellow",
+      "19:23:1": "pink",
+      "43:3:16": "green",
+    });
+    expect(JSON.parse(action.settings["gys-bible-notes-v1"]!)).toEqual({
+      "43:3:16": [
+        { id: "l1", text: "Local note" },
+        { id: "r1", text: "Remote note" },
+      ],
+    });
+    const favs = JSON.parse(action.settings["gys-favorites-v1"]!) as {
+      items: Array<{ id: string; title: string }>;
+    };
+    expect(favs.items).toHaveLength(2);
+    expect(favs.items.find((item) => item.id === "h1")?.title).toBe("Hymn New");
+    const playlists = JSON.parse(
+      action.settings["gys-kidung-playlists-v1"]!,
+    ) as Array<{ id: string }>;
+    expect(playlists.map((p) => p.id).sort()).toEqual(["p1", "p2"]);
+    const progress = JSON.parse(
+      action.settings["gys-literature-progress-v2"]!,
+    ) as Record<string, { percent: number; completed?: boolean }>;
+    expect(progress.book1?.percent).toBe(60);
+    expect(progress.book1?.completed).toBe(true);
+  });
+
+  it("lets newer localModifiedAtMs win scalar conflicts over older remote edits", () => {
+    const baseHash = computeSettingsHash({ "gys-theme": "light" });
+    const remote = remoteDoc({ "gys-theme": "dark" }, 3000);
+    const action = reconcileCloudSync({
+      localSettings: { "gys-theme": "sepia" },
+      remote,
+      lastSyncedHash: baseHash,
+      lastSyncedAtMs: 1000,
+      localModifiedAtMs: 4000,
+    });
+    expect(action.kind).toBe("pull-and-push");
+    if (action.kind === "pull-and-push") {
+      expect(action.settings["gys-theme"]).toBe("sepia");
+    }
+  });
 });

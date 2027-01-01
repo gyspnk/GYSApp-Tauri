@@ -38,4 +38,21 @@ describe("MidiPlaylistController", () => {
     playlist.setOptions({ loop: "one", shuffle: false });
     expect(playlist.next()?.songId).toBe("hymn-002");
   });
+
+  it("shifts currentIndex on insert before current and clamps on import", () => {
+    const playlist = new MidiPlaylistController();
+    playlist.add(second);
+    playlist.add(third);
+    playlist.select(0);
+    playlist.add(first, 0);
+    expect(playlist.snapshot().currentIndex).toBe(1);
+    expect(playlist.current()?.songId).toBe("hymn-002");
+
+    playlist.import(
+      JSON.stringify({ version: 1, items: [first], currentIndex: 9 }),
+    );
+    expect(playlist.snapshot().currentIndex).toBe(0);
+    playlist.import(JSON.stringify({ version: 1, items: [], currentIndex: 3 }));
+    expect(playlist.snapshot().currentIndex).toBe(0);
+  });
 });

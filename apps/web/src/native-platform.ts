@@ -238,8 +238,16 @@ function requiredInvoke(invoke?: TauriInvoke): TauriInvoke {
 
 export async function openNativeEgysLogin(
   invoke: TauriInvoke | undefined = getTauriInvoke(),
+  theme?: string,
 ): Promise<void> {
-  await requiredInvoke(invoke)("open_egys_login");
+  const resolvedTheme =
+    theme ??
+    (typeof document !== "undefined"
+      ? document.documentElement.dataset.theme
+      : undefined);
+  await (resolvedTheme
+    ? requiredInvoke(invoke)("open_egys_login", { theme: resolvedTheme })
+    : requiredInvoke(invoke)("open_egys_login"));
 }
 
 export async function getNativeEgysToken(

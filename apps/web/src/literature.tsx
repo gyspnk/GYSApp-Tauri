@@ -562,9 +562,9 @@ export function LiteraturePage({ locale }: { locale: Locale }) {
               ))}
             </div>
           </section>
-          <span className="sr-only" role="status">
+          <div className="sr-only" role="status">
             <LoadingProgress label={translate(locale, "literature.loading")} />
-          </span>
+          </div>
         </>
       )}
       {status === "error" && (
@@ -683,7 +683,9 @@ export function LiteraturePage({ locale }: { locale: Locale }) {
           type="button"
           onClick={() => setVisibleCount((count) => count + 40)}
         >
-          {translate(locale, "literature.loadMore", { count: 40 })}
+          {translate(locale, "literature.loadMore", {
+            count: Math.min(40, filtered.length - visibleCount),
+          })}
         </button>
       )}
     </div>
@@ -1231,7 +1233,9 @@ export function LiteratureDetailPage({ locale }: { locale: Locale }) {
           {item.description && <p className="intro-copy">{item.description}</p>}
           <div className="literature-detail-meta">
             <span>{formatLabel(locale, item.format)}</span>
-            <span>{dateLabel(item.publishedAt, locale)}</span>
+            {dateLabel(item.publishedAt, locale) && (
+              <span>{dateLabel(item.publishedAt, locale)}</span>
+            )}
           </div>
           <div className="detail-actions">
             {isPdfItem ? (

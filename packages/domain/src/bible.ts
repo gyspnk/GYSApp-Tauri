@@ -348,8 +348,17 @@ export class BibleRepository {
     await new Promise<void>((resolve) => queueMicrotask(resolve));
     if (typedReference) {
       if (typedReference.book) {
-        const matchedBooks =
-          this.byNormalizedBook.get(typedReference.book) ?? [];
+        const needle = typedReference.book.replace(/\.+$/, "");
+        let matchedBooks = this.byNormalizedBook.get(needle) ?? [];
+        if (!matchedBooks.length && needle.length >= 2) {
+          const prefixMatches = new Set<string>();
+          for (const [alias, books] of this.byNormalizedBook) {
+            if (alias.startsWith(needle)) {
+              for (const bookId of books) prefixMatches.add(bookId);
+            }
+          }
+          matchedBooks = [...prefixMatches];
+        }
         const out: BibleVerse[] = [];
         for (const bookId of matchedBooks) {
           const chapter = this.byChapter.get(
@@ -365,14 +374,16 @@ export class BibleRepository {
             }
           }
         }
-        return out;
+        if (out.length) return out;
+      } else {
+        const out = this.pack.filter(
+          (verse) =>
+            verse.chapter === typedReference.chapter &&
+            verse.verse === typedReference.verse &&
+            passesSearchOptions(verse),
+        );
+        if (out.length) return out;
       }
-      return this.pack.filter(
-        (verse) =>
-          verse.chapter === typedReference.chapter &&
-          verse.verse === typedReference.verse &&
-          passesSearchOptions(verse),
-      );
     }
     let candidates: readonly BibleVerse[] = this.pack;
     if (searchOptions.book) {

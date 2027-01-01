@@ -227,7 +227,9 @@ export function BibleHeader({
                 type="button"
                 aria-label={translate(locale, "bible.pickerSearchTitle")}
                 title={translate(locale, "bible.pickerSearchTitle")}
-                onClick={() => bibleHeader.onOpenPicker()}
+                onClick={(event) =>
+                  bibleHeader.onOpenPicker(event.currentTarget)
+                }
               >
                 <Icon name="search" size={16} />
               </button>
@@ -245,12 +247,18 @@ export function BibleHeader({
                           ? translate(locale, "bible.stopReading")
                           : translate(locale, "bible.readAloud")
                   }
-                  title={translate(
-                    locale,
-                    bibleHeader.speaking
-                      ? "bible.stopChapter"
-                      : "bible.readChapter",
-                  )}
+                  title={
+                    bibleHeader.speechStatus === "paused"
+                      ? translate(locale, "bible.resumeReading")
+                      : bibleHeader.speechStatus === "speaking"
+                        ? translate(locale, "bible.pauseReading")
+                        : translate(
+                            locale,
+                            bibleHeader.speaking
+                              ? "bible.stopChapter"
+                              : "bible.readChapter",
+                          )
+                  }
                 >
                   <Icon
                     name={
@@ -383,7 +391,10 @@ export function BibleHeader({
                                   {translate(locale, "bible.small")}
                                 </small>
                               </button>
-                              <div className="typography-size-indicator">
+                              <div
+                                className="typography-size-indicator"
+                                aria-live="polite"
+                              >
                                 <strong>{bibleHeader.fontSize}</strong>
                                 <small>px</small>
                               </div>

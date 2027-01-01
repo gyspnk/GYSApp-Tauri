@@ -6,7 +6,6 @@ import { isTauriShell } from "./native-platform.js";
 import { installGlobalDiagnostics, recordDiagnostic } from "./diagnostics.js";
 import { loadLocaleMessages } from "./i18n.js";
 import { getShellSettingsStorage, readShellSettings } from "./settings.js";
-import { installRouteSectionDeepLinks } from "./route-section-deeplink.js";
 import { runStorageMigrations } from "./storage.js";
 import { initializeUiPreferences } from "./ui-preferences.js";
 import { clearStaleShellCaches } from "./chunk-recovery.js";
@@ -20,16 +19,16 @@ document.documentElement.classList.toggle(
   typeof document.startViewTransition === "function",
 );
 installImmersiveInteractions();
-void import("./ambient-backdrop.js").then(({ installAmbientBackdrop }) => {
-  const dispose = installAmbientBackdrop();
-  import.meta.hot?.dispose(dispose);
-});
 installGlobalDiagnostics();
 
 let deferredUiMounted = false;
 function mountDeferredUiEnhancements() {
   if (deferredUiMounted) return;
   deferredUiMounted = true;
+  void import("./ambient-backdrop.js").then(({ installAmbientBackdrop }) => {
+    const dispose = installAmbientBackdrop();
+    import.meta.hot?.dispose(dispose);
+  });
   void import("./control-motion.js").then(({ installControlMotion }) => {
     const dispose = installControlMotion();
     import.meta.hot?.dispose(dispose);
@@ -116,9 +115,7 @@ async function waitForBootFonts(): Promise<void> {
   if (typeof document.fonts === "undefined") return;
   const fontsLoaded = Promise.all(
     CRITICAL_FONT_FACES.map((font) => document.fonts.load(font)),
-  )
-    .then(() => document.fonts.ready)
-    .catch(() => undefined);
+  ).catch(() => undefined);
   await Promise.race([
     fontsLoaded,
     new Promise((resolve) => window.setTimeout(resolve, BOOT_FONT_TIMEOUT_MS)),
@@ -147,7 +144,6 @@ async function boot(): Promise<void> {
   });
 }
 void boot();
-installRouteSectionDeepLinks();
 
 if (import.meta.env.PROD && !isTauriShell() && "serviceWorker" in navigator) {
   void import("./service-worker-updates.js").then(
