@@ -198,10 +198,9 @@
 @media (max-width: 1100px) {
   .hymn-page:not(.kidung-tool-page) .kidung-controls-field {
     display: grid;
-    grid-template-columns: max-content minmax(0, 1fr) max-content;
-    align-items: center;
-    width: 100%;
-    gap: 8px;
+    grid-template-columns: max-content max-content max-content;
+    justify-content: start;
+    gap: 6px;
   }
   .hymn-page:not(.kidung-tool-page) .kidung-controls-field .kidung-local-nav,
   .kidung-tool-page .kidung-controls-field .kidung-local-nav {
@@ -247,16 +246,15 @@
   .hymn-page:not(.kidung-tool-page)
     .kidung-controls-field
     .kidung-collection-select {
-    width: 100%;
-    max-width: min(60vw, 260px);
-    justify-self: center;
+    width: fit-content;
+    max-width: min(60vw, 220px);
   }
   .hymn-page:not(.kidung-tool-page)
     .kidung-controls-field
     .kidung-mode-control {
     padding-left: 0;
     border-left: 0;
-    justify-self: end;
+    justify-self: start;
   }
 }
 
@@ -3231,7 +3229,6 @@ body:has(.hymn-detail-page.is-text-viewer)
   small {
   font-size: inherit;
   font-weight: 500;
-  opacity: 0.78;
   line-height: 1;
 }
 .media-surface.is-kidung-media
