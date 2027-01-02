@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useDeferredValue,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -76,15 +77,19 @@ export function HymnCatalog({
   });
   const [query, setQuery] = useState("");
   const [filtersCollapsed, setFiltersCollapsed] = useState(false);
-  const [staggering, setStaggering] = useState(false);
+  const listRef = useRef<HTMLOListElement>(null);
   const hasRows = state.status === "ready" && state.items.length > 0;
-  useEffect(() => {
-    if (!hasRows) return;
-    setStaggering(true);
-    const timer = window.setTimeout(() => setStaggering(false), 760);
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!hasRows || !list) return;
+    list.classList.add("is-staggering");
+    const timer = window.setTimeout(
+      () => list.classList.remove("is-staggering"),
+      760,
+    );
     return () => {
       window.clearTimeout(timer);
-      setStaggering(false);
+      list.classList.remove("is-staggering");
     };
   }, [hasRows]);
   const [book, setBookState] = useState(readStoredCollection);
@@ -162,7 +167,6 @@ export function HymnCatalog({
     });
     return () => window.cancelAnimationFrame(frame);
   }, []);
-  const listRef = useRef<HTMLOListElement>(null);
   const titleWidths = useRef(new Map<string, number>());
   // Measure text in ems once per font, without forcing layout on offscreen
   // rows. Container units handle resizing, sidebar changes and rotation.
@@ -434,7 +438,6 @@ export function HymnCatalog({
             queueIds={queueIds}
             playerSongId={playerState.songId}
             playerStatus={playerState.status}
-            staggering={staggering}
             locale={locale}
             listRef={listRef}
             warmRow={warmRow}
@@ -452,7 +455,6 @@ const HymnCatalogList = memo(function HymnCatalogList({
   queueIds,
   playerSongId,
   playerStatus,
-  staggering,
   locale,
   listRef,
   warmRow,
@@ -463,7 +465,6 @@ const HymnCatalogList = memo(function HymnCatalogList({
   queueIds: ReadonlySet<string>;
   playerSongId: string | undefined;
   playerStatus: string;
-  staggering: boolean;
   locale: Locale;
   listRef: RefObject<HTMLOListElement | null>;
   warmRow: (songId: string) => void;
@@ -478,10 +479,7 @@ const HymnCatalogList = memo(function HymnCatalogList({
   ) => void;
 }) {
   return (
-    <ol
-      className={`pujian-list${staggering ? " is-staggering" : ""}`}
-      ref={listRef}
-    >
+    <ol className="pujian-list" ref={listRef}>
       {filtered.map((item, index) => {
         const inQueue = queueIds.has(item.id);
         const isPlaying =

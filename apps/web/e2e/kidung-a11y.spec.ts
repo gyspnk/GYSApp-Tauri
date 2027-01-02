@@ -49,7 +49,7 @@ async function importPlaylist(page: Page) {
       ),
     });
   const row = page.locator(".kidung-saved-playlist-row", {
-    has: page.getByText("Audit Hapus (Imported)", { exact: true }),
+    has: page.getByText("Audit Hapus (Diimpor)", { exact: true }),
   });
   await expect(row).toBeVisible();
   return row;

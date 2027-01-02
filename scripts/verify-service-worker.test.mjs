@@ -14,6 +14,7 @@ function loadServiceWorker({
   cacheMatchByName,
   cacheKeys,
   cacheDelete,
+  cacheDeleteByName,
   cachePut,
 }) {
   const handlers = new Map();
@@ -48,6 +49,10 @@ function loadServiceWorker({
             cacheMatchByName
               ? cacheMatchByName(name, ...args)
               : cache.match(...args),
+          delete: async (...args) =>
+            cacheDeleteByName
+              ? cacheDeleteByName(name, ...args)
+              : cache.delete(...args),
         };
       },
       keys: async () => cacheNames,
@@ -909,6 +914,7 @@ test("gys-purge-urls ignores empty needles and leaves cached entries intact", as
 test("activate promotes staged editorial snapshots from active shell into content cache", async () => {
   const stagedSauh = new Response(JSON.stringify({ items: [{ id: "new" }] }));
   const promoted = [];
+  const deleted = [];
   const ctx = loadServiceWorker({
     cacheNames: ["gysapp-shell-v25", "gysapp-shell-v24"],
     cacheMatchByName: (name, url) => {
@@ -919,6 +925,10 @@ test("activate promotes staged editorial snapshots from active shell into conten
         return stagedSauh;
       }
       return undefined;
+    },
+    cacheDeleteByName: async (name, url) => {
+      deleted.push({ name, url });
+      return true;
     },
     cachePut: async (url, response) => {
       promoted.push({ url, response });
@@ -934,6 +944,13 @@ test("activate promotes staged editorial snapshots from active shell into conten
   await wait;
   assert.ok(
     promoted.some((entry) => entry.url === "/GYSApp-Tauri/offline/sauh.json"),
+  );
+  assert.ok(
+    deleted.some(
+      (entry) =>
+        entry.name === "gysapp-shell-v25" &&
+        entry.url === "/GYSApp-Tauri/offline/sauh.json",
+    ),
   );
   assert.ok(ctx.openedCaches.includes("gysapp-content-v1"));
 });

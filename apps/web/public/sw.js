@@ -347,7 +347,10 @@ self.addEventListener("activate", (event) => {
         const activeShell = await caches.open(CACHE);
         for (const url of CONTENT_JSON) {
           const staged = await activeShell.match(url);
-          if (staged) await putCached(contentCache, url, staged.clone());
+          if (staged) {
+            await putCached(contentCache, url, staged.clone());
+            await activeShell.delete(url);
+          }
         }
         await preserveEditorialContent(oldShells);
         await putCached(

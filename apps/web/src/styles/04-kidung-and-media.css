@@ -413,7 +413,7 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-.hymn-page .pujian-list:not(.is-staggering) > .pujian-item {
+.hymn-page .pujian-list > .pujian-item {
   content-visibility: auto;
   contain-intrinsic-size: auto 60px;
 }
