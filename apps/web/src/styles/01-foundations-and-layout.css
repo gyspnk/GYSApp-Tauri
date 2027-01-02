@@ -336,7 +336,6 @@ img {
   min-width: 0;
   max-width: 100%;
   min-height: 0;
-  transition: grid-template-columns 220ms var(--ease-out);
 }
 .workspace.is-sidebar-collapsed {
   grid-template-columns: var(--sidebar-collapsed-width) minmax(0, 1fr);
@@ -356,6 +355,15 @@ img {
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
+}
+@media (min-width: 960px) {
+  .navigation-shell {
+    width: var(--sidebar-width);
+    transition: width 220ms var(--ease-out);
+  }
+  .workspace.is-sidebar-collapsed .navigation-shell {
+    width: var(--sidebar-collapsed-width);
+  }
 }
 
 .sidebar-collapse-toggle {

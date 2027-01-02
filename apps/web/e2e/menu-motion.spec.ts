@@ -233,12 +233,28 @@ for (const width of [390, 1440]) {
     await menu.evaluate((node) =>
       node.setAttribute("data-menu-probe", "retained"),
     );
-    const frames = await sampleExit(
-      page,
-      '[data-menu-probe="retained"]',
-      false,
-      { key: "Escape" },
+    const durations = await menu.evaluate((node) =>
+      getComputedStyle(node)
+        .transitionDuration.split(",")
+        .map((part) => parseFloat(part)),
     );
+    expect(durations.every((value) => value > 0 && value <= 0.2)).toBe(true);
+    const styleTag = await page.addStyleTag({
+      content:
+        '[data-menu-probe="retained"] { transition-duration: 600ms !important; }',
+    });
+    let frames;
+    try {
+      frames = await sampleExit(
+        page,
+        '[data-menu-probe="retained"]',
+        false,
+        { key: "Escape" },
+        450,
+      );
+    } finally {
+      await styleTag.evaluate((node) => node.remove());
+    }
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(
       frames.some(
