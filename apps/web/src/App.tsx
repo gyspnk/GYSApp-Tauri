@@ -52,7 +52,14 @@ import {
   destinationForPath,
   type Destination,
 } from "./navigation.js";
-import { loadLocaleMessages, translate, type Locale } from "./i18n.js";
+import {
+  getLocaleMessagesRevision,
+  hasLocaleMessages,
+  loadLocaleMessages,
+  subscribeLocaleMessages,
+  translate,
+  type Locale,
+} from "./i18n.js";
 import {
   getMediaActivitySnapshot,
   subscribeMediaActivity,
@@ -199,8 +206,20 @@ const LOCALE_OPTIONS: ReadonlyArray<{ value: Locale; label: string }> = [
 function useAppSettings() {
   const storage = getShellSettingsStorage();
   const [settings, setSettings] = useState(() => readShellSettings(storage));
+  const localeRevision = useSyncExternalStore(
+    subscribeLocaleMessages,
+    getLocaleMessagesRevision,
+    getLocaleMessagesRevision,
+  );
+  const localeRequestRef = useRef(0);
+  const pendingLocaleRef = useRef<Locale | null>(null);
+  const currentLocaleRef = useRef(settings.locale);
+  currentLocaleRef.current = settings.locale;
   useEffect(() => {
-    writeShellSettings(settings, storage);
+    const persisted = pendingLocaleRef.current
+      ? { ...settings, locale: pendingLocaleRef.current }
+      : settings;
+    writeShellSettings(persisted, storage);
     document.documentElement.lang = settings.locale;
   }, [settings, storage]);
   useLayoutEffect(() => {
@@ -220,38 +239,77 @@ function useAppSettings() {
         return;
       }
       const next = readShellSettings(storage);
-      let localeChanged = false;
-      setSettings((current) => {
-        if (
-          current.locale === next.locale &&
-          current.theme === next.theme &&
-          current.onboarded === next.onboarded
-        ) {
-          return current;
-        }
-        localeChanged = current.locale !== next.locale;
-        return next;
-      });
-      if (localeChanged) {
+      if (
+        next.locale !== currentLocaleRef.current &&
+        !hasLocaleMessages(next.locale)
+      ) {
+        const reqId = (localeRequestRef.current += 1);
+        pendingLocaleRef.current = next.locale;
+        writeShellSettings(next, storage);
+        setSettings((current) =>
+          current.theme === next.theme && current.onboarded === next.onboarded
+            ? current
+            : {
+                ...current,
+                theme: next.theme,
+                onboarded: next.onboarded,
+              },
+        );
         void loadLocaleMessages(next.locale)
           .catch(() => undefined)
-          .then(() => setSettings((current) => ({ ...current })));
+          .then(() => {
+            if (localeRequestRef.current !== reqId) return;
+            pendingLocaleRef.current = null;
+            setSettings((current) =>
+              current.locale === next.locale
+                ? current
+                : { ...current, locale: next.locale },
+            );
+          });
+        return;
       }
+      localeRequestRef.current += 1;
+      pendingLocaleRef.current = null;
+      setSettings((current) =>
+        current.locale === next.locale &&
+        current.theme === next.theme &&
+        current.onboarded === next.onboarded
+          ? current
+          : next,
+      );
     };
     window.addEventListener("gys-cloud-sync-applied", onCloudSync);
     return () =>
       window.removeEventListener("gys-cloud-sync-applied", onCloudSync);
   }, [storage]);
-  const setLocale = useCallback((locale: Locale) => {
-    // Persist first: a reload right after the click must keep the choice even
-    // while the table chunk is still coming. The second update re-renders once
-    // the messages are in place, so the first frame in the new language is
-    // already translated.
-    setSettings((current) => ({ ...current, locale }));
-    void loadLocaleMessages(locale)
-      .catch(() => undefined)
-      .then(() => setSettings((current) => ({ ...current })));
-  }, []);
+  const setLocale = useCallback(
+    (locale: Locale) => {
+      const reqId = (localeRequestRef.current += 1);
+      if (hasLocaleMessages(locale)) {
+        pendingLocaleRef.current = null;
+        setSettings((current) =>
+          current.locale === locale ? current : { ...current, locale },
+        );
+        return;
+      }
+      // Persist first: a reload right after the click must keep the choice even
+      // while the table chunk is still coming. Defer updating React state until
+      // the messages are in place, so memoized shell chrome never paints
+      // Indonesian fallbacks under the new locale.
+      pendingLocaleRef.current = locale;
+      writeShellSettings({ ...readShellSettings(storage), locale }, storage);
+      void loadLocaleMessages(locale)
+        .catch(() => undefined)
+        .then(() => {
+          if (localeRequestRef.current !== reqId) return;
+          pendingLocaleRef.current = null;
+          setSettings((current) =>
+            current.locale === locale ? current : { ...current, locale },
+          );
+        });
+    },
+    [storage],
+  );
   const finishWelcome = useCallback(() => {
     setSettings((current) =>
       current.onboarded ? current : { ...current, onboarded: true },
@@ -268,6 +326,7 @@ function useAppSettings() {
   return useMemo(
     () => ({
       locale: settings.locale,
+      localeRevision,
       setLocale,
       theme: settings.theme,
       setTheme,
@@ -276,6 +335,7 @@ function useAppSettings() {
     }),
     [
       settings.locale,
+      localeRevision,
       setLocale,
       settings.theme,
       setTheme,
@@ -285,7 +345,12 @@ function useAppSettings() {
   );
 }
 
-const Navigation = memo(function Navigation({ locale }: { locale: Locale }) {
+const Navigation = memo(function Navigation({
+  locale,
+}: {
+  locale: Locale;
+  localeRevision: number;
+}) {
   const location = useLocation();
   useEffect(() => {
     let cancelled = false;
@@ -352,6 +417,7 @@ const Header = memo(function Header({
   pathname,
 }: {
   locale: Locale;
+  localeRevision: number;
   setLocale: (value: Locale) => void;
   onOpenSearch: () => void;
   searchTriggerRef: RefObject<HTMLButtonElement | null>;
@@ -475,6 +541,7 @@ const Header = memo(function Header({
 
 function Shell({
   locale,
+  localeRevision,
   setLocale,
   theme,
   setTheme,
@@ -833,6 +900,7 @@ function Shell({
       </a>
       <Header
         locale={locale}
+        localeRevision={localeRevision}
         setLocale={setLocale}
         onOpenSearch={openSearch}
         searchTriggerRef={searchTriggerRef}
@@ -862,7 +930,7 @@ function Shell({
               <Icon name="chevronLeft" size={16} />
             </span>
           </button>
-          <Navigation locale={locale} />
+          <Navigation locale={locale} localeRevision={localeRevision} />
           <div className="sidebar-media-anchor" aria-hidden="true" />
         </aside>
         <main className="main-content" id="main-content" tabIndex={-1}>

@@ -1,8 +1,11 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
   featureMessages,
+  getLocaleMessagesRevision,
+  hasLocaleMessages,
   loadLocaleMessages,
   messages,
+  subscribeLocaleMessages,
   translate,
   type Locale,
 } from "./i18n.js";
@@ -216,6 +219,42 @@ describe("i18n completeness", () => {
     for (const locale of LOCALES) {
       const extra = [...allKeys(locale)].filter((key) => !expected.has(key));
       expect(extra, `${locale} has keys no component uses`).toEqual([]);
+    }
+  });
+});
+
+describe("lazy locale loading", () => {
+  it("reports readiness and notifies revision subscribers when loading en messages", async () => {
+    const savedMessages = { ...messages.en };
+    const savedFeatures = { ...featureMessages.en };
+    const listener = vi.fn();
+    const unsubscribe = subscribeLocaleMessages(listener);
+    try {
+      for (const key of Object.keys(messages.en)) delete messages.en[key];
+      for (const key of Object.keys(featureMessages.en)) {
+        delete featureMessages.en[key];
+      }
+      expect(hasLocaleMessages("id")).toBe(true);
+      expect(hasLocaleMessages("en")).toBe(false);
+      const before = getLocaleMessagesRevision();
+
+      await loadLocaleMessages("en");
+
+      expect(hasLocaleMessages("en")).toBe(true);
+      expect(getLocaleMessagesRevision()).toBe(before + 1);
+      expect(listener).toHaveBeenCalledTimes(1);
+
+      await loadLocaleMessages("en");
+      expect(getLocaleMessagesRevision()).toBe(before + 1);
+      expect(listener).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+      for (const key of Object.keys(messages.en)) delete messages.en[key];
+      Object.assign(messages.en, savedMessages);
+      for (const key of Object.keys(featureMessages.en)) {
+        delete featureMessages.en[key];
+      }
+      Object.assign(featureMessages.en, savedFeatures);
     }
   });
 });

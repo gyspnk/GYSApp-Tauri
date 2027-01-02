@@ -997,20 +997,46 @@ export const featureMessages: Record<Locale, Record<string, string>> = {
   zh: {},
 };
 
+let localeRevision = 0;
+const localeListeners = new Set<() => void>();
+
+export function hasLocaleMessages(locale: Locale): boolean {
+  return locale === "id" || Object.keys(messages[locale]).length > 0;
+}
+
+export function getLocaleMessagesRevision(): number {
+  return localeRevision;
+}
+
+export function subscribeLocaleMessages(listener: () => void): () => void {
+  localeListeners.add(listener);
+  return () => {
+    localeListeners.delete(listener);
+  };
+}
+
 /** Locale tables other than Indonesian ship as their own chunk. The shell
  * awaits this before rendering (and before switching language) so a stored
  * locale never paints Indonesian first. */
 export async function loadLocaleMessages(locale: Locale): Promise<void> {
-  if (locale === "id" || Object.keys(messages[locale]).length > 0) return;
+  if (hasLocaleMessages(locale)) return;
   if (locale === "en") {
     const loaded = await import("./i18n-en.js");
-    Object.assign(messages.en, loaded.enMessages);
-    Object.assign(featureMessages.en, loaded.enFeatureMessages);
+    if (Object.keys(messages.en).length === 0) {
+      Object.assign(messages.en, loaded.enMessages);
+      Object.assign(featureMessages.en, loaded.enFeatureMessages);
+      localeRevision += 1;
+      for (const listener of localeListeners) listener();
+    }
     return;
   }
   const loaded = await import("./i18n-zh.js");
-  Object.assign(messages.zh, loaded.zhMessages);
-  Object.assign(featureMessages.zh, loaded.zhFeatureMessages);
+  if (Object.keys(messages.zh).length === 0) {
+    Object.assign(messages.zh, loaded.zhMessages);
+    Object.assign(featureMessages.zh, loaded.zhFeatureMessages);
+    localeRevision += 1;
+    for (const listener of localeListeners) listener();
+  }
 }
 
 export function translate(
