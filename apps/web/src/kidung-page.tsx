@@ -4,7 +4,7 @@ import {
   getCachedCoreHymns,
   getCachedCoreHymnMetadata,
 } from "./hymn-payloads.js";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { preloadable } from "./preloadable.js";
 import {
   Navigate,
@@ -224,12 +224,14 @@ function KidungReaderDataPage({
       // Private mode: keep in-memory state only.
     }
   }, [railCollapsed]);
+  const catalogIds = useMemo(
+    () =>
+      catalog.status === "ready" ? catalog.items.map((item) => item.id) : [],
+    [catalog],
+  );
   const split =
     catalog.status === "ready"
-      ? splitHymnFallback(
-          songId,
-          catalog.items.map((item) => item.id),
-        )
+      ? splitHymnFallback(songId, catalogIds)
       : undefined;
   if (split) return <Navigate to={`/kidung/${split}`} replace />;
   if (catalog.status === "error")

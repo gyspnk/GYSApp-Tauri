@@ -13,15 +13,12 @@ import type {
 } from "@gys/contracts";
 import { BrowserLifecycle, BrowserShare } from "./platform-capabilities.js";
 
-/**
- * Narrow boundary around Tauri's global invoke bridge. Keeping this type local
- * means the web bundle does not need to ship the full Tauri JS client and the
- * same adapter can be exercised with a deterministic contract fixture.
- */
-export type TauriInvoke = (
-  command: string,
-  args?: Record<string, unknown>,
-) => Promise<unknown>;
+import {
+  getTauriInvoke,
+  isTauriShell,
+  type TauriInvoke,
+} from "./tauri-detect.js";
+export { getTauriInvoke, isTauriShell, type TauriInvoke };
 
 export const NATIVE_EGYS_TOKEN_KEY = "egys-live-v1-token";
 
@@ -29,23 +26,6 @@ export type NativeEgysLoginMessage = {
   cmd: "googlelogged" | "applelogged" | "whatsapplogged";
   authenticated: true;
 };
-
-type TauriGlobal = {
-  __TAURI_INTERNALS__?: { invoke?: TauriInvoke };
-  __TAURI__?: { invoke?: TauriInvoke };
-};
-
-export function getTauriInvoke(
-  value: typeof globalThis = globalThis,
-): TauriInvoke | undefined {
-  const candidate = value as typeof globalThis & TauriGlobal;
-  return candidate.__TAURI_INTERNALS__?.invoke ?? candidate.__TAURI__?.invoke;
-}
-
-/** True only inside a Tauri webview; Pages/PWA browsers use browser APIs. */
-export function isTauriShell(value: typeof globalThis = globalThis): boolean {
-  return Boolean(getTauriInvoke(value));
-}
 
 function encodeBase64(bytes: Uint8Array): string {
   let binary = "";

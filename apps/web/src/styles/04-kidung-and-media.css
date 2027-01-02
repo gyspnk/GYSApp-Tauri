@@ -413,7 +413,7 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-.hymn-page .pujian-list > .pujian-item {
+.hymn-page .pujian-list:not(.is-staggering) > .pujian-item {
   content-visibility: auto;
   contain-intrinsic-size: auto 60px;
 }
@@ -2806,6 +2806,7 @@
 }
 .media-primary-control,
 .media-surface.is-kidung-media:not(.is-minimized) .media-primary-control {
+  position: relative;
   background: var(--blue);
   border-color: var(--blue);
   color: var(--on-accent-strong, var(--on-accent));

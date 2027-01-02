@@ -10,17 +10,10 @@ import { Link, useLocation } from "react-router-dom";
 import { AccountAvatar } from "./account-avatar.js";
 import {
   readCachedEgysProfile,
-  subscribeEgysProfile,
-  getEgysProfile,
   saveEgysProfile,
-  signInEgysWithGoogle,
-  signOutEgys,
-} from "./egys.js";
-import {
-  isTauriShell,
-  openNativeEgysLogin,
-  subscribeNativeEgysLogin,
-} from "./native-platform.js";
+  subscribeEgysProfile,
+} from "./egys-cache.js";
+import { isTauriShell } from "./tauri-detect.js";
 import { translate, type Locale } from "./i18n.js";
 import { Icon } from "./icons.js";
 import { useMenuPresence } from "./use-menu-presence.js";
@@ -50,17 +43,29 @@ export function AccountMenu({ locale }: { locale: Locale }) {
     setOpen(false);
   }, [location.key]);
   const refreshProfile = useCallback(async () => {
+    const { getEgysProfile } = await import("./egys.js");
     const next = await getEgysProfile();
     if (!next) throw new Error("Profile unavailable");
     saveEgysProfile(next);
   }, []);
   useEffect(() => {
     if (!native) return;
-    return subscribeNativeEgysLogin(() => {
-      void refreshProfile().catch(() =>
-        setError(translate(locale, "more.profileReadFailed")),
-      );
-    });
+    let active = true;
+    let dispose: (() => void) | undefined;
+    void import("./native-platform.js")
+      .then(({ subscribeNativeEgysLogin }) => {
+        if (!active) return;
+        dispose = subscribeNativeEgysLogin(() => {
+          void refreshProfile().catch(() =>
+            setError(translate(locale, "more.profileReadFailed")),
+          );
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      dispose?.();
+    };
   }, [native, refreshProfile, locale]);
   useEffect(() => {
     if (!open) return;
@@ -98,6 +103,7 @@ export function AccountMenu({ locale }: { locale: Locale }) {
   const googleLogin = useCallback(
     (credential: string) =>
       run(async () => {
+        const { signInEgysWithGoogle } = await import("./egys.js");
         await signInEgysWithGoogle(credential);
         await refreshProfile();
       }),
@@ -168,7 +174,13 @@ export function AccountMenu({ locale }: { locale: Locale }) {
                   type="button"
                   className="quiet-button"
                   disabled={busy}
-                  onClick={() => void run(openNativeEgysLogin)}
+                  onClick={() =>
+                    void run(async () => {
+                      const { openNativeEgysLogin } =
+                        await import("./native-platform.js");
+                      await openNativeEgysLogin();
+                    })
+                  }
                 >
                   {translate(locale, "more.googleLogin")}
                 </button>
@@ -213,7 +225,12 @@ export function AccountMenu({ locale }: { locale: Locale }) {
                 type="button"
                 className="account-menu-signout"
                 disabled={busy}
-                onClick={() => void run(signOutEgys)}
+                onClick={() =>
+                  void run(async () => {
+                    const { signOutEgys } = await import("./egys.js");
+                    await signOutEgys();
+                  })
+                }
               >
                 <Icon name="logout" size={18} />
                 <span>{translate(locale, "account.signOut")}</span>

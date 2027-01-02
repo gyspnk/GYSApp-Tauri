@@ -1843,6 +1843,69 @@ export function BiblePage({ locale }: { locale: Locale }) {
     [notes, verseById, books, selectedVerseId],
   );
 
+  const openCrossRefs = useCallback(
+    (id: string, refs: readonly BibleCrossReference[], title: string) => {
+      rememberDialogOpener(crossRefOpenerRef);
+      setCrossRefModal({ pericopeId: id, title, refs });
+    },
+    [],
+  );
+  const selectParallel = useCallback(
+    (bId: number, ch: number, v: number) => {
+      setSelectedBook(bId);
+      setSelectedChapter(ch);
+      setSelectedVerseId(`${bId}:${ch}:${v}`);
+    },
+    [setSelectedBook, setSelectedChapter],
+  );
+  const primaryChapterStep = useMemo(
+    () =>
+      book
+        ? {
+            back: Boolean(findNextTarget(books, book, chapter, -1)),
+            forward: Boolean(findNextTarget(books, book, chapter, 1)),
+          }
+        : undefined,
+    [books, book, chapter],
+  );
+  const selectVerseRef = useRef(selectVerse);
+  selectVerseRef.current = selectVerse;
+  const stableSelectVerse = useCallback(
+    (
+      verse: BibleVerse,
+      modifiers?: {
+        shiftKey?: boolean;
+        additive?: boolean;
+        longPress?: boolean;
+      },
+    ) => selectVerseRef.current(verse, modifiers),
+    [],
+  );
+  const toggleBookmarkRef = useRef(toggleBookmark);
+  toggleBookmarkRef.current = toggleBookmark;
+  const stableToggleBookmark = useCallback(
+    (id: string) => toggleBookmarkRef.current(id),
+    [],
+  );
+  const navigateByRef = useRef(navigateBy);
+  navigateByRef.current = navigateBy;
+  const stableNavigateBy = useCallback(
+    (delta: number) => navigateByRef.current(delta),
+    [],
+  );
+  const onPrimaryScrollRef = useRef(onPrimaryScroll);
+  onPrimaryScrollRef.current = onPrimaryScroll;
+  const stableOnPrimaryScroll = useCallback(
+    () => onPrimaryScrollRef.current(),
+    [],
+  );
+  const onSecondaryScrollRef = useRef(onSecondaryScroll);
+  onSecondaryScrollRef.current = onSecondaryScroll;
+  const stableOnSecondaryScroll = useCallback(
+    () => onSecondaryScrollRef.current(),
+    [],
+  );
+
   const splitStyle = {
     "--bible-split": `${splitRatio}%`,
     "--bible-font-size": `${typography.fontSize / 16}rem`,
@@ -1956,29 +2019,19 @@ export function BiblePage({ locale }: { locale: Locale }) {
               translation={packState.pack.translation}
               pericopes={packState.pack.pericopes}
               crossRefs={packState.pack.crossRefs}
-              onOpenCrossRefs={(id, refs, title) => {
-                rememberDialogOpener(crossRefOpenerRef);
-                setCrossRefModal({ pericopeId: id, title, refs });
-              }}
-              onSelectParallel={(bId, ch, v) => {
-                setSelectedBook(bId);
-                setSelectedChapter(ch);
-                setSelectedVerseId(`${bId}:${ch}:${v}`);
-              }}
+              onOpenCrossRefs={openCrossRefs}
+              onSelectParallel={selectParallel}
               bookmarks={bookmarks}
               highlights={highlights}
               selectedVerseId={selectedVerseId}
               selectedVerseIds={multiMode ? multiVerseIds : undefined}
               speakingVerseId={speakingVerseId}
               scrollRef={primaryScrollRef}
-              onScroll={onPrimaryScroll}
-              onSelect={selectVerse}
-              onChapterStep={navigateBy}
-              chapterStep={{
-                back: Boolean(findNextTarget(books, book, chapter, -1)),
-                forward: Boolean(findNextTarget(books, book, chapter, 1)),
-              }}
-              onBookmark={toggleBookmark}
+              onScroll={stableOnPrimaryScroll}
+              onSelect={stableSelectVerse}
+              onChapterStep={stableNavigateBy}
+              chapterStep={primaryChapterStep}
+              onBookmark={stableToggleBookmark}
             />
             {splitView && (
               <div
@@ -2066,24 +2119,17 @@ export function BiblePage({ locale }: { locale: Locale }) {
                     translation={secPack.translation}
                     pericopes={secPack.pericopes}
                     crossRefs={secPack.crossRefs}
-                    onOpenCrossRefs={(id, refs, title) => {
-                      rememberDialogOpener(crossRefOpenerRef);
-                      setCrossRefModal({ pericopeId: id, title, refs });
-                    }}
-                    onSelectParallel={(bId, ch, v) => {
-                      setSelectedBook(bId);
-                      setSelectedChapter(ch);
-                      setSelectedVerseId(`${bId}:${ch}:${v}`);
-                    }}
+                    onOpenCrossRefs={openCrossRefs}
+                    onSelectParallel={selectParallel}
                     bookmarks={EMPTY_BOOKMARKS}
                     highlights={EMPTY_HIGHLIGHTS}
                     selectedVerseId={selectedVerseId}
                     speakingVerseId={speakingVerseId}
                     secondary
                     scrollRef={secondaryScrollRef}
-                    onScroll={onSecondaryScroll}
-                    onSelect={selectVerse}
-                    onBookmark={toggleBookmark}
+                    onScroll={stableOnSecondaryScroll}
+                    onSelect={stableSelectVerse}
+                    onBookmark={stableToggleBookmark}
                   />
                 );
               })()}

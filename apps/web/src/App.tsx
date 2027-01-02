@@ -23,6 +23,7 @@ import { useMenuPresence } from "./use-menu-presence.js";
 import {
   Component,
   lazy,
+  memo,
   Suspense,
   useCallback,
   useEffect,
@@ -189,6 +190,12 @@ function syncThemeColorMeta(theme: Theme): void {
   );
 }
 
+const LOCALE_OPTIONS: ReadonlyArray<{ value: Locale; label: string }> = [
+  { value: "id", label: "ID" },
+  { value: "en", label: "EN" },
+  { value: "zh", label: "中文" },
+];
+
 function useAppSettings() {
   const storage = getShellSettingsStorage();
   const [settings, setSettings] = useState(() => readShellSettings(storage));
@@ -258,17 +265,27 @@ function useAppSettings() {
       .then((module) => module.transitionTheme(update))
       .catch(update);
   }, []);
-  return {
-    locale: settings.locale,
-    setLocale,
-    theme: settings.theme,
-    setTheme,
-    onboarded: settings.onboarded,
-    finishWelcome,
-  };
+  return useMemo(
+    () => ({
+      locale: settings.locale,
+      setLocale,
+      theme: settings.theme,
+      setTheme,
+      onboarded: settings.onboarded,
+      finishWelcome,
+    }),
+    [
+      settings.locale,
+      setLocale,
+      settings.theme,
+      setTheme,
+      settings.onboarded,
+      finishWelcome,
+    ],
+  );
 }
 
-function Navigation({ locale }: { locale: Locale }) {
+const Navigation = memo(function Navigation({ locale }: { locale: Locale }) {
   const location = useLocation();
   useEffect(() => {
     let cancelled = false;
@@ -325,9 +342,9 @@ function Navigation({ locale }: { locale: Locale }) {
       })}
     </nav>
   );
-}
+});
 
-function Header({
+const Header = memo(function Header({
   locale,
   setLocale,
   onOpenSearch,
@@ -440,11 +457,7 @@ function Header({
           className="topbar-select language-select"
           animated
           label={translate(locale, "shell.language")}
-          options={[
-            { value: "id", label: "ID" },
-            { value: "en", label: "EN" },
-            { value: "zh", label: "中文" },
-          ]}
+          options={LOCALE_OPTIONS}
         />
         <Link
           className="topbar-appearance-button"
@@ -458,7 +471,7 @@ function Header({
       </div>
     </header>
   );
-}
+});
 
 function Shell({
   locale,
@@ -635,6 +648,7 @@ function Shell({
       window.clearInterval(poll);
       window.removeEventListener("wheel", finish);
       window.removeEventListener("touchmove", finish);
+      window.removeEventListener("keydown", finish);
       restoringRef.current = false;
     };
     const clamp = () =>
@@ -642,6 +656,8 @@ function Shell({
         target,
         Math.max(0, document.documentElement.scrollHeight - window.innerHeight),
       );
+    let lastHeight = document.documentElement.scrollHeight;
+    let stableTicks = 0;
     const observer = new ResizeObserver(() => {
       if (scrollKeyRef.current !== scrollKey) {
         finish();
@@ -651,10 +667,22 @@ function Shell({
       if (window.scrollY >= target) finish();
     });
     // A page transition can disable window scrolling for a few frames, and a
-    // resize observer says nothing when it re-enables. Poll alongside it.
+    // resize observer says nothing when it re-enables. Poll alongside it, but
+    // stop once the scrollHeight stabilizes so short pages do not poll for 5s.
     const poll = window.setInterval(() => {
-      if (window.scrollY >= target) finish();
-      else window.scrollTo({ top: clamp(), left: 0, behavior: "instant" });
+      const nextHeight = document.documentElement.scrollHeight;
+      if (window.scrollY >= target) {
+        finish();
+        return;
+      }
+      window.scrollTo({ top: clamp(), left: 0, behavior: "instant" });
+      if (nextHeight === lastHeight) {
+        stableTicks += 1;
+        if (stableTicks >= 4) finish();
+      } else {
+        lastHeight = nextHeight;
+        stableTicks = 0;
+      }
     }, 150);
     const timer = window.setTimeout(finish, 5_000);
     window.scrollTo({ top: clamp(), left: 0, behavior: "instant" });
@@ -663,9 +691,10 @@ function Shell({
       return;
     }
     observer.observe(document.documentElement);
-    // Stop chasing a saved offset as soon as the reader scrolls or leaves.
+    // Stop chasing a saved offset as soon as the reader scrolls, types, or leaves.
     window.addEventListener("wheel", finish, { passive: true });
     window.addEventListener("touchmove", finish, { passive: true });
+    window.addEventListener("keydown", finish, { passive: true });
     return finish;
   }, [scrollKey, navigationType]);
   // Declared after the restore effect so a pop checks the set before this
@@ -986,9 +1015,9 @@ function RoutedApp() {
       if (fallbackTimer !== undefined) window.clearTimeout(fallbackTimer);
     };
   }, []);
-  const { everActivated } = useSyncExternalStore(
+  const everActivated = useSyncExternalStore(
     subscribeMediaActivity,
-    getMediaActivitySnapshot,
+    () => getMediaActivitySnapshot().everActivated,
   );
   useEffect(() => {
     if (!everActivated) return;

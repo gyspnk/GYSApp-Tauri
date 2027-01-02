@@ -696,7 +696,7 @@ export function MediaSurface({ locale }: { locale: Locale }) {
     });
     if (pane) {
       observer.observe(pane);
-    } else {
+    } else if (!document.querySelector(".hymn-detail-page.is-pdf-viewer")) {
       const root = document.getElementById("main-content");
       if (root) bodyObserver.observe(root, { childList: true, subtree: true });
     }

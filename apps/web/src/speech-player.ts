@@ -5,8 +5,6 @@ import type {
   SpeechVoice,
 } from "@gys/contracts";
 import { BrowserSpeechProvider } from "./browser-speech.js";
-import { midiPlayer } from "./midi-player.js";
-import { EdgeSpeechProvider, isEdgeSpeechConfigured } from "./edge-speech.js";
 import { resolveSpeechVoiceForText } from "./bible-language.js";
 import {
   persistSpeechSettings,
@@ -98,11 +96,42 @@ class BrowserSpeechSession {
   private readonly browserProvider = new BrowserSpeechProvider();
   private readonly localSpeechProvider = new BrowserSpeechProvider(true);
   private edgeFallbackRefreshed = false;
-  private readonly edgeProvider = new EdgeSpeechProvider();
+  private edgeModule: typeof import("./edge-speech.js") | undefined;
+  private edgeLoadPromise:
+    Promise<typeof import("./edge-speech.js") | undefined> | undefined;
+  private edgeProviderInstance:
+    import("./edge-speech.js").EdgeSpeechProvider | undefined;
   private orchestrator = new SpeechOrchestrator([
-    this.edgeProvider,
     this.browserProvider,
+    this.localSpeechProvider,
   ]);
+
+  private async ensureEdge(): Promise<
+    | {
+        module: typeof import("./edge-speech.js");
+        provider: import("./edge-speech.js").EdgeSpeechProvider;
+      }
+    | undefined
+  > {
+    if (this.edgeModule && this.edgeProviderInstance) {
+      return { module: this.edgeModule, provider: this.edgeProviderInstance };
+    }
+    this.edgeLoadPromise ??= import("./edge-speech.js").catch(() => undefined);
+    const mod = await this.edgeLoadPromise;
+    if (!mod) {
+      this.edgeLoadPromise = undefined;
+      return undefined;
+    }
+    this.edgeModule = mod;
+    this.edgeProviderInstance ??= new mod.EdgeSpeechProvider();
+    return { module: mod, provider: this.edgeProviderInstance };
+  }
+
+  private async pauseMidi(): Promise<void> {
+    await import("./midi-player.js")
+      .then(({ midiPlayer }) => midiPlayer.pause())
+      .catch(() => undefined);
+  }
   private queue: SpeechQueueItem[] = [];
   private abortController: AbortController | undefined;
   private playbackGeneration = 0;
@@ -135,7 +164,8 @@ class BrowserSpeechSession {
           item.text,
           item.languageTag,
         );
-    this.edgeProvider.prefetch(item.text, {
+    if (!this.edgeProviderInstance) return;
+    this.edgeProviderInstance.prefetch(item.text, {
       rate: this.state.rate,
       pitch: this.state.pitch,
       volume: this.state.volume,
@@ -150,6 +180,7 @@ class BrowserSpeechSession {
     try {
       const saved = readSpeechSettings(localStorage);
       const engine: SpeechEnginePreference = saved.engine;
+      const edge = engine !== "local" ? await this.ensureEdge() : undefined;
       const [
         edgeVoices,
         browserVoices,
@@ -157,11 +188,17 @@ class BrowserSpeechSession {
         browserStatus,
         localStatus,
       ] = await Promise.all([
-        engine !== "local" && isEdgeSpeechConfigured()
-          ? this.edgeProvider.voices()
+        edge && edge.module.isEdgeSpeechConfigured()
+          ? edge.provider.voices()
           : Promise.resolve([]),
         this.browserProvider.voices(),
-        this.edgeProvider.status(),
+        edge
+          ? edge.provider.status()
+          : Promise.resolve({
+              available: false,
+              providerId: "edge",
+              offline: false,
+            }),
         this.browserProvider.status(),
         this.localSpeechProvider.status(),
       ]);
@@ -218,10 +255,11 @@ class BrowserSpeechSession {
     const action = ++this.actionGeneration;
     if (!this.state.voices.length) await this.loadVoices();
     if (action !== this.actionGeneration) return;
-    await midiPlayer.pause().catch(() => undefined);
+    await this.pauseMidi();
     if (action !== this.actionGeneration) return;
     await this.stopInternal(false, action);
     if (action !== this.actionGeneration) return;
+    if (this.state.engine !== "local") await this.ensureEdge();
     this.orchestrator = new SpeechOrchestrator(
       this.providersFor(this.state.engine),
     );
@@ -318,10 +356,11 @@ class BrowserSpeechSession {
       return this.resume();
     }
     const action = ++this.actionGeneration;
-    await midiPlayer.pause().catch(() => undefined);
+    await this.pauseMidi();
     if (action !== this.actionGeneration) return;
     await this.stopInternal(false, action);
     if (action !== this.actionGeneration) return;
+    if (this.state.engine !== "local") await this.ensureEdge();
     this.orchestrator = new SpeechOrchestrator(
       this.providersFor(this.state.engine),
     );
@@ -412,7 +451,8 @@ class BrowserSpeechSession {
           return;
         if (
           this.state.engine !== "local" &&
-          result.providerId !== this.edgeProvider.id
+          this.edgeProviderInstance &&
+          result.providerId !== this.edgeProviderInstance.id
         ) {
           recordDiagnostic(
             "warn",
@@ -542,19 +582,17 @@ class BrowserSpeechSession {
   }
 
   private providersFor(engine: SpeechEnginePreference) {
-    const providers = speechProvidersForEngine(
-      engine,
-      this.edgeProvider,
-      this.browserProvider,
-      this.localSpeechProvider,
-    );
-    if (engine !== "local")
-      recordDiagnostic(
-        "info",
-        "tts.edge.provider",
-        `Engine selected: ${engine}`,
-      );
-    if (engine === "auto" && !isEdgeSpeechConfigured()) {
+    if (engine === "local") return [this.localSpeechProvider];
+    const providers = this.edgeProviderInstance
+      ? speechProvidersForEngine(
+          engine,
+          this.edgeProviderInstance,
+          this.browserProvider,
+          this.localSpeechProvider,
+        )
+      : [this.browserProvider, this.localSpeechProvider];
+    recordDiagnostic("info", "tts.edge.provider", `Engine selected: ${engine}`);
+    if (engine === "auto" && !this.edgeModule?.isEdgeSpeechConfigured()) {
       recordDiagnostic(
         "warn",
         "tts.edge.capability",
@@ -568,8 +606,15 @@ class BrowserSpeechSession {
     engine: SpeechEnginePreference,
   ): Promise<void> {
     const generation = ++this.availabilityGeneration;
+    const edge = engine !== "local" ? await this.ensureEdge() : undefined;
     const [edgeStatus, browserStatus, localStatus] = await Promise.all([
-      this.edgeProvider.status(),
+      edge
+        ? edge.provider.status()
+        : Promise.resolve({
+            available: false,
+            providerId: "edge",
+            offline: false,
+          }),
       this.browserProvider.status(),
       this.localSpeechProvider.status(),
     ]);

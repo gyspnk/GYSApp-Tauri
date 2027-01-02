@@ -51,7 +51,7 @@ export const KidungReaderRail = memo(function KidungReaderRail({
 // Landscape phones and tablets have no room for a permanent rail, so the index
 // rides in a disclosure above the text: one tap to pick another song, closed by
 // default so the reading surface keeps every row.
-export function KidungReaderPicker({
+export const KidungReaderPicker = memo(function KidungReaderPicker({
   locale,
   state,
   activeId,
@@ -62,10 +62,14 @@ export function KidungReaderPicker({
   activeId: string;
   onNavigate?: () => void;
 }) {
+  const [open, setOpen] = useState(false);
   const items = state.status === "ready" ? state.items : [];
   const active = items.find((item) => item.id === activeId);
   return (
-    <details className="kidung-reader-picker">
+    <details
+      className="kidung-reader-picker"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
       <summary>
         <Icon name="book" size={16} />
         <span className="kidung-reader-picker-label">
@@ -78,17 +82,19 @@ export function KidungReaderPicker({
         </span>
         <Icon name="chevronDown" size={16} />
       </summary>
-      <div className="kidung-reader-picker-body">
-        <RailBody
-          locale={locale}
-          state={state}
-          activeId={activeId}
-          {...(onNavigate ? { onNavigate } : {})}
-        />
-      </div>
+      {open && (
+        <div className="kidung-reader-picker-body">
+          <RailBody
+            locale={locale}
+            state={state}
+            activeId={activeId}
+            {...(onNavigate ? { onNavigate } : {})}
+          />
+        </div>
+      )}
     </details>
   );
-}
+});
 
 function RailBody({
   locale,

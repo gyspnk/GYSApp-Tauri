@@ -136,6 +136,11 @@ export const ChapterPane = memo(function ChapterPane({
     return map;
   }, [chapterPericopes]);
 
+  const selectedVerseIdSet = useMemo(
+    () => (selectedVerseIds ? new Set(selectedVerseIds) : undefined),
+    [selectedVerseIds],
+  );
+
   return (
     <section
       className={`bible-pane${secondary ? " bible-pane-secondary" : ""}`}
@@ -203,8 +208,8 @@ export const ChapterPane = memo(function ChapterPane({
         onTouchCancel={onTouchCancel}
       >
         {verses.map((verse, index) => {
-          const selected = selectedVerseIds
-            ? selectedVerseIds.includes(verse.id)
+          const selected = selectedVerseIdSet
+            ? selectedVerseIdSet.has(verse.id)
             : selectedVerseId === verse.id;
           const speaking = speakingVerseId === verse.id;
           const highlight = highlights[verse.id];

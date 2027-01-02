@@ -13,7 +13,7 @@ import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import { translate, type Locale } from "./i18n.js";
 import { Icon } from "./icons.js";
-import { isTauriShell } from "./native-platform.js";
+import { isTauriShell } from "./tauri-detect.js";
 import { bffPdfUrl } from "./pdf-source.js";
 import { installReadingZoom } from "./reading-zoom.js";
 import {

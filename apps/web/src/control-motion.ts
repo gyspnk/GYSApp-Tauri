@@ -19,7 +19,7 @@ const DISMISSABLE_DETAILS_SELECTOR =
 export function installControlMotion(): () => void {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const finePointer = matchMedia("(hover: hover) and (pointer: fine)");
-  const running = new Map<HTMLElement, Animation>();
+  const running = new WeakMap<HTMLElement, Animation>();
   const pressed = new Set<HTMLElement>();
   let spotlightRaf = 0;
 
@@ -52,7 +52,11 @@ export function installControlMotion(): () => void {
       fill: isRelease ? "none" : "forwards",
     });
     running.set(element, animation);
-    if (isRelease) animation.onfinish = () => running.delete(element);
+    const cleanup = () => {
+      if (running.get(element) === animation) running.delete(element);
+    };
+    if (isRelease) animation.onfinish = cleanup;
+    animation.oncancel = cleanup;
   };
 
   const press = (event: PointerEvent | KeyboardEvent) => {
@@ -148,6 +152,11 @@ export function installControlMotion(): () => void {
     } else {
       openDetails.delete(details);
     }
+    for (const candidate of openDetails) {
+      if (!candidate.isConnected || !candidate.open) {
+        openDetails.delete(candidate);
+      }
+    }
   };
 
   const toggle = (event: Event) => {
@@ -203,7 +212,8 @@ export function installControlMotion(): () => void {
     window.removeEventListener("scroll", clearRectCache, { capture: true });
     window.removeEventListener("resize", clearRectCache);
     if (spotlightRaf) window.cancelAnimationFrame(spotlightRaf);
-    running.forEach((animation) => animation.cancel());
+    pressed.clear();
+    openDetails.clear();
     document.documentElement.classList.remove("has-control-motion");
     document.removeEventListener("pointerdown", press);
     document.removeEventListener("pointermove", onPointerMove);

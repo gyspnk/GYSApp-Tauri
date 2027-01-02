@@ -5,7 +5,8 @@ import {
   isTjcUrl,
   type FeaturedMedia,
 } from "@gys/contracts/publisher-media";
-import { SauhPostSchema, type SauhPost } from "@gys/contracts";
+import type { SauhPost } from "@gys/contracts";
+import { parseSauhPost } from "./publisher-guards.js";
 import { recordDiagnostic } from "./diagnostics.js";
 
 const STATIC_URL = `${import.meta.env.BASE_URL}offline/sauh.json`;
@@ -293,8 +294,8 @@ export function parseSauhPosts(value: unknown): SauhPost[] {
       updatedAt: parsedUpdatedAt.toISOString(),
       source: "tjc.org" as const,
     };
-    const result = SauhPostSchema.safeParse(candidate);
-    if (result.success) parsed.push(result.data);
+    const result = parseSauhPost(candidate);
+    if (result) parsed.push(result);
   }
   return parsed.sort((left, right) =>
     right.updatedAt.localeCompare(left.updatedAt),
@@ -447,10 +448,10 @@ function parseNormalizedSauh(value: unknown): SauhPost[] {
   if (!Array.isArray(candidates)) return [];
   const parsed: SauhPost[] = [];
   for (const item of candidates) {
-    const result = SauhPostSchema.safeParse(item);
-    if (!result.success || !isTjcUrl(result.data.url)) continue;
-    if (result.data.imageUrl && !isTjcImageUrl(result.data.imageUrl)) continue;
-    parsed.push(result.data);
+    const result = parseSauhPost(item);
+    if (!result || !isTjcUrl(result.url)) continue;
+    if (result.imageUrl && !isTjcImageUrl(result.imageUrl)) continue;
+    parsed.push(result);
   }
   return parsed.sort((left, right) =>
     right.updatedAt.localeCompare(left.updatedAt),

@@ -79,7 +79,7 @@ img {
 
 .skip-link {
   position: fixed;
-  top: -100px;
+  top: 12px;
   left: 16px;
   z-index: var(--z-modal);
   min-height: 44px;
@@ -92,10 +92,11 @@ img {
   font-size: var(--type-body);
   font-weight: 600;
   text-decoration: none;
-  transition: top var(--motion-fast) var(--ease-out);
+  transform: translateY(-160%);
+  transition: transform var(--motion-fast) var(--ease-out);
 }
 .skip-link:focus {
-  top: 12px;
+  transform: translateY(0);
 }
 
 /* ── App Frame & Frosted Topbar ── */

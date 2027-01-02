@@ -103,28 +103,45 @@ export function getAccentForeground(color: string): string | undefined {
     : "#ffffff";
 }
 
+function parseHexRgb(value: string): [number, number, number] | null {
+  const match = /^#([a-f0-9]{6}|[a-f0-9]{3})$/i.exec(value.trim());
+  if (!match) return null;
+  const hex =
+    match[1]!.length === 3
+      ? [...match[1]!].map((digit) => digit + digit).join("")
+      : match[1]!;
+  return [
+    parseInt(hex.slice(0, 2), 16),
+    parseInt(hex.slice(2, 4), 16),
+    parseInt(hex.slice(4, 6), 16),
+  ];
+}
+
 function parseRgb(value: string): [number, number, number] | null {
+  const hex = parseHexRgb(value);
+  if (hex) return hex;
   const match = /rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(value);
   return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
 }
 
-/** Resolve any CSS colour (hex, var(), color-mix()) to RGB channels. */
+/** Resolve any CSS colour (hex, rgb, var(--token)) without DOM layout probes. */
 function resolveToRgb(value: string): [number, number, number] | null {
-  // Tests and native shells provide a partial document without a DOM.
+  const direct = parseRgb(value);
+  if (direct) return direct;
   if (
     typeof document === "undefined" ||
-    typeof document.createElement !== "function" ||
-    !document.body
+    typeof getComputedStyle !== "function"
   ) {
     return null;
   }
-  const probe = document.createElement("span");
-  probe.style.color = value;
-  probe.style.display = "none";
-  document.body.appendChild(probe);
-  const resolved = getComputedStyle(probe).color;
-  probe.remove();
-  return parseRgb(resolved);
+  const varMatch = /^var\(\s*(--[^,\s)]+)/.exec(value.trim());
+  if (varMatch?.[1]) {
+    const resolved = getComputedStyle(document.documentElement)
+      .getPropertyValue(varMatch[1])
+      .trim();
+    if (resolved) return parseRgb(resolved);
+  }
+  return null;
 }
 
 function toHex([red, green, blue]: [number, number, number]): string {

@@ -104,13 +104,15 @@ export function installAmbientBackdrop(): () => void {
   interactionOverlay.className = "gys-interaction-overlay";
   interactionOverlay.setAttribute("aria-hidden", "true");
 
-  const cursorGlow = document.createElement("div");
-  cursorGlow.className = "gys-ambient-cursor-glow";
+  const attachCursorGlow = finePointer.matches;
+  const cursorGlow = attachCursorGlow ? document.createElement("div") : null;
+  if (cursorGlow) cursorGlow.className = "gys-ambient-cursor-glow";
 
   const touchLayer = document.createElement("div");
   touchLayer.className = "gys-ambient-touch-layer";
 
-  interactionOverlay.append(cursorGlow, touchLayer);
+  if (cursorGlow) interactionOverlay.append(cursorGlow, touchLayer);
+  else interactionOverlay.append(touchLayer);
   document.body.append(interactionOverlay);
 
   let rafId = 0;
@@ -120,6 +122,7 @@ export function installAmbientBackdrop(): () => void {
 
   const commitCursorGlow = () => {
     rafId = 0;
+    if (!cursorGlow) return;
     cursorGlow.style.transform = `translate3d(${targetX}px, ${targetY}px, 0)`;
     if (!glowActive) {
       glowActive = true;
@@ -129,6 +132,7 @@ export function installAmbientBackdrop(): () => void {
 
   const onPointerMove = (event: PointerEvent) => {
     if (
+      !cursorGlow ||
       reduced.matches ||
       document.hidden ||
       !finePointer.matches ||
@@ -144,7 +148,7 @@ export function installAmbientBackdrop(): () => void {
   };
 
   const onPointerLeave = () => {
-    if (!glowActive) return;
+    if (!cursorGlow || !glowActive) return;
     glowActive = false;
     cursorGlow.classList.remove("is-active");
   };
@@ -173,21 +177,25 @@ export function installAmbientBackdrop(): () => void {
   };
   syncVisibility();
   document.addEventListener("visibilitychange", syncVisibility);
-  document.addEventListener("pointermove", onPointerMove, { passive: true });
   document.addEventListener("pointerdown", onPointerDown, { passive: true });
-  document.documentElement.addEventListener("pointerleave", onPointerLeave, {
-    passive: true,
-  });
+  if (attachCursorGlow) {
+    document.addEventListener("pointermove", onPointerMove, { passive: true });
+    document.documentElement.addEventListener("pointerleave", onPointerLeave, {
+      passive: true,
+    });
+  }
 
   return () => {
     if (rafId) window.cancelAnimationFrame(rafId);
     document.removeEventListener("visibilitychange", syncVisibility);
-    document.removeEventListener("pointermove", onPointerMove);
     document.removeEventListener("pointerdown", onPointerDown);
-    document.documentElement.removeEventListener(
-      "pointerleave",
-      onPointerLeave,
-    );
+    if (attachCursorGlow) {
+      document.removeEventListener("pointermove", onPointerMove);
+      document.documentElement.removeEventListener(
+        "pointerleave",
+        onPointerLeave,
+      );
+    }
     document.documentElement.classList.remove("is-tab-hidden");
     root.remove();
     interactionOverlay.remove();

@@ -1,6 +1,7 @@
 import { LoadingProgress } from "./loading-progress.js";
 import { useReadinessMarker } from "./readiness.js";
 import {
+  memo,
   useCallback,
   useEffect,
   useDeferredValue,
@@ -10,6 +11,7 @@ import {
   useSyncExternalStore,
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
+  type RefObject,
 } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { type HymnMetadata, type UpstreamMusicLock } from "@gys/contracts";
@@ -217,34 +219,45 @@ export function HymnCatalog({
       .then((module) => module.preloadRoute(`/kidung/${songId}`))
       .catch(() => undefined);
   }, []);
-  const onRowClick = (
-    event: ReactMouseEvent<HTMLButtonElement>,
-    songId: string,
-  ) => {
-    triggerRipple(
-      event.currentTarget.closest("li") ?? event.currentTarget,
-      event.clientX,
-      event.clientY,
-    );
-    writeHymnViewerMode(pdfMode ? "pdf" : "lyrics");
-    void navigateSmooth(navigate, `/kidung/${songId}`);
-  };
-  const onRowQueue = (
-    event: ReactMouseEvent<HTMLButtonElement>,
-    item: HymnMetadata,
-    inQueue: boolean,
-  ) => {
-    event.stopPropagation();
-    triggerRipple(event.currentTarget, event.clientX, event.clientY);
-    if (inQueue) {
-      removeMidiPlaylistItem(item.id);
-    } else {
-      addMidiPlaylistItem({
-        songId: item.id,
-        title: item.title,
-      });
-    }
-  };
+  const bookOptions = useMemo(
+    () =>
+      books.map((value) => ({
+        value,
+        label: hymnCollectionLabel(value),
+      })),
+    [books],
+  );
+  const onRowClick = useCallback(
+    (event: ReactMouseEvent<HTMLButtonElement>, songId: string) => {
+      triggerRipple(
+        event.currentTarget.closest("li") ?? event.currentTarget,
+        event.clientX,
+        event.clientY,
+      );
+      writeHymnViewerMode(pdfMode ? "pdf" : "lyrics");
+      void navigateSmooth(navigate, `/kidung/${songId}`);
+    },
+    [navigate, pdfMode],
+  );
+  const onRowQueue = useCallback(
+    (
+      event: ReactMouseEvent<HTMLButtonElement>,
+      item: HymnMetadata,
+      inQueue: boolean,
+    ) => {
+      event.stopPropagation();
+      triggerRipple(event.currentTarget, event.clientX, event.clientY);
+      if (inQueue) {
+        removeMidiPlaylistItem(item.id);
+      } else {
+        addMidiPlaylistItem({
+          songId: item.id,
+          title: item.title,
+        });
+      }
+    },
+    [],
+  );
   return (
     <div className="page hymn-page">
       <h1 className="sr-only">{translate(locale, "page.kidungTitle")}</h1>
@@ -280,10 +293,7 @@ export function HymnCatalog({
                 className="kidung-collection-select"
                 animated
                 label={translate(locale, "kidung.collection")}
-                options={books.map((value) => ({
-                  value,
-                  label: hymnCollectionLabel(value),
-                }))}
+                options={bookOptions}
               />
             </div>
           )}
@@ -419,73 +429,114 @@ export function HymnCatalog({
                 )}
               </div>
             )}
-          <ol
-            className={`pujian-list${staggering ? " is-staggering" : ""}`}
-            ref={listRef}
-          >
-            {filtered.map((item, index) => {
-              const inQueue = queueIds.has(item.id);
-              const isPlaying =
-                playerState.songId === item.id &&
-                playerState.status === "playing";
-              return (
-                <li
-                  key={item.id}
-                  className={`pujian-item${inQueue ? " is-queued" : ""}${isPlaying ? " is-now-playing" : ""}`}
-                  data-id={item.id}
-                  data-nomor={String(item.number).toLowerCase()}
-                  data-judul={item.title.toLowerCase()}
-                  style={
-                    { "--row-index": Math.min(index, 59) } as CSSProperties
-                  }
-                >
-                  <span className="pujian-nomor" aria-hidden="true">
-                    {numberLabel(item.number, item.id)}
-                  </span>
-                  <button
-                    type="button"
-                    className="pujian-title"
-                    aria-label={item.title}
-                    onClick={(event) => onRowClick(event, item.id)}
-                    onPointerEnter={() => warmRow(item.id)}
-                    onFocus={() => warmRow(item.id)}
-                  >
-                    <span className="pujian-title-label">{item.title}</span>
-                  </button>
-                  {!item.assetCode && (
-                    <button
-                      type="button"
-                      className={`icon-button add-to-playlist-btn${inQueue ? " in-playlist" : ""}`}
-                      data-id={item.id}
-                      aria-pressed={inQueue}
-                      onClick={(event) => onRowQueue(event, item, inQueue)}
-                      title={translate(
-                        locale,
-                        inQueue
-                          ? "kidung.removeFromPlaylist"
-                          : "kidung.queueSongAdd",
-                        { title: item.title },
-                      )}
-                      aria-label={translate(
-                        locale,
-                        inQueue
-                          ? "kidung.removeSongFromPlaylist"
-                          : "kidung.queueSongAdd",
-                        { title: item.title },
-                      )}
-                    >
-                      <Icon
-                        name={inQueue ? "playlistAddCheck" : "playlistAdd"}
-                        size={18}
-                      />
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
+          <HymnCatalogList
+            filtered={filtered}
+            queueIds={queueIds}
+            playerSongId={playerState.songId}
+            playerStatus={playerState.status}
+            staggering={staggering}
+            locale={locale}
+            listRef={listRef}
+            warmRow={warmRow}
+            onRowClick={onRowClick}
+            onRowQueue={onRowQueue}
+          />
         </section>
       )}
     </div>
   );
 }
+
+const HymnCatalogList = memo(function HymnCatalogList({
+  filtered,
+  queueIds,
+  playerSongId,
+  playerStatus,
+  staggering,
+  locale,
+  listRef,
+  warmRow,
+  onRowClick,
+  onRowQueue,
+}: {
+  filtered: readonly HymnMetadata[];
+  queueIds: ReadonlySet<string>;
+  playerSongId: string | undefined;
+  playerStatus: string;
+  staggering: boolean;
+  locale: Locale;
+  listRef: RefObject<HTMLOListElement | null>;
+  warmRow: (songId: string) => void;
+  onRowClick: (
+    event: ReactMouseEvent<HTMLButtonElement>,
+    songId: string,
+  ) => void;
+  onRowQueue: (
+    event: ReactMouseEvent<HTMLButtonElement>,
+    item: HymnMetadata,
+    inQueue: boolean,
+  ) => void;
+}) {
+  return (
+    <ol
+      className={`pujian-list${staggering ? " is-staggering" : ""}`}
+      ref={listRef}
+    >
+      {filtered.map((item, index) => {
+        const inQueue = queueIds.has(item.id);
+        const isPlaying =
+          playerSongId === item.id && playerStatus === "playing";
+        return (
+          <li
+            key={item.id}
+            className={`pujian-item${inQueue ? " is-queued" : ""}${isPlaying ? " is-now-playing" : ""}`}
+            data-id={item.id}
+            data-nomor={String(item.number).toLowerCase()}
+            data-judul={item.title.toLowerCase()}
+            style={{ "--row-index": Math.min(index, 59) } as CSSProperties}
+          >
+            <span className="pujian-nomor" aria-hidden="true">
+              {numberLabel(item.number, item.id)}
+            </span>
+            <button
+              type="button"
+              className="pujian-title"
+              aria-label={item.title}
+              onClick={(event) => onRowClick(event, item.id)}
+              onPointerEnter={() => warmRow(item.id)}
+              onFocus={() => warmRow(item.id)}
+            >
+              <span className="pujian-title-label">{item.title}</span>
+            </button>
+            {!item.assetCode && (
+              <button
+                type="button"
+                className={`icon-button add-to-playlist-btn${inQueue ? " in-playlist" : ""}`}
+                data-id={item.id}
+                aria-pressed={inQueue}
+                onClick={(event) => onRowQueue(event, item, inQueue)}
+                title={translate(
+                  locale,
+                  inQueue ? "kidung.removeFromPlaylist" : "kidung.queueSongAdd",
+                  { title: item.title },
+                )}
+                aria-label={translate(
+                  locale,
+                  inQueue
+                    ? "kidung.removeSongFromPlaylist"
+                    : "kidung.queueSongAdd",
+                  { title: item.title },
+                )}
+              >
+                <Icon
+                  name={inQueue ? "playlistAddCheck" : "playlistAdd"}
+                  size={18}
+                />
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+});

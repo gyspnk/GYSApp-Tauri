@@ -7,6 +7,7 @@ import { LoadingProgress } from "./loading-progress.js";
 import { transitionReader } from "./reader-transition.js";
 import { useMenuPresence } from "./use-menu-presence.js";
 import {
+  lazy,
   Suspense,
   useEffect,
   useLayoutEffect,
@@ -69,12 +70,10 @@ function getMeasureCanvas(): HTMLCanvasElement {
   return sharedMeasureCanvas;
 }
 import { MidiMusicControls, MidiTempoStepper } from "./midi-music-controls.js";
-import { speechPlayer } from "./speech-player.js";
 import { Select } from "./select.js";
 import { Icon } from "./icons.js";
 import { isFavorite, subscribeFavorites, toggleFavorite } from "./favorites.js";
 import { getActivity, setHymnActivity } from "./history.js";
-import { loadForkHymnalPdf } from "./fork-pdf.js";
 import { loadInstalledDistributedHymnalPdf } from "./distributed-hymnals.js";
 import {
   getHymnPdfMeta,
@@ -118,7 +117,11 @@ import {
   type HymnTypography,
 } from "./hymn-preferences.js";
 import { measureHymnFontFit } from "./hymn-autofit.js";
-import { LyricsPanel } from "./lyrics-panel.js";
+const LyricsPanel = lazy(() =>
+  import("./lyrics-panel.js").then(({ LyricsPanel: Panel }) => ({
+    default: Panel,
+  })),
+);
 import {
   type CatalogState,
   numberLabel,
@@ -573,8 +576,8 @@ export function HymnDetail({
     )
       return;
     autoplayRequestRef.current = false;
-    void speechPlayer
-      .stop()
+    void import("./speech-player.js")
+      .then(({ speechPlayer }) => speechPlayer.stop())
       .then(() => midiPlayer.play())
       .then(() => undefined)
       .catch(() => undefined);
@@ -734,6 +737,7 @@ export function HymnDetail({
             try {
               // All KR songs share one master: warm its page descriptors,
               // rather than downloading a second per-song PDF collection.
+              const { loadForkHymnalPdf } = await import("./fork-pdf.js");
               const asset = await loadForkHymnalPdf(candidate.id);
               if (run !== preloadRun.current) return;
               const { pdfDocuments } = await import("./pdf-document-cache.js");
@@ -1416,7 +1420,9 @@ export function HymnDetail({
         // A stalled fork manifest must not hold the score back: the canonical
         // music asset is right behind it and the worker proxy is usually warm.
         const forkPdf = await withDeadline(
-          loadForkHymnalPdf(item.id),
+          import("./fork-pdf.js").then(({ loadForkHymnalPdf }) =>
+            loadForkHymnalPdf(item.id),
+          ),
           6_000,
           undefined,
         );
@@ -3062,28 +3068,30 @@ export function HymnDetail({
         </div>
       )}
       {lyricsPanelOpen && (
-        <LyricsPanel
-          locale={locale}
-          item={item}
-          verses={verses}
-          getChordLinesForVerse={(verseIdx) =>
-            matchChordLinesToLyrics(
-              (verses[verseIdx] ?? "").split("\n"),
-              chordDocument,
-              chordLayout,
-              verseIdx,
-            )
-          }
-          initialVerseIndex={safeVerseIndex}
-          transpose={transpose}
-          sourceKeyIndex={sourceKeyIndex}
-          chordTranspose={transpose - capo + chordBaseOffset}
-          onTransposeChange={updateTranspose}
-          onNavigateSong={(delta) => goToNeighbor(delta < 0 ? prev : next)}
-          canNavigatePrevious={Boolean(prev)}
-          canNavigateNext={Boolean(next)}
-          onClose={() => setLyricsPanelOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <LyricsPanel
+            locale={locale}
+            item={item}
+            verses={verses}
+            getChordLinesForVerse={(verseIdx) =>
+              matchChordLinesToLyrics(
+                (verses[verseIdx] ?? "").split("\n"),
+                chordDocument,
+                chordLayout,
+                verseIdx,
+              )
+            }
+            initialVerseIndex={safeVerseIndex}
+            transpose={transpose}
+            sourceKeyIndex={sourceKeyIndex}
+            chordTranspose={transpose - capo + chordBaseOffset}
+            onTransposeChange={updateTranspose}
+            onNavigateSong={(delta) => goToNeighbor(delta < 0 ? prev : next)}
+            canNavigatePrevious={Boolean(prev)}
+            canNavigateNext={Boolean(next)}
+            onClose={() => setLyricsPanelOpen(false)}
+          />
+        </Suspense>
       )}
     </div>
   );

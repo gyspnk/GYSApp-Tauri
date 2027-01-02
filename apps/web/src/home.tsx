@@ -28,6 +28,36 @@ import { LazyImage } from "./lazy-image.js";
 import { Icon } from "./icons.js";
 import { recordDiagnostic } from "./diagnostics.js";
 
+const longDateFormatters = new Map<Locale, Intl.DateTimeFormat>();
+const shortDateFormatters = new Map<Locale, Intl.DateTimeFormat>();
+
+function formatLongDate(locale: Locale, date: Date): string {
+  let formatter = longDateFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
+    longDateFormatters.set(locale, formatter);
+  }
+  return formatter.format(date);
+}
+
+function formatShortDate(locale: Locale, value: string): string {
+  let formatter = shortDateFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+    shortDateFormatters.set(locale, formatter);
+  }
+  return formatter.format(new Date(value));
+}
+
 function SauhSkeleton({ locale }: { locale: Locale }) {
   return (
     <div
@@ -231,12 +261,7 @@ export function HomePage({ locale }: { locale: Locale }) {
   const dailyText = selectedToday
     ? (selectedToday.verse ?? selectedToday.body)
     : "";
-  const today = new Intl.DateTimeFormat(locale, {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }).format(new Date());
+  const today = formatLongDate(locale, new Date());
   return (
     <div className="page home-page">
       <header
@@ -420,17 +445,13 @@ export function HomePage({ locale }: { locale: Locale }) {
                         title: post.title,
                       })}
                       loading={index < 3 ? "eager" : "lazy"}
-                      fetchPriority={index === 0 ? "high" : "auto"}
+                      fetchPriority="auto"
                     />
                     <div className="suara-media-overlay" />
                   </div>
                   <div className="suara-card-content">
                     <span className="suara-date">
-                      {new Date(post.publishedAt).toLocaleDateString(locale, {
-                        day: "numeric",
-                        month: "short",
-                        year: "numeric",
-                      })}
+                      {formatShortDate(locale, post.publishedAt)}
                     </span>
                     <strong>{post.title}</strong>
                   </div>
@@ -496,7 +517,7 @@ export function HomePage({ locale }: { locale: Locale }) {
                         title: item.title,
                       })}
                       loading={index < 3 ? "eager" : "lazy"}
-                      fetchPriority={index === 0 ? "high" : "auto"}
+                      fetchPriority="auto"
                     />
                     <div className="suara-media-overlay" />
                   </div>
@@ -507,11 +528,7 @@ export function HomePage({ locale }: { locale: Locale }) {
                     <strong>{conciseLiteratureTitle(item.title)}</strong>
                     {item.publishedAt && (
                       <span className="suara-card-meta">
-                        {new Date(item.publishedAt).toLocaleDateString(locale, {
-                          day: "numeric",
-                          month: "short",
-                          year: "numeric",
-                        })}
+                        {formatShortDate(locale, item.publishedAt)}
                       </span>
                     )}
                   </div>
