@@ -54,6 +54,7 @@
   --surface-soft: #f4f6f9;
   --surface-elevated: #ffffff;
   --surface-glass: rgba(255, 255, 255, 0.88);
+  --backdrop-scrim: rgba(8, 18, 36, 0.42);
   --ink: #142033;
   --ink-soft: #2c3e55;
   --muted: #4e5e73;
@@ -159,6 +160,7 @@
   --surface-soft: #1e2a3d;
   --surface-elevated: #1e2b3f;
   --surface-glass: rgba(15, 22, 35, 0.84);
+  --backdrop-scrim: rgba(2, 6, 14, 0.58);
   --ink: #eef3fa;
   --ink-soft: #cbd7e6;
   --muted: #a6b5c8;
@@ -198,6 +200,7 @@
   --surface-soft: #131922;
   --surface-elevated: #151c26;
   --surface-glass: rgba(8, 11, 16, 0.88);
+  --backdrop-scrim: rgba(2, 6, 14, 0.66);
   --ink: #f5f7fa;
   --ink-soft: #d5deea;
   --muted: #a8b3c2;
@@ -237,6 +240,7 @@
   --surface-soft: #e8dac0;
   --surface-elevated: #fdf8ec;
   --surface-glass: rgba(251, 244, 228, 0.86);
+  --backdrop-scrim: rgba(43, 29, 18, 0.36);
   --ink: #2b1d12;
   --ink-soft: #473322;
   --muted: #584434;
@@ -278,6 +282,7 @@
     --surface-soft: #1e2a3d;
     --surface-elevated: #1e2b3f;
     --surface-glass: rgba(15, 22, 35, 0.84);
+    --backdrop-scrim: rgba(2, 6, 14, 0.58);
     --ink: #eef3fa;
     --ink-soft: #cbd7e6;
     --muted: #a6b5c8;

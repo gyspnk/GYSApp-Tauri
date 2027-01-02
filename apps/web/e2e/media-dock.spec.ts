@@ -184,10 +184,16 @@ async function openSpeechPlayerAtDesktop(
 }
 
 async function expectCentered(page: Page, width: number) {
-  const box = await page.locator(".media-surface").boundingBox();
-  expect(box).not.toBeNull();
-  expect(Math.abs(box!.x + box!.width / 2 - width / 2)).toBeLessThanOrEqual(3);
-  return box!;
+  let latest: { x: number; y: number; width: number; height: number } | null =
+    null;
+  await expect
+    .poll(async () => {
+      latest = await page.locator(".media-surface").boundingBox();
+      if (!latest) return false;
+      return Math.abs(latest.x + latest.width / 2 - width / 2) <= 3;
+    })
+    .toBe(true);
+  return latest!;
 }
 
 async function triggerMediaAction(page: Page, action: string) {
@@ -223,11 +229,15 @@ test("persistent media defaults to the sidebar and animates into a bottom dock",
   await expect
     .poll(() => media.evaluate((node) => node.getAnimations().length))
     .toBe(0);
-  const expanded = await media.boundingBox();
   // The dock keeps a reading measure on desktop instead of stretching edge to edge.
-  expect(expanded!.width).toBeGreaterThan(600);
-  expect(expanded!.width).toBeLessThanOrEqual(800);
-  expect(expanded!.y + expanded!.height).toBeGreaterThan(850);
+  await expect
+    .poll(async () => {
+      const box = await media.boundingBox();
+      return (
+        !!box && box.width > 600 && box.width <= 800 && box.y + box.height > 850
+      );
+    })
+    .toBe(true);
   await expect(page.getByRole("button", { name: "Ciutkan panel" })).toHaveCount(
     0,
   );
@@ -284,9 +294,12 @@ test("phone ignores a stale dragged position and keeps dock above bottom navigat
   await openSpeechPlayerAtDesktop(page);
   await page.setViewportSize({ width: 390, height: 844 });
   const media = await expectCentered(page, 390);
-  const nav = await page.locator(".navigation-shell").boundingBox();
-  expect(nav).not.toBeNull();
-  expect(media.y + media.height).toBeLessThanOrEqual(nav!.y);
+  await expect
+    .poll(async () => {
+      const nav = await page.locator(".navigation-shell").boundingBox();
+      return !!nav && media.y + media.height <= nav.y;
+    })
+    .toBe(true);
 });
 
 test("tablet keeps its sidebar player reachable after resize", async ({
@@ -297,9 +310,12 @@ test("tablet keeps its sidebar player reachable after resize", async ({
   );
   await openSpeechPlayerAtDesktop(page);
   await page.setViewportSize({ width: 768, height: 1024 });
-  const media = (await page.locator(".media-surface").boundingBox())!;
-  expect(media.x).toBeGreaterThanOrEqual(12);
-  expect(media.x + media.width).toBeLessThanOrEqual(756);
+  await expect
+    .poll(async () => {
+      const media = await page.locator(".media-surface").boundingBox();
+      return !!media && media.x >= 12 && media.x + media.width <= 756;
+    })
+    .toBe(true);
 });
 
 test("speech session keeps its source and state across reader routes", async ({

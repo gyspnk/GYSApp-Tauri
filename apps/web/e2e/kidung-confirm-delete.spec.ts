@@ -27,7 +27,7 @@ async function importPlaylist(page: import("@playwright/test").Page) {
       ),
     });
   const row = page.locator(".kidung-saved-playlist-row", {
-    has: page.getByText("Hapus Nanti (Imported)", { exact: true }),
+    has: page.getByText("Hapus Nanti (Diimpor)", { exact: true }),
   });
   await expect(row).toBeVisible();
   return row;

@@ -53,13 +53,22 @@ console.log(`🚀 Running: pnpm exec playwright test ${plan.args.join(" ")}\n`);
 const env = { ...process.env };
 if (env.GYS_E2E_DEV !== "1") {
   const distIndex = path.join(webDir, "dist", "index.html");
-  let fresh = false;
-  try {
-    fresh =
-      env.GYS_E2E_FORCE_BUILD !== "1" &&
-      isFresh(statSync(distIndex).mtimeMs, newestSource(webDir));
-  } catch {
-    fresh = false;
+  let fresh = env.GYS_E2E_PREBUILT === "1" && existsSync(distIndex);
+  if (!fresh) {
+    try {
+      const newestShared = Math.max(
+        newestSource(path.join(rootDir, "packages", "contracts", "src")),
+        newestSource(path.join(rootDir, "packages", "domain", "src")),
+      );
+      fresh =
+        env.GYS_E2E_FORCE_BUILD !== "1" &&
+        isFresh(
+          statSync(distIndex).mtimeMs,
+          Math.max(newestSource(webDir), newestShared),
+        );
+    } catch {
+      fresh = false;
+    }
   }
   if (!fresh) {
     const build = buildCommand(env);

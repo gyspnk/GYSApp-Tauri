@@ -85,6 +85,7 @@ export async function synthesizeAzureSpeech(
         "User-Agent": "GYSApp",
       },
       body: buildAzureSsml(request),
+      redirect: "manual",
       signal: controller.signal,
     });
     if (!response.ok) {

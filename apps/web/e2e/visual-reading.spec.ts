@@ -667,18 +667,21 @@ test("AMOLED Faith overlay unavailable state keeps localized source actions", as
   const copies = {
     id: {
       readMore: "Baca lebih lanjut ↗",
+      error404: "PDF resmi tidak tersedia",
       official: "PDF resmi ↗",
       source: "Buka halaman sumber resmi ↗",
       retry: "Coba lagi",
     },
     en: {
       readMore: "Read more ↗",
+      error404: "The official PDF is unavailable",
       official: "Official PDF ↗",
       source: "Open official source page ↗",
       retry: "Try again",
     },
     zh: {
       readMore: "阅读更多 ↗",
+      error404: "官方 PDF 不可用",
       official: "官方 PDF ↗",
       source: "打开官方来源页面 ↗",
       retry: "重试",
@@ -688,7 +691,9 @@ test("AMOLED Faith overlay unavailable state keeps localized source actions", as
   for (const locale of ["id", "en", "zh"] as const) {
     await page.goto(`/GYSApp-Tauri/iman?item=1&__gys_locale=${locale}`);
     await page.getByRole("button", { name: copies[locale].readMore }).click();
-    await expect(page.getByRole("alert")).toContainText("HTTP 404");
+    await expect(page.getByRole("alert")).toContainText(
+      copies[locale].error404,
+    );
 
     const overlay = page.locator(".faith-pdf-overlay");
     await expect(overlay).toBeVisible();

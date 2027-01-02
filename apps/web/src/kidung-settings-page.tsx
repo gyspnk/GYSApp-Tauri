@@ -325,6 +325,7 @@ export function HymnSettingsPanel({ locale }: { locale: Locale }) {
                     className={`chord-ui-swatch${chordUiPrefs.theme === preset.key ? " is-selected" : ""}${chordUiPrefs.syncThemeWithAccent ? " is-disabled" : ""}`}
                     disabled={chordUiPrefs.syncThemeWithAccent}
                     style={{ background: preset.color }}
+                    aria-pressed={chordUiPrefs.theme === preset.key}
                     aria-label={translate(
                       locale,
                       "kidung.settingsChordThemeSwatch",
@@ -416,6 +417,7 @@ export function HymnSettingsPanel({ locale }: { locale: Locale }) {
                         className={`chord-ui-swatch is-fill${chordUiPrefs.fillColor === preset.key ? " is-selected" : ""}${chordUiPrefs.syncFillWithAccent ? " is-disabled" : ""}`}
                         disabled={chordUiPrefs.syncFillWithAccent}
                         style={{ background: preset.color }}
+                        aria-pressed={chordUiPrefs.fillColor === preset.key}
                         aria-label={translate(
                           locale,
                           "kidung.settingsChordFillSwatch",

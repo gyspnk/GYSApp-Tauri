@@ -864,7 +864,23 @@ async function writeCloudDoc(
   let effectiveMode = mode;
   try {
     if (mode === "create") {
-      await setDoc(docRef, createPayload);
+      try {
+        await setDoc(docRef, createPayload);
+      } catch (createError) {
+        if (extractErrorCode(createError) === "permission-denied") {
+          effectiveMode = "update";
+          await updateDoc(docRef, {
+            version: CLOUD_SYNC_SCHEMA_VERSION,
+            settingsJson: sanitized.settingsJson,
+            settingsHash: sanitized.settingsHash,
+            settingsCount: sanitized.settingsCount,
+            deviceId,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          throw createError;
+        }
+      }
     } else {
       try {
         await updateDoc(docRef, {
@@ -958,15 +974,28 @@ async function applyReconcileAction(
   }
 
   if (action.kind === "pull-and-push") {
+    const previousMeta = readCloudSyncMeta(storage);
     applyRemoteSettings(action.settings, storage);
-    const pushed = await writeCloudDoc(
-      bundle,
-      uid,
-      activeDocExists ? "update" : "create",
-      action.settings,
-    );
-    if (activeUid !== uid || sessionGeneration !== gen) return snapshot;
-    return recordSyncSuccess(uid, pushed.settingsHash, pushed.updatedAtIso);
+    try {
+      const pushed = await writeCloudDoc(
+        bundle,
+        uid,
+        activeDocExists ? "update" : "create",
+        action.settings,
+      );
+      if (activeUid !== uid || sessionGeneration !== gen) return snapshot;
+      return recordSyncSuccess(uid, pushed.settingsHash, pushed.updatedAtIso);
+    } catch (error) {
+      lastKnownLocalHash = previousMeta.lastSyncedHash ?? "";
+      saveCloudSyncMeta({
+        ...previousMeta,
+        localModifiedAtMs: Math.max(
+          previousMeta.localModifiedAtMs ?? 0,
+          Date.now(),
+        ),
+      });
+      throw error;
+    }
   }
 
   const pushed = await writeCloudDoc(
@@ -1086,6 +1115,13 @@ async function attachDocListener(uid: string): Promise<void> {
     (error) => {
       if (docListenerGeneration !== generation || sessionGeneration !== sessGen)
         return;
+      const stale = unsubDoc;
+      unsubDoc = undefined;
+      try {
+        stale?.();
+      } catch {
+        // Listener may already be terminated by Firestore.
+      }
       try {
         handleFirestoreError(error, OperationType.GET, path);
       } catch (wrapped) {
@@ -1211,7 +1247,7 @@ export async function syncCloudNow(
 
       const uid = currentUser.uid;
       const gen = sessionGeneration;
-      patchSnapshot({ status: "syncing", enabled: true }, ["error"]);
+      patchSnapshot({ status: "syncing", enabled: meta.enabled }, ["error"]);
       const path = `${CLOUD_SYNC_COLLECTION}/${uid}`;
 
       try {
@@ -1237,7 +1273,8 @@ export async function syncCloudNow(
           remote = docSnap.exists() ? parseRemoteDoc(docSnap.data()) : null;
           cachedRemoteDoc = remote;
         }
-        const metaForUser = meta.uid === uid ? meta : undefined;
+        const latestMeta = readCloudSyncMeta();
+        const metaForUser = latestMeta.uid === uid ? latestMeta : undefined;
         const lastSyncedAtMs = metaForUser?.lastSyncedAt
           ? Date.parse(metaForUser.lastSyncedAt)
           : undefined;
@@ -1252,13 +1289,25 @@ export async function syncCloudNow(
           localModifiedAtMs: metaForUser?.localModifiedAtMs,
           forcePush: options.forcePush,
         });
-        return await applyReconcileAction(
+        const nextSnapshot = await applyReconcileAction(
           bundle,
           uid,
           gen,
           action,
           remote?.updatedAtMs,
         );
+        if (
+          activeUid === uid &&
+          sessionGeneration === gen &&
+          readCloudSyncMeta().enabled &&
+          !unsubDoc
+        ) {
+          void attachDocListener(uid).catch((error: unknown) => {
+            if (activeUid !== uid || sessionGeneration !== gen) return;
+            recordDiagnostic("warn", "cloud-sync.firestore.reattach", error);
+          });
+        }
+        return nextSnapshot;
       } catch (error) {
         if (activeUid !== uid || sessionGeneration !== gen) return snapshot;
         recordAutoRetryFailure(error);
@@ -1286,6 +1335,7 @@ export async function setCloudSyncEnabled(enabled: boolean): Promise<void> {
     resetRetryBackoff();
     await attachDocListener(activeUid);
   } else {
+    sessionGeneration += 1;
     detachDocListener();
     patchSnapshot({ status: "idle", enabled: false });
   }
@@ -1336,7 +1386,7 @@ export async function resetCloudSyncSession(): Promise<void> {
   clearLocalSessionState();
   const currentMeta = readCloudSyncMeta();
   try {
-    if (firebaseBundlePromise) {
+    if (firebaseBundlePromise || currentMeta.uid) {
       const bundle = await loadFirebaseBundle();
       await bundle.signOut(bundle.auth);
     }
@@ -1441,6 +1491,14 @@ export function startAutoCloudSync(): () => void {
   };
   const onOnline = () => {
     resetRetryBackoff();
+    if (activeUid && readCloudSyncMeta().enabled && !unsubDoc) {
+      const uid = activeUid;
+      const gen = sessionGeneration;
+      void attachDocListener(uid).catch((error: unknown) => {
+        if (activeUid !== uid || sessionGeneration !== gen) return;
+        recordDiagnostic("warn", "cloud-sync.firestore.reattach", error);
+      });
+    }
     scheduleLocalPush(400);
   };
   const flushIfDirty = () => {

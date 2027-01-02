@@ -7,6 +7,7 @@ import { LoadingProgress } from "./loading-progress.js";
 import { transitionReader } from "./reader-transition.js";
 import { useMenuPresence } from "./use-menu-presence.js";
 import {
+  lazy,
   Suspense,
   useEffect,
   useLayoutEffect,
@@ -69,12 +70,10 @@ function getMeasureCanvas(): HTMLCanvasElement {
   return sharedMeasureCanvas;
 }
 import { MidiMusicControls, MidiTempoStepper } from "./midi-music-controls.js";
-import { speechPlayer } from "./speech-player.js";
 import { Select } from "./select.js";
 import { Icon } from "./icons.js";
 import { isFavorite, subscribeFavorites, toggleFavorite } from "./favorites.js";
 import { getActivity, setHymnActivity } from "./history.js";
-import { loadForkHymnalPdf } from "./fork-pdf.js";
 import { loadInstalledDistributedHymnalPdf } from "./distributed-hymnals.js";
 import {
   getHymnPdfMeta,
@@ -118,7 +117,11 @@ import {
   type HymnTypography,
 } from "./hymn-preferences.js";
 import { measureHymnFontFit } from "./hymn-autofit.js";
-import { LyricsPanel } from "./lyrics-panel.js";
+const LyricsPanel = lazy(() =>
+  import("./lyrics-panel.js").then(({ LyricsPanel: Panel }) => ({
+    default: Panel,
+  })),
+);
 import {
   type CatalogState,
   numberLabel,
@@ -157,15 +160,11 @@ export function HymnDetail({
   songId,
   state,
   musicLock,
-  railCollapsed = false,
-  onToggleRail,
 }: {
   locale: Locale;
   songId: string;
   state: CatalogState;
   musicLock?: UpstreamMusicLock;
-  railCollapsed?: boolean | undefined;
-  onToggleRail?: (() => void) | undefined;
 }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -298,9 +297,6 @@ export function HymnDetail({
   const [pdfKeyMenuOpen, setPdfKeyMenuOpen] = useState(false);
   const pdfKeyMenuRef = useRef<HTMLDivElement>(null);
   const pdfKeyMenuPresent = useMenuPresence(pdfKeyMenuOpen, pdfKeyMenuRef);
-  const railExpandRef = useRef<HTMLButtonElement>(null);
-  const railExpandOpen = Boolean(railCollapsed && onToggleRail);
-  const railExpandPresent = useMenuPresence(railExpandOpen, railExpandRef);
   const autoScrollSelectRef = useRef<HTMLSelectElement>(null);
   const autoScrollSelectPresent = useMenuPresence(
     autoScrollActive,
@@ -580,8 +576,8 @@ export function HymnDetail({
     )
       return;
     autoplayRequestRef.current = false;
-    void speechPlayer
-      .stop()
+    void import("./speech-player.js")
+      .then(({ speechPlayer }) => speechPlayer.stop())
       .then(() => midiPlayer.play())
       .then(() => undefined)
       .catch(() => undefined);
@@ -741,6 +737,7 @@ export function HymnDetail({
             try {
               // All KR songs share one master: warm its page descriptors,
               // rather than downloading a second per-song PDF collection.
+              const { loadForkHymnalPdf } = await import("./fork-pdf.js");
               const asset = await loadForkHymnalPdf(candidate.id);
               if (run !== preloadRun.current) return;
               const { pdfDocuments } = await import("./pdf-document-cache.js");
@@ -1423,7 +1420,9 @@ export function HymnDetail({
         // A stalled fork manifest must not hold the score back: the canonical
         // music asset is right behind it and the worker proxy is usually warm.
         const forkPdf = await withDeadline(
-          loadForkHymnalPdf(item.id),
+          import("./fork-pdf.js").then(({ loadForkHymnalPdf }) =>
+            loadForkHymnalPdf(item.id),
+          ),
           6_000,
           undefined,
         );
@@ -1742,26 +1741,11 @@ export function HymnDetail({
             className="viewer-chrome-button"
             to="/kidung"
             aria-label={translate(locale, "kidung.back")}
+            title={translate(locale, "kidung.back")}
           >
             <Icon name="chevronLeft" size={18} />
             <span className="sr-only">{translate(locale, "kidung.back")}</span>
           </Link>
-          {railExpandPresent && onToggleRail && (
-            <button
-              ref={railExpandRef}
-              type="button"
-              className="viewer-chrome-button kidung-rail-expand-btn"
-              data-kidung-presence={railExpandOpen}
-              inert={!railExpandOpen || undefined}
-              aria-hidden={!railExpandOpen || undefined}
-              onClick={onToggleRail}
-              aria-expanded={false}
-              aria-label={translate(locale, "kidung.expandList")}
-              title={translate(locale, "kidung.expandList")}
-            >
-              <Icon name="panelLeftOpen" size={18} />
-            </button>
-          )}
           <span className="hymn-header-number" aria-hidden="true">
             {numberLabel(item.number, item.id)}
           </span>
@@ -1797,7 +1781,7 @@ export function HymnDetail({
                   <Icon name="chord" size={18} />
                 </span>
                 <span className="hymn-action-caption" aria-hidden="true">
-                  Chord
+                  {translate(locale, "kidung.chordCaption")}
                 </span>
                 <span className="hymn-action-label">
                   {chordStatus === "loading"
@@ -2482,7 +2466,7 @@ export function HymnDetail({
                               aria-label={translate(locale, "kidung.resetCapo")}
                               title={translate(locale, "kidung.resetCapo")}
                             >
-                              <Icon name="repeat" size={18} />
+                              <Icon name="reset" size={18} />
                             </button>
                           )}
                         </div>
@@ -2523,12 +2507,13 @@ export function HymnDetail({
                 className="viewer-chrome-button"
                 onClick={() => transitionReader(() => navigate("/kidung"))}
                 aria-label={translate(locale, "kidung.back")}
+                title={translate(locale, "kidung.back")}
               >
                 <span aria-hidden="true">
                   <Icon name="chevronLeft" size={18} />
                 </span>
                 <span className="sr-only">
-                  {translate(locale, "kidung.songs")}
+                  {translate(locale, "kidung.back")}
                 </span>
               </button>
               <div
@@ -2782,7 +2767,7 @@ export function HymnDetail({
                               )}
                               title={translate(locale, "kidung.resetTranspose")}
                             >
-                              <Icon name="repeat" size={18} />
+                              <Icon name="reset" size={18} />
                             </button>
                           )}
                         </div>
@@ -2925,7 +2910,9 @@ export function HymnDetail({
                   >
                     <div className="hymn-verse-header">
                       <span className="hymn-verse-number-badge">
-                        Bait {vIdx + 1}
+                        {translate(locale, "kidung.verseLabel", {
+                          count: vIdx + 1,
+                        })}
                       </span>
                     </div>
                     {vLines.map((line, index) => {
@@ -2956,7 +2943,10 @@ export function HymnDetail({
               className={`lyrics-sheet verse-enter is-${transitionDirection}${gestureActive ? " is-pinching" : ""}`}
               key={`${item.id}-${safeVerseIndex}`}
               ref={lyricsRef}
-              aria-label={`${item.title}, bait ${safeVerseIndex + 1}`}
+              aria-label={translate(locale, "kidung.verseAria", {
+                title: item.title,
+                number: safeVerseIndex + 1,
+              })}
               style={{
                 fontSize: `${fitFontSize / 16}rem`,
                 lineHeight: typography.lineHeight,
@@ -3078,28 +3068,30 @@ export function HymnDetail({
         </div>
       )}
       {lyricsPanelOpen && (
-        <LyricsPanel
-          locale={locale}
-          item={item}
-          verses={verses}
-          getChordLinesForVerse={(verseIdx) =>
-            matchChordLinesToLyrics(
-              (verses[verseIdx] ?? "").split("\n"),
-              chordDocument,
-              chordLayout,
-              verseIdx,
-            )
-          }
-          initialVerseIndex={safeVerseIndex}
-          transpose={transpose}
-          sourceKeyIndex={sourceKeyIndex}
-          chordTranspose={transpose - capo + chordBaseOffset}
-          onTransposeChange={updateTranspose}
-          onNavigateSong={(delta) => goToNeighbor(delta < 0 ? prev : next)}
-          canNavigatePrevious={Boolean(prev)}
-          canNavigateNext={Boolean(next)}
-          onClose={() => setLyricsPanelOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <LyricsPanel
+            locale={locale}
+            item={item}
+            verses={verses}
+            getChordLinesForVerse={(verseIdx) =>
+              matchChordLinesToLyrics(
+                (verses[verseIdx] ?? "").split("\n"),
+                chordDocument,
+                chordLayout,
+                verseIdx,
+              )
+            }
+            initialVerseIndex={safeVerseIndex}
+            transpose={transpose}
+            sourceKeyIndex={sourceKeyIndex}
+            chordTranspose={transpose - capo + chordBaseOffset}
+            onTransposeChange={updateTranspose}
+            onNavigateSong={(delta) => goToNeighbor(delta < 0 ? prev : next)}
+            canNavigatePrevious={Boolean(prev)}
+            canNavigateNext={Boolean(next)}
+            onClose={() => setLyricsPanelOpen(false)}
+          />
+        </Suspense>
       )}
     </div>
   );

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { readCachedEgysProfile, subscribeEgysProfile } from "./egys.js";
+import { readCachedEgysProfile, subscribeEgysProfile } from "./egys-cache.js";
 import { Icon } from "./icons.js";
 
 export function AccountAvatar() {

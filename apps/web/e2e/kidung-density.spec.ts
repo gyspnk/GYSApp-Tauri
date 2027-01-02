@@ -141,7 +141,6 @@ for (const { width, touch } of [
         titleBounds.button.bottom + 1,
       );
       await page.mouse.move(0, 0);
-      await page.screenshot({ path: `/tmp/gys-density-${width}.png` });
     });
   });
 }

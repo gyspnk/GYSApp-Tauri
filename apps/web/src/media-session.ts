@@ -56,7 +56,6 @@ export class MediaSessionBridge {
   private silentAudio: HTMLAudioElement | undefined;
   private silentAudioUrl: string | undefined;
   private silentAudioPending = false;
-  private wakeLockSentinel: WakeLockSentinel | undefined;
   private poll: number | undefined;
   private installed = false;
   private speechActive = false;
@@ -77,7 +76,6 @@ export class MediaSessionBridge {
       "visibilitychange",
       this.handleVisibilityChange,
     );
-    this.releaseWakeLock();
     this.pauseSilentAudio();
     if (this.silentAudio) {
       this.silentAudio.removeAttribute("src");
@@ -111,11 +109,9 @@ export class MediaSessionBridge {
     if (isPlaying) {
       this.startPoll();
       this.playSilentAudio();
-      void this.requestWakeLock();
     } else {
       this.stopPoll();
       this.pauseSilentAudio();
-      this.releaseWakeLock();
     }
   }
 
@@ -172,32 +168,6 @@ export class MediaSessionBridge {
   private pauseSilentAudio(): void {
     this.silentAudioPending = false;
     if (this.silentAudio && !this.silentAudio.paused) this.silentAudio.pause();
-  }
-
-  private async requestWakeLock(): Promise<void> {
-    if (!this.installed || !("wakeLock" in navigator) || this.wakeLockSentinel)
-      return;
-    try {
-      const sentinel = await navigator.wakeLock.request("screen");
-      if (!this.installed || !this.isActiveMediaPlaying()) {
-        void sentinel.release().catch(() => undefined);
-        return;
-      }
-      this.wakeLockSentinel = sentinel;
-      sentinel.addEventListener("release", () => {
-        if (this.wakeLockSentinel === sentinel)
-          this.wakeLockSentinel = undefined;
-      });
-    } catch {
-      // Best-effort: fails while the page is not visible.
-    }
-  }
-
-  private releaseWakeLock(): void {
-    if (this.wakeLockSentinel) {
-      void this.wakeLockSentinel.release().catch(() => undefined);
-      this.wakeLockSentinel = undefined;
-    }
   }
 
   private mediaSession(): MediaSession | undefined {
@@ -284,7 +254,6 @@ export class MediaSessionBridge {
   private onVisibilityChange(): void {
     if (document.visibilityState !== "visible") return;
     if (this.isActiveMediaPlaying()) {
-      void this.requestWakeLock();
       if (this.silentAudio?.paused) this.playSilentAudio();
     }
     if (midiPlayer.isPlaying()) void midiPlayer.resumeContext();

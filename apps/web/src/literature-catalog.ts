@@ -1,9 +1,8 @@
+import type { LiteratureCategory, LiteratureItem } from "@gys/contracts";
 import {
-  LiteratureCatalogSchema,
-  LiteratureItemSchema,
-  type LiteratureCategory,
-  type LiteratureItem,
-} from "@gys/contracts";
+  parseLiteratureCatalog,
+  parseLiteratureItem,
+} from "./publisher-guards.js";
 import { translate, type Locale } from "./i18n.js";
 import { recordDiagnostic } from "./diagnostics.js";
 import { withRequestDeadline } from "./request-deadline.js";
@@ -73,8 +72,8 @@ function readPersistedCatalog(): LiteratureItem[] | undefined {
     // The persisted payload stores items only (envelope metadata is not
     // guaranteed), so validate each entry against the item schema directly.
     const valid = items.flatMap((entry: unknown) => {
-      const result = LiteratureItemSchema.safeParse(entry);
-      return result.success ? [result.data] : [];
+      const result = parseLiteratureItem(entry);
+      return result ? [result] : [];
     });
     if (!valid.length) return undefined;
     return [...new Map(valid.map((item) => [item.id, item])).values()].sort(
@@ -216,7 +215,7 @@ async function loadLiteratureCatalog(): Promise<LiteratureItem[]> {
       cache: "default",
     });
     if (response.ok) {
-      const snapshot = LiteratureCatalogSchema.parse(await response.json());
+      const snapshot = parseLiteratureCatalog(await response.json());
       if (snapshot.items.length) {
         const items = [
           ...new Map(snapshot.items.map((item) => [item.id, item])).values(),
@@ -304,7 +303,7 @@ async function loadMergedCatalog(current: LiteratureItem[]) {
         const contentType = response.headers.get("content-type");
         if (contentType?.includes("text/html"))
           throw new Error(`Expected JSON from ${url}, got HTML`);
-        return LiteratureCatalogSchema.parse(await response.json());
+        return parseLiteratureCatalog(await response.json());
       }, 8_000),
     ),
   );
@@ -346,7 +345,7 @@ async function loadCatalog(signal: AbortSignal) {
       const contentType = response.headers.get("content-type");
       if (contentType?.includes("text/html"))
         throw new Error(`Expected JSON from ${url}, got HTML`);
-      const catalog = LiteratureCatalogSchema.parse(await response.json());
+      const catalog = parseLiteratureCatalog(await response.json());
       if (url !== `${import.meta.env.BASE_URL}offline/literature.json`) {
         try {
           const snapshotResponse = await fetch(
@@ -354,7 +353,7 @@ async function loadCatalog(signal: AbortSignal) {
             { signal, cache: "force-cache" },
           );
           if (snapshotResponse.ok) {
-            const snapshot = LiteratureCatalogSchema.parse(
+            const snapshot = parseLiteratureCatalog(
               await snapshotResponse.json(),
             );
             const covers = new Map(

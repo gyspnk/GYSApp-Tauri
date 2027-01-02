@@ -608,9 +608,12 @@ test("faith PDF 404 keeps the official source and exposes a quiet retry", async 
   await page.goto("/GYSApp-Tauri/iman?item=1");
   await page.getByRole("button", { name: "Baca lebih lanjut ↗" }).click();
 
-  await expect(page.getByRole("alert")).toContainText("HTTP 404", {
-    timeout: 20_000,
-  });
+  await expect(page.getByRole("alert")).toContainText(
+    "PDF resmi tidak tersedia",
+    {
+      timeout: 20_000,
+    },
+  );
   await expect(page.locator('[data-pdf-error-status="404"]')).toBeVisible();
   await page.locator(".faith-pdf-sources > summary").click();
   await expect(
@@ -620,9 +623,12 @@ test("faith PDF 404 keeps the official source and exposes a quiet retry", async 
   await expect(page.getByRole("button", { name: "Coba lagi" })).toBeVisible();
 
   await page.getByRole("button", { name: "Coba lagi" }).click();
-  await expect(page.getByRole("alert")).toContainText("HTTP 404", {
-    timeout: 20_000,
-  });
+  await expect(page.getByRole("alert")).toContainText(
+    "PDF resmi tidak tersedia",
+    {
+      timeout: 20_000,
+    },
+  );
   expect(pageErrors).toEqual([]);
   expect(consoleErrors).toEqual([]);
 });

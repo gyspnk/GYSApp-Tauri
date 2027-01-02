@@ -214,13 +214,13 @@
 
 .reader-hamburger-drawer {
   border-left: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
-  background: color-mix(in srgb, var(--surface-glass) 96%, var(--surface));
+  background: var(--surface-elevated);
 }
 
 .hamburger-drawer-header {
   padding: 16px 20px;
   border-bottom: 1px solid color-mix(in srgb, var(--line) 74%, transparent);
-  background: color-mix(in srgb, var(--surface-glass) 94%, var(--surface));
+  background: var(--surface-elevated);
 }
 
 .hamburger-drawer-close {
@@ -525,8 +525,10 @@
     background-color var(--motion-fast) var(--ease-out),
     transform var(--motion-fast) var(--ease-spring);
 }
-.more-setting-row:active {
-  transform: scale(0.99);
+@media (prefers-reduced-motion: no-preference) {
+  :root:not(.has-control-motion) .more-setting-row:active {
+    transform: scale(0.99);
+  }
 }
 .more-settings-content {
   padding: 8px 4px 18px;
@@ -565,9 +567,15 @@
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.more-page .primary-button:active:not(:disabled),
-.more-page :is(.quiet-button, .secondary-button):active:not(:disabled) {
-  transform: scale(0.98);
+@media (prefers-reduced-motion: no-preference) {
+  :root:not(.has-control-motion)
+    .more-page
+    .primary-button:active:not(:disabled),
+  :root:not(.has-control-motion)
+    .more-page
+    :is(.quiet-button, .secondary-button):active:not(:disabled) {
+    transform: scale(0.98);
+  }
 }
 
 @media (pointer: coarse) {

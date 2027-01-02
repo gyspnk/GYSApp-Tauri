@@ -162,6 +162,14 @@ function createIndex(
   return entries;
 }
 
+const indexListeners = new Set<(entries: SearchEntry[]) => void>();
+let latestIndexEntries: SearchEntry[] | undefined;
+
+function emitIndexUpdate(entries: SearchEntry[]) {
+  latestIndexEntries = entries;
+  for (const listener of indexListeners) listener(entries);
+}
+
 async function loadSearchIndex(): Promise<SearchEntry[]> {
   const base = import.meta.env.VITE_BFF_BASE_URL?.trim().replace(/\/$/, "");
   const staticBase = import.meta.env.BASE_URL;
@@ -211,50 +219,61 @@ async function loadSearchIndex(): Promise<SearchEntry[]> {
           items: [],
         };
 
-  // A configured BFF can provide fresher online catalogs. Static packs remain
-  // the reliable baseline, so a transient BFF failure never empties search.
+  const baseline = createIndex(hymns, literature, faith, sauh, suara);
+  latestIndexEntries = baseline;
+
+  // Return bundled/cached data immediately and merge online updates in the
+  // background so opening search never waits up to 3s for BFF round trips.
   if (base && typeof navigator !== "undefined" && navigator.onLine) {
-    // The refresh must never hold the curated index hostage: one stalled
-    // endpoint otherwise leaves search reporting "preparing the local index"
-    // and serving Bible verses only, because every static source already
-    // arrived. Keep the bundled baseline and abandon a slow refresh.
     const refresh = <T,>(path: string) =>
       withRequestDeadline(
         (signal) => readJson<T>(`${base}${path}`, signal),
         ONLINE_REFRESH_DEADLINE_MS,
       );
-    const online = await Promise.allSettled([
+    void Promise.allSettled([
       refresh<LiteratureCatalog>("/api/v1/content/literature"),
       refresh<{ items: unknown[] }>("/api/v1/content/sauh"),
       refresh<SuaraSejatiFeed>("/api/v1/content/suara-sejati"),
-    ]);
-    const freshLiterature =
-      online[0]?.status === "fulfilled"
-        ? LiteratureCatalogSchema.safeParse(online[0].value)
-        : undefined;
-    const freshSauh =
-      online[1]?.status === "fulfilled" && Array.isArray(online[1].value.items)
-        ? online[1].value.items.flatMap((item) => {
-            const parsed = SauhPostSchema.safeParse(item);
-            return parsed.success ? [parsed.data] : [];
-          })
-        : undefined;
-    const freshSuara =
-      online[2]?.status === "fulfilled"
-        ? SuaraSejatiFeedSchema.safeParse(online[2].value)
-        : undefined;
-    return createIndex(
-      hymns,
-      freshLiterature?.success ? freshLiterature.data : literature,
-      faith,
-      freshSauh ?? sauh,
-      freshSuara?.success ? freshSuara.data : suara,
-    );
+    ]).then((online) => {
+      const freshLiterature =
+        online[0]?.status === "fulfilled"
+          ? LiteratureCatalogSchema.safeParse(online[0].value)
+          : undefined;
+      const freshSauh =
+        online[1]?.status === "fulfilled" &&
+        Array.isArray(online[1].value.items)
+          ? online[1].value.items.flatMap((item) => {
+              const parsed = SauhPostSchema.safeParse(item);
+              return parsed.success ? [parsed.data] : [];
+            })
+          : undefined;
+      const freshSuara =
+        online[2]?.status === "fulfilled"
+          ? SuaraSejatiFeedSchema.safeParse(online[2].value)
+          : undefined;
+      if (
+        !freshLiterature?.success &&
+        !freshSauh?.length &&
+        !freshSuara?.success
+      ) {
+        return;
+      }
+      const merged = createIndex(
+        hymns,
+        freshLiterature?.success ? freshLiterature.data : literature,
+        faith,
+        freshSauh ?? sauh,
+        freshSuara?.success ? freshSuara.data : suara,
+      );
+      indexPromise = Promise.resolve(merged);
+      emitIndexUpdate(merged);
+    });
   }
-  return createIndex(hymns, literature, faith, sauh, suara);
+  return baseline;
 }
 
 function ensureIndex() {
+  if (latestIndexEntries) return Promise.resolve(latestIndexEntries);
   indexPromise ??= loadSearchIndex().catch((error) => {
     indexPromise = undefined;
     throw error;
@@ -335,6 +354,12 @@ export function GlobalSearch({
     let cancelled = false;
     setQuery("");
     setStatus("loading");
+    const onIndexUpdate = (nextEntries: SearchEntry[]) => {
+      if (cancelled) return;
+      setEntries(nextEntries);
+      setStatus("ready");
+    };
+    indexListeners.add(onIndexUpdate);
     void ensureIndex()
       .then((value) => {
         if (cancelled) return;
@@ -347,6 +372,7 @@ export function GlobalSearch({
     const timer = window.setTimeout(() => inputRef.current?.focus(), 40);
     return () => {
       cancelled = true;
+      indexListeners.delete(onIndexUpdate);
       window.clearTimeout(timer);
     };
   }, [open]);
@@ -354,6 +380,7 @@ export function GlobalSearch({
   useEffect(() => {
     let cancelled = false;
     const onAssetsChanged = () => {
+      latestIndexEntries = undefined;
       indexPromise = undefined;
       if (!open) return;
       setStatus("loading");

@@ -36,7 +36,7 @@ test("imports upstream playlist JSON and persists song reordering", async ({
     });
 
   const saved = page.locator(".kidung-saved-playlist-row", {
-    has: page.getByText("Upstream Set (Imported)", { exact: true }),
+    has: page.getByText("Upstream Set (Diimpor)", { exact: true }),
   });
   await expect(saved).toBeVisible();
   await saved.locator(".kidung-row-menu > summary").click();
@@ -55,7 +55,7 @@ test("imports upstream playlist JSON and persists song reordering", async ({
 
   await page.reload();
   const restored = page.locator(".kidung-saved-playlist-row", {
-    has: page.getByText("Upstream Set (Imported)", { exact: true }),
+    has: page.getByText("Upstream Set (Diimpor)", { exact: true }),
   });
   await restored.locator(".kidung-row-menu > summary").click();
   await restored.getByText(/Kelola isi/).click();
@@ -70,7 +70,7 @@ test("imports upstream playlist JSON and persists song reordering", async ({
   await restored.locator(".kidung-row-menu > summary").click();
 
   await restored
-    .getByRole("button", { name: /Upstream Set \(Imported\)/ })
+    .getByRole("button", { name: /Upstream Set \(Diimpor\)/ })
     .click();
   const queueRows = page.locator(".kidung-playlist-list > li");
   await expect(queueRows).toHaveCount(2);

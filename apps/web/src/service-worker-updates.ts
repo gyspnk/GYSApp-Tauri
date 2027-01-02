@@ -24,9 +24,13 @@ export function installServiceWorkerUpdates(): () => void {
   track.append(bar);
   banner.append(spinner, message, track);
   const dirtyEditors = new Set<HTMLElement>();
-  const busy = () => {
-    for (const editor of dirtyEditors)
+  const pruneDirtyEditors = () => {
+    for (const editor of dirtyEditors) {
       if (!editor.isConnected) dirtyEditors.delete(editor);
+    }
+  };
+  const busy = () => {
+    pruneDirtyEditors();
     const focused = document.activeElement;
     return isUpdateBusy(
       dirtyEditors.size > 0 ||
@@ -95,6 +99,7 @@ export function installServiceWorkerUpdates(): () => void {
     disposers.push(() => target.removeEventListener(type, listener));
   };
   listen(document, "input", (event) => {
+    pruneDirtyEditors();
     const target = event.target;
     if (
       target instanceof HTMLElement &&
@@ -107,6 +112,7 @@ export function installServiceWorkerUpdates(): () => void {
     pump();
   });
   listen(document, "submit", (event) => {
+    pruneDirtyEditors();
     if (event.target instanceof HTMLFormElement)
       for (const editor of dirtyEditors)
         if (event.target.contains(editor)) dirtyEditors.delete(editor);
@@ -115,9 +121,16 @@ export function installServiceWorkerUpdates(): () => void {
   listen(navigator.serviceWorker, "controllerchange", () =>
     controller.controllerChanged(),
   );
-  listen(window, "popstate", pump);
+  listen(window, "popstate", () => {
+    pruneDirtyEditors();
+    pump();
+  });
   listen(document, "focusin", pump);
-  listen(document, "focusout", () => queueMicrotask(pump));
+  listen(document, "focusout", () => {
+    pruneDirtyEditors();
+    queueMicrotask(pump);
+  });
+  disposers.push(() => dirtyEditors.clear());
   disposers.push(
     subscribeMediaActivity(() => {
       if (controller.pending) render();

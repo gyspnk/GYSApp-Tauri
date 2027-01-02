@@ -8,13 +8,24 @@ const MAX_REDIRECTS = 3;
 function isAllowedPdfUrl(value: string): boolean {
   try {
     const parsed = new URL(value);
-    return (
-      parsed.protocol === "https:" &&
-      !parsed.username &&
-      !parsed.password &&
-      !parsed.port &&
-      ALLOWED_PDF_HOSTS.has(parsed.hostname.toLowerCase())
-    );
+    const host = parsed.hostname.toLowerCase();
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.username ||
+      parsed.password ||
+      parsed.port ||
+      !ALLOWED_PDF_HOSTS.has(host) ||
+      !parsed.pathname.toLowerCase().endsWith(".pdf")
+    ) {
+      return false;
+    }
+    if (host === "tjcorguploads.s3.amazonaws.com") {
+      return (
+        parsed.pathname.startsWith("/tjcorg/wp-content/uploads/") ||
+        parsed.pathname.startsWith("/wp-content/uploads/")
+      );
+    }
+    return true;
   } catch {
     return false;
   }

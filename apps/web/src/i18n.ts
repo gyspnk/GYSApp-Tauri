@@ -308,7 +308,7 @@ export const featureMessages: Record<Locale, Record<string, string>> = {
       "Unduhan belum berlanjut. Tunggu sebentar atau coba lagi.",
     "pdf.orientation": "Tampilan 2 halaman lebih nyaman dalam landscape",
     "pdf.error404":
-      "PDF resmi tidak tersedia (HTTP 404). Buka halaman sumber resmi untuk memeriksa dokumen terbaru.",
+      "PDF resmi tidak tersedia. Buka halaman sumber resmi untuk memeriksa dokumen terbaru.",
     "pdf.error":
       "PDF gagal dimuat. PDF belum tersedia offline; simpan dulu saat tersambung internet.",
     "pdf.retry": "Coba lagi",
@@ -854,7 +854,32 @@ export const featureMessages: Record<Locale, Record<string, string>> = {
     "more.characterCount": "{count}/2.000 karakter",
     "more.diagnostics": "Diagnostik perangkat",
     "more.diagnosticsLog": "Log diagnostik perangkat",
-    "more.build": "Build aplikasi",
+    "more.build": "Versi aplikasi",
+    "kidung.verseAria": "{title}, bait {number}",
+    "kidung.chordCaption": "Chord",
+    "kidung.importedSuffix": "{name} (Diimpor)",
+    "more.memberDefaultName": "Jemaat e-GYS",
+    "more.memberActiveStatus": "Jemaat Aktif",
+    "egys.wa.preparing": "Menyiapkan WhatsApp",
+    "egys.wa.popupBlocked":
+      "Izinkan tab WhatsApp dibuka, lalu tekan WhatsApp lagi.",
+    "egys.wa.verifying": "Memverifikasi akun",
+    "egys.wa.profileDelayed":
+      "Login WhatsApp diterima, tetapi profil akun belum siap. Muat ulang halaman ini sebentar lagi.",
+    "egys.wa.waitingProfile": "Login diterima, menunggu profil akun",
+    "egys.wa.invalidResponse":
+      "Respons WhatsApp tidak valid. Tekan WhatsApp lagi.",
+    "egys.wa.tabClosed": "Tab ditutup. Tekan WhatsApp lagi.",
+    "egys.wa.openFailed": "WhatsApp tidak dapat dibuka. Tekan WhatsApp lagi.",
+    "egys.wa.connecting": "Menghubungkan WhatsApp",
+    "egys.wa.waitingMessage": "Menunggu pesan WhatsApp",
+    "egys.wa.verifyFailed":
+      "Pesan belum dapat diverifikasi. Tekan WhatsApp lagi.",
+    "egys.wa.sessionExpired":
+      "Sesi verifikasi WhatsApp tidak valid atau telah berakhir. Tekan WhatsApp lagi.",
+    "egys.wa.reconnecting": "Menghubungkan kembali WhatsApp",
+    "egys.wa.ariaCountdown": "{status}, {seconds} detik tersisa",
+    "egys.wa.titleRestart": "{status} · tekan lagi untuk memulai ulang",
     "more.diagnosticsHint":
       "Catatan aktivitas terbaru di perangkat ini untuk membantu memeriksa kendala login atau unduhan. Kata sandi tidak pernah disimpan.",
     "more.diagnosticsEmpty": "Belum ada catatan.",
@@ -972,20 +997,46 @@ export const featureMessages: Record<Locale, Record<string, string>> = {
   zh: {},
 };
 
+let localeRevision = 0;
+const localeListeners = new Set<() => void>();
+
+export function hasLocaleMessages(locale: Locale): boolean {
+  return locale === "id" || Object.keys(messages[locale]).length > 0;
+}
+
+export function getLocaleMessagesRevision(): number {
+  return localeRevision;
+}
+
+export function subscribeLocaleMessages(listener: () => void): () => void {
+  localeListeners.add(listener);
+  return () => {
+    localeListeners.delete(listener);
+  };
+}
+
 /** Locale tables other than Indonesian ship as their own chunk. The shell
  * awaits this before rendering (and before switching language) so a stored
  * locale never paints Indonesian first. */
 export async function loadLocaleMessages(locale: Locale): Promise<void> {
-  if (locale === "id" || Object.keys(messages[locale]).length > 0) return;
+  if (hasLocaleMessages(locale)) return;
   if (locale === "en") {
     const loaded = await import("./i18n-en.js");
-    Object.assign(messages.en, loaded.enMessages);
-    Object.assign(featureMessages.en, loaded.enFeatureMessages);
+    if (Object.keys(messages.en).length === 0) {
+      Object.assign(messages.en, loaded.enMessages);
+      Object.assign(featureMessages.en, loaded.enFeatureMessages);
+      localeRevision += 1;
+      for (const listener of localeListeners) listener();
+    }
     return;
   }
   const loaded = await import("./i18n-zh.js");
-  Object.assign(messages.zh, loaded.zhMessages);
-  Object.assign(featureMessages.zh, loaded.zhFeatureMessages);
+  if (Object.keys(messages.zh).length === 0) {
+    Object.assign(messages.zh, loaded.zhMessages);
+    Object.assign(featureMessages.zh, loaded.zhFeatureMessages);
+    localeRevision += 1;
+    for (const listener of localeListeners) listener();
+  }
 }
 
 export function translate(

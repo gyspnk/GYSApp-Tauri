@@ -118,6 +118,7 @@ export type BibleSplitController = {
   startSplitDrag: (event: ReactPointerEvent<HTMLDivElement>) => void;
   syncScroll: boolean;
   setSyncScroll: Dispatch<SetStateAction<boolean>>;
+  isStacked: boolean;
   toggleSyncScroll: () => void;
 };
 
@@ -165,11 +166,30 @@ export function useBibleSplitController(): BibleSplitController {
     storage?.setItem(SPLIT_SYNC_SCROLL_KEY, syncScroll ? "1" : "0");
   }, [syncScroll, storage]);
 
+  const [isStacked, setIsStacked] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(max-width: 899px)").matches
+      : false,
+  );
+
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      typeof window.matchMedia !== "function"
+    )
+      return;
+    const mq = window.matchMedia("(max-width: 899px)");
+    const sync = () => setIsStacked(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
   useEffect(() => {
     const updateRatio = (event: PointerEvent) => {
       if (!splitDragging.current || !splitLayoutRef.current) return;
       const rect = splitLayoutRef.current.getBoundingClientRect();
-      const isVertical = window.innerWidth <= 680;
+      const isVertical = window.matchMedia("(max-width: 899px)").matches;
       setSplitRatio(
         splitRatioFromPointer(event.clientX, event.clientY, rect, isVertical),
       );
@@ -209,5 +229,6 @@ export function useBibleSplitController(): BibleSplitController {
     syncScroll,
     setSyncScroll,
     toggleSyncScroll,
+    isStacked,
   };
 }

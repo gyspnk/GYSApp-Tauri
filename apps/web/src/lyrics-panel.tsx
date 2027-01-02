@@ -179,7 +179,14 @@ export function LyricsPanel({
     open: true,
     dialogRef,
     openerRef,
-    onClose,
+    onClose: () => {
+      if (!headerCollapsed) {
+        setHeaderCollapsed(true);
+        controlsToggle.current?.focus({ preventScroll: true });
+        return;
+      }
+      onClose();
+    },
     initialFocusSelector:
       ".lyrics-play-toggle:not(:disabled), .lyrics-ctrl-btn",
   });

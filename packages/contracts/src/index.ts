@@ -26,7 +26,8 @@ const isSafeFileName = (value: string) =>
   value !== ".." &&
   !value.includes("/") &&
   !value.includes("\\") &&
-  !value.includes("\0");
+  !/[\x00-\x1f]/.test(value) &&
+  !/%(?:2e|2f|5c)/i.test(value);
 
 export const SafeRelativePathSchema = z
   .string()

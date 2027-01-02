@@ -368,6 +368,7 @@ export function BiblePage({ locale }: { locale: Locale }) {
     syncScroll,
     setSyncScroll,
     toggleSyncScroll,
+    isStacked,
   } = useBibleSplitController();
   const pageZoomRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -965,7 +966,7 @@ export function BiblePage({ locale }: { locale: Locale }) {
           bookId: active.currentBookId,
           chapter: active.currentChapter,
           verse: 1,
-          bookName: currentBook?.name ?? "Alkitab",
+          bookName: currentBook?.name ?? translate(locale, "nav.bible"),
           totalChapters: currentBook?.chapters ?? 1,
           totalVerses: 1,
           isOutside: false,
@@ -1036,7 +1037,7 @@ export function BiblePage({ locale }: { locale: Locale }) {
               bookId: nextBookId,
               chapter: nextChapter,
               verse: nextVerse,
-              bookName: currentB?.name ?? "Alkitab",
+              bookName: currentB?.name ?? translate(locale, "nav.bible"),
               totalChapters: currentB?.chapters ?? 1,
               totalVerses,
               isOutside: false,
@@ -1205,7 +1206,10 @@ export function BiblePage({ locale }: { locale: Locale }) {
       if (!rect) return;
       const verse = element?.closest<HTMLElement>(".verse-row");
       const left = Math.max(8, Math.min(window.innerWidth - 280, rect.left));
-      const top = Math.max(8, rect.top - 58);
+      const top =
+        rect.top < 64
+          ? Math.min(window.innerHeight - 52, rect.bottom + 8)
+          : rect.top - 52;
       setSelectionToolbar({
         text,
         left,
@@ -1422,16 +1426,24 @@ export function BiblePage({ locale }: { locale: Locale }) {
   };
 
   useEffect(() => {
-    if (!multiMode) return;
+    if (!multiMode && !selectedVerseId && !selectionToolbar) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.defaultPrevented) return;
       // Dialogs own Escape while they are open.
       if (document.querySelector('[role="dialog"]')) return;
-      clearMultiSelect();
+      if (multiMode) {
+        clearMultiSelect();
+      }
+      if (selectedVerseId) {
+        setSelectedVerseId(undefined);
+      }
+      if (selectionToolbar) {
+        setSelectionToolbar(undefined);
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [multiMode, clearMultiSelect]);
+  }, [multiMode, selectedVerseId, selectionToolbar, clearMultiSelect]);
 
   const speakVerses = (verses: readonly BibleVerse[]) => {
     if (!verses.length || !speechAvailable) return;
@@ -1450,7 +1462,7 @@ export function BiblePage({ locale }: { locale: Locale }) {
           text: `${verse.verse}. ${cleanVerse(verse)}`,
           context: {
             path: `/bible#bible-verse-${encodeURIComponent(verse.id)}`,
-            label: `${book?.name ?? "Alkitab"} ${verse.chapter}:${verse.verse}`,
+            label: `${book?.name ?? translate(locale, "nav.bible")} ${verse.chapter}:${verse.verse}`,
           },
         })),
         options,
@@ -1831,6 +1843,69 @@ export function BiblePage({ locale }: { locale: Locale }) {
     [notes, verseById, books, selectedVerseId],
   );
 
+  const openCrossRefs = useCallback(
+    (id: string, refs: readonly BibleCrossReference[], title: string) => {
+      rememberDialogOpener(crossRefOpenerRef);
+      setCrossRefModal({ pericopeId: id, title, refs });
+    },
+    [],
+  );
+  const selectParallel = useCallback(
+    (bId: number, ch: number, v: number) => {
+      setSelectedBook(bId);
+      setSelectedChapter(ch);
+      setSelectedVerseId(`${bId}:${ch}:${v}`);
+    },
+    [setSelectedBook, setSelectedChapter],
+  );
+  const primaryChapterStep = useMemo(
+    () =>
+      book
+        ? {
+            back: Boolean(findNextTarget(books, book, chapter, -1)),
+            forward: Boolean(findNextTarget(books, book, chapter, 1)),
+          }
+        : undefined,
+    [books, book, chapter],
+  );
+  const selectVerseRef = useRef(selectVerse);
+  selectVerseRef.current = selectVerse;
+  const stableSelectVerse = useCallback(
+    (
+      verse: BibleVerse,
+      modifiers?: {
+        shiftKey?: boolean;
+        additive?: boolean;
+        longPress?: boolean;
+      },
+    ) => selectVerseRef.current(verse, modifiers),
+    [],
+  );
+  const toggleBookmarkRef = useRef(toggleBookmark);
+  toggleBookmarkRef.current = toggleBookmark;
+  const stableToggleBookmark = useCallback(
+    (id: string) => toggleBookmarkRef.current(id),
+    [],
+  );
+  const navigateByRef = useRef(navigateBy);
+  navigateByRef.current = navigateBy;
+  const stableNavigateBy = useCallback(
+    (delta: number) => navigateByRef.current(delta),
+    [],
+  );
+  const onPrimaryScrollRef = useRef(onPrimaryScroll);
+  onPrimaryScrollRef.current = onPrimaryScroll;
+  const stableOnPrimaryScroll = useCallback(
+    () => onPrimaryScrollRef.current(),
+    [],
+  );
+  const onSecondaryScrollRef = useRef(onSecondaryScroll);
+  onSecondaryScrollRef.current = onSecondaryScroll;
+  const stableOnSecondaryScroll = useCallback(
+    () => onSecondaryScrollRef.current(),
+    [],
+  );
+
   const splitStyle = {
     "--bible-split": `${splitRatio}%`,
     "--bible-font-size": `${typography.fontSize / 16}rem`,
@@ -1944,36 +2019,26 @@ export function BiblePage({ locale }: { locale: Locale }) {
               translation={packState.pack.translation}
               pericopes={packState.pack.pericopes}
               crossRefs={packState.pack.crossRefs}
-              onOpenCrossRefs={(id, refs, title) => {
-                rememberDialogOpener(crossRefOpenerRef);
-                setCrossRefModal({ pericopeId: id, title, refs });
-              }}
-              onSelectParallel={(bId, ch, v) => {
-                setSelectedBook(bId);
-                setSelectedChapter(ch);
-                setSelectedVerseId(`${bId}:${ch}:${v}`);
-              }}
+              onOpenCrossRefs={openCrossRefs}
+              onSelectParallel={selectParallel}
               bookmarks={bookmarks}
               highlights={highlights}
               selectedVerseId={selectedVerseId}
               selectedVerseIds={multiMode ? multiVerseIds : undefined}
               speakingVerseId={speakingVerseId}
               scrollRef={primaryScrollRef}
-              onScroll={onPrimaryScroll}
-              onSelect={selectVerse}
-              onChapterStep={navigateBy}
-              chapterStep={{
-                back: Boolean(findNextTarget(books, book, chapter, -1)),
-                forward: Boolean(findNextTarget(books, book, chapter, 1)),
-              }}
-              onBookmark={toggleBookmark}
+              onScroll={stableOnPrimaryScroll}
+              onSelect={stableSelectVerse}
+              onChapterStep={stableNavigateBy}
+              chapterStep={primaryChapterStep}
+              onBookmark={stableToggleBookmark}
             />
             {splitView && (
               <div
                 className="bible-split-divider"
                 role="separator"
                 aria-label={translate(locale, "bible.splitResize")}
-                aria-orientation="vertical"
+                aria-orientation={isStacked ? "horizontal" : "vertical"}
                 aria-valuemin={20}
                 aria-valuemax={80}
                 aria-valuenow={splitRatio}
@@ -2054,24 +2119,17 @@ export function BiblePage({ locale }: { locale: Locale }) {
                     translation={secPack.translation}
                     pericopes={secPack.pericopes}
                     crossRefs={secPack.crossRefs}
-                    onOpenCrossRefs={(id, refs, title) => {
-                      rememberDialogOpener(crossRefOpenerRef);
-                      setCrossRefModal({ pericopeId: id, title, refs });
-                    }}
-                    onSelectParallel={(bId, ch, v) => {
-                      setSelectedBook(bId);
-                      setSelectedChapter(ch);
-                      setSelectedVerseId(`${bId}:${ch}:${v}`);
-                    }}
+                    onOpenCrossRefs={openCrossRefs}
+                    onSelectParallel={selectParallel}
                     bookmarks={EMPTY_BOOKMARKS}
                     highlights={EMPTY_HIGHLIGHTS}
                     selectedVerseId={selectedVerseId}
                     speakingVerseId={speakingVerseId}
                     secondary
                     scrollRef={secondaryScrollRef}
-                    onScroll={onSecondaryScroll}
-                    onSelect={selectVerse}
-                    onBookmark={toggleBookmark}
+                    onScroll={stableOnSecondaryScroll}
+                    onSelect={stableSelectVerse}
+                    onBookmark={stableToggleBookmark}
                   />
                 );
               })()}

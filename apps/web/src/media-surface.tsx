@@ -230,6 +230,31 @@ export function MediaSurface({ locale }: { locale: Locale }) {
   const [tempoOpen, setTempoOpen] = useState(false);
   const tempoRef = useRef<HTMLDivElement>(null);
   const tempoPresent = useMenuPresence(tempoOpen, tempoRef);
+  useEffect(() => {
+    if (!tempoOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (target instanceof Element && target.closest(".media-tempo-control")) {
+        return;
+      }
+      setTempoOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setTempoOpen(false);
+      document
+        .querySelector<HTMLButtonElement>(".media-tempo-toggle")
+        ?.focus({ preventScroll: true });
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [tempoOpen]);
   const tempoRange = useMediaRange(
     snapshot.tempo,
     (value) => void midiPlayer.setTempo(value).catch(() => undefined),
@@ -671,7 +696,7 @@ export function MediaSurface({ locale }: { locale: Locale }) {
     });
     if (pane) {
       observer.observe(pane);
-    } else {
+    } else if (!document.querySelector(".hymn-detail-page.is-pdf-viewer")) {
       const root = document.getElementById("main-content");
       if (root) bodyObserver.observe(root, { childList: true, subtree: true });
     }

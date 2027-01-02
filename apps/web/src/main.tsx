@@ -2,7 +2,7 @@ import App from "./App.js";
 import { installImmersiveInteractions } from "./immersive-interactions.js";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { isTauriShell } from "./native-platform.js";
+import { isTauriShell } from "./tauri-detect.js";
 import { installGlobalDiagnostics, recordDiagnostic } from "./diagnostics.js";
 import { loadLocaleMessages } from "./i18n.js";
 import { getShellSettingsStorage, readShellSettings } from "./settings.js";

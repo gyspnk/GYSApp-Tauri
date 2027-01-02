@@ -634,11 +634,14 @@ export function MorePage({
       if (trace && trace.userId) {
         const reconstructed: AccountProfile = {
           id: trace.userId,
-          displayName: trace.displayName ?? "Jemaat e-GYS",
+          displayName:
+            trace.displayName ?? translate(locale, "more.memberDefaultName"),
           branchCode: trace.branchCode,
           branchName: trace.branchName,
           isMember: trace.isMember ?? true,
-          memberStatus: trace.isMember ? "Jemaat Aktif" : undefined,
+          memberStatus: trace.isMember
+            ? translate(locale, "more.memberActiveStatus")
+            : undefined,
           provider: "egys",
           locale: "id",
         };
@@ -1283,6 +1286,7 @@ export function MorePage({
                     egysProvider === "whatsapp" ? (
                       <EgysWhatsApp
                         key={whatsAppAttempt}
+                        locale={locale}
                         messagingWindow={whatsAppWindow.current}
                         onComplete={completeProviderLogin}
                         onCancel={cancelEgysProvider}
@@ -1503,7 +1507,9 @@ export function MorePage({
                           : "transparent",
                         // Filled state carries the chosen colour; the glyph has
                         // to stay legible on any of them, so it flips to white.
-                        color: !selectedAccent ? "#fff" : "var(--muted)",
+                        color: !selectedAccent
+                          ? "var(--on-accent)"
+                          : "var(--muted)",
                       }}
                     >
                       <Icon name="tune" size={14} aria-hidden />
@@ -1743,7 +1749,7 @@ export function MorePage({
                   <small>{translate(locale, "more.resetDeviceDesc")}</small>
                 </div>
                 <button
-                  className="quiet-button danger-button"
+                  className="danger-button"
                   type="button"
                   onClick={() => setPendingConfirm({ kind: "reset" })}
                 >
@@ -1757,7 +1763,7 @@ export function MorePage({
         <details className="more-setting-section" data-setting="cloud-sync">
           <summary className="more-setting-row" onClick={animateSettingToggle}>
             <span className="more-setting-icon">
-              <Icon name="copy" size={20} />
+              <Icon name="cloud" size={20} />
             </span>
             <span className="more-setting-copy">
               <strong>{translate(locale, "more.categoryCloudSync")}</strong>

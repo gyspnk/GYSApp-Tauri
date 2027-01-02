@@ -21,6 +21,8 @@ static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 static SW_RETIRED: AtomicBool = AtomicBool::new(false);
 static APP_DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 struct DatabaseState(std::sync::Mutex<Option<Connection>>);
+struct StorageLock(std::sync::RwLock<()>);
+struct EgysLoginOpenLock(std::sync::Mutex<()>);
 
 /// Defense-in-depth bounds on the native persistence boundary. The web layer
 /// only writes verified, bounded assets, but a corrupt or future frontend
@@ -172,9 +174,12 @@ const EGYS_LOGIN_BRIDGE_SCRIPT: &str = r#"
             id_token: authorization.id_token,
           }),
         })
-          .then((response) => response.json())
+          .then((response) => {
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            return response.json();
+          })
           .then((result) => {
-            if (result?.token)
+            if (result?.token && !result?.error)
               sendToNative({ cmd: 'applelogged', token: result.token });
             else setStatus('Apple belum mengembalikan sesi login.', 'error');
           })
@@ -183,7 +188,7 @@ const EGYS_LOGIN_BRIDGE_SCRIPT: &str = r#"
     }
     document.addEventListener('click', (event) => {
       const element = event.target instanceof Element ? event.target : null;
-      const externalLink = element?.closest('a[target="_blank"]');
+      const externalLink = element?.closest('a[href]');
       const href = externalLink?.getAttribute('href');
       if (href) {
         try {
@@ -251,14 +256,23 @@ fn platform_name() -> &'static str {
 pub fn run() {
     tauri::Builder::default()
         .manage(DatabaseState(std::sync::Mutex::new(None)))
+        .manage(StorageLock(std::sync::RwLock::new(())))
+        .manage(EgysLoginOpenLock(std::sync::Mutex::new(())))
         .on_page_load(|webview, payload| {
+            let local_origin = matches!(
+                payload.url().host_str(),
+                Some("tauri.localhost") | Some("localhost")
+            );
             if webview.label() == "main"
+                && local_origin
                 && matches!(payload.event(), PageLoadEvent::Finished)
-                && !SW_RETIRED.swap(true, Ordering::Relaxed)
+                && !SW_RETIRED.load(Ordering::Acquire)
             {
                 // Browser workers cannot reliably fetch the WebView2 custom protocol.
                 // Retire old PWA registrations even if they served an empty document.
-                let _ = webview.eval(r#"(() => {
+                if webview
+                    .eval(
+                        r#"(() => {
                     if (!['tauri.localhost', 'localhost'].includes(location.hostname) ||
                         !('serviceWorker' in navigator)) return;
                     navigator.serviceWorker.getRegistrations().then(async registrations => {
@@ -269,7 +283,12 @@ pub fn run() {
                         await Promise.all(owned.map(registration => registration.unregister()));
                         if (owned.length) location.replace(new URL('/index.html', location.origin).href);
                     }).catch(error => console.warn('Native worker retirement failed', error));
-                })()"#);
+                })()"#,
+                    )
+                    .is_ok()
+                {
+                    SW_RETIRED.store(true, Ordering::Release);
+                }
             }
         })
         .plugin(tauri_plugin_websocket::init())
@@ -406,8 +425,12 @@ fn egys_login_url(theme: Option<&str>) -> String {
     format!("https://e.gys.or.id/login?theme={theme}")
 }
 
+fn has_no_userinfo(url: &url::Url) -> bool {
+    url.username().is_empty() && url.password().is_none()
+}
+
 fn is_allowed_egys_navigation(url: &url::Url) -> bool {
-    if url.scheme() != "https" || !matches!(url.port(), None | Some(443)) {
+    if url.scheme() != "https" || !matches!(url.port(), None | Some(443)) || !has_no_userinfo(url) {
         return false;
     }
     matches!(
@@ -422,6 +445,16 @@ fn is_allowed_egys_navigation(url: &url::Url) -> bool {
             | Some("appleid.apple.com")
             | Some("appleid.cdn-apple.com")
     )
+}
+
+fn is_egys_close_url(url: &url::Url) -> bool {
+    url.scheme() == "https"
+        && matches!(url.port(), None | Some(443))
+        && has_no_userinfo(url)
+        && url.host_str() == Some("e.gys.or.id")
+        && url
+            .query_pairs()
+            .any(|(key, value)| key == "gys_close" && value == "1")
 }
 
 /// Where a popup raised by the e-GYS login page belongs.
@@ -451,10 +484,39 @@ fn egys_popup_action(url: &url::Url) -> EgysPopup {
 fn is_allowed_egys_external_link(url: &url::Url) -> bool {
     url.scheme() == "https"
         && matches!(url.port(), None | Some(443))
+        && has_no_userinfo(url)
         && matches!(
             url.host_str(),
             Some("api.whatsapp.com") | Some("wa.me") | Some("web.whatsapp.com")
         )
+}
+
+fn validate_external_url(raw: &str) -> Result<url::Url, String> {
+    if raw.len() > 4096 {
+        return Err("external URL is too long".to_owned());
+    }
+    let parsed = url::Url::parse(raw).map_err(|_| "external URL is invalid".to_owned())?;
+    if !matches!(parsed.scheme(), "http" | "https") || !has_no_userinfo(&parsed) {
+        return Err("external URL is not allowed".to_owned());
+    }
+    Ok(parsed)
+}
+
+fn handoff_whatsapp_url(app_handle: AppHandle, target: String) {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[allow(deprecated)]
+        let result = app_handle.shell().open(&target, None);
+        if let Some(login) = app_handle.get_webview_window(EGYS_LOGIN_WINDOW_LABEL) {
+            let status = if result.is_ok() {
+                "WhatsApp sudah dibuka. Kembali ke jendela ini setelah kode diterima."
+            } else {
+                "WhatsApp belum dapat dibuka. Coba lagi atau buka tautan secara manual."
+            };
+            if let Ok(status_json) = serde_json::to_string(status) {
+                let _ = login.eval(format!("window.__gysEgysSetStatus?.({status_json})"));
+            }
+        }
+    });
 }
 
 fn validate_egys_login_message(message: &serde_json::Value) -> Result<String, String> {
@@ -482,13 +544,21 @@ fn validate_egys_login_message(message: &serde_json::Value) -> Result<String, St
 
 #[tauri::command]
 async fn open_egys_login(app: AppHandle, theme: Option<String>) -> Result<(), String> {
+    let open_lock = app.state::<EgysLoginOpenLock>();
+    let _guard = open_lock
+        .0
+        .lock()
+        .map_err(|_| "e-GYS login window lock poisoned".to_owned())?;
     if let Some(window) = app.get_webview_window(EGYS_LOGIN_WINDOW_LABEL) {
+        let _ = window.unminimize();
+        let _ = window.show();
         window
             .set_focus()
             .map_err(|_| "e-GYS login window could not be focused".to_owned())?;
         return Ok(());
     }
 
+    let app_for_nav = app.clone();
     let app_for_links = app.clone();
     let login_url = egys_login_url(theme.as_deref());
     let url = login_url
@@ -499,7 +569,22 @@ async fn open_egys_login(app: AppHandle, theme: Option<String>) -> Result<(), St
         .inner_size(480.0, 760.0)
         .min_inner_size(360.0, 560.0)
         .initialization_script(EGYS_LOGIN_BRIDGE_SCRIPT)
-        .on_navigation(is_allowed_egys_navigation)
+        .on_navigation(move |url| {
+            if is_egys_close_url(url) {
+                let app_handle = app_for_nav.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Some(login) = app_handle.get_webview_window(EGYS_LOGIN_WINDOW_LABEL) {
+                        let _ = login.close();
+                    }
+                });
+                return false;
+            }
+            if is_allowed_egys_external_link(url) {
+                handoff_whatsapp_url(app_for_nav.clone(), url.as_str().to_owned());
+                return false;
+            }
+            is_allowed_egys_navigation(url)
+        })
         .on_new_window(move |url, _| match egys_popup_action(&url) {
             EgysPopup::SameWindow => {
                 // Keep the Google step inside the overlay the user opened.
@@ -510,23 +595,7 @@ async fn open_egys_login(app: AppHandle, theme: Option<String>) -> Result<(), St
             }
             EgysPopup::Deny => NewWindowResponse::Deny,
             EgysPopup::External => {
-                let app_handle = app_for_links.clone();
-                let target = url.as_str().to_owned();
-                tauri::async_runtime::spawn_blocking(move || {
-                    #[allow(deprecated)]
-                    let result = app_handle.shell().open(&target, None);
-                    if let Some(login) = app_handle.get_webview_window(EGYS_LOGIN_WINDOW_LABEL) {
-                        let status = if result.is_ok() {
-                            "WhatsApp sudah dibuka. Kembali ke jendela ini setelah kode diterima."
-                        } else {
-                            "WhatsApp belum dapat dibuka. Coba lagi atau buka tautan secara manual."
-                        };
-                        if let Ok(status_json) = serde_json::to_string(status) {
-                            let _ =
-                                login.eval(format!("window.__gysEgysSetStatus?.({status_json})"));
-                        }
-                    }
-                });
+                handoff_whatsapp_url(app_for_links.clone(), url.as_str().to_owned());
                 NewWindowResponse::Deny
             }
         })
@@ -622,6 +691,54 @@ fn file_name(path: &FilePath) -> String {
         .unwrap_or_else(|| "gysapp-file".to_owned())
 }
 
+fn normalize_dialog_extensions(accept: &[String]) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut extensions = Vec::new();
+    let mut push_ext = |ext: &str| {
+        let lower = ext.trim().trim_start_matches('.').to_ascii_lowercase();
+        if !lower.is_empty()
+            && lower.len() <= 32
+            && lower != "*"
+            && lower != "octet-stream"
+            && lower
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            && seen.insert(lower.clone())
+        {
+            extensions.push(lower);
+        }
+    };
+    for raw in accept {
+        let trimmed = raw.trim().to_ascii_lowercase();
+        match trimmed.as_str() {
+            "application/json" => push_ext("json"),
+            "text/plain" => push_ext("txt"),
+            "application/pdf" => push_ext("pdf"),
+            "audio/midi" | "audio/x-midi" => {
+                push_ext("mid");
+                push_ext("midi");
+            }
+            "image/png" => push_ext("png"),
+            "image/jpeg" => {
+                push_ext("jpg");
+                push_ext("jpeg");
+            }
+            "image/webp" => push_ext("webp"),
+            _ => {
+                let candidate = trimmed
+                    .trim_start_matches('.')
+                    .split('/')
+                    .next_back()
+                    .unwrap_or_default()
+                    .trim_start_matches('*')
+                    .trim_start_matches('.');
+                push_ext(candidate);
+            }
+        }
+    }
+    extensions
+}
+
 fn build_file_dialog(
     app: &AppHandle,
     options: &FileDialogOptions,
@@ -632,23 +749,10 @@ fn build_file_dialog(
         .set_title("Pilih berkas GYSApp")
         .set_file_access_mode(FileAccessMode::Copy);
     if let Some(filters) = &options.accept {
-        let mut seen = std::collections::HashSet::new();
-        for filter in filters {
-            let extension = filter
-                .trim()
-                .trim_start_matches('.')
-                .split('/')
-                .next_back()
-                .unwrap_or_default()
-                .trim_start_matches('*')
-                .trim_start_matches('.');
-            if !extension.is_empty()
-                && extension.len() <= 32
-                && !extension.eq_ignore_ascii_case("octet-stream")
-                && seen.insert(extension.to_ascii_lowercase())
-            {
-                builder = builder.add_filter(extension, &[extension]);
-            }
+        let extensions = normalize_dialog_extensions(filters);
+        if !extensions.is_empty() {
+            let ext_refs: Vec<&str> = extensions.iter().map(String::as_str).collect();
+            builder = builder.add_filter("Berkas yang didukung", &ext_refs);
         }
     }
     builder
@@ -1026,6 +1130,11 @@ async fn database_remove(app: AppHandle, key: String) -> Result<(), String> {
 async fn key_value_get(app: AppHandle, key: String) -> Result<Option<String>, String> {
     enforce_cap(DATABASE_KEY_MAX_BYTES, key.len(), "key-value key")?;
     tauri::async_runtime::spawn_blocking(move || {
+        let storage_lock = app.state::<StorageLock>();
+        let _guard = storage_lock
+            .0
+            .read()
+            .map_err(|_| "native storage lock poisoned".to_owned())?;
         let path = value_path(&app, &key)?;
         match read_file_bounded(&path, KV_VALUE_MAX_BYTES, "key-value")? {
             Some(bytes) => String::from_utf8(bytes)
@@ -1043,6 +1152,11 @@ async fn key_value_set(app: AppHandle, key: String, value: String) -> Result<(),
     enforce_cap(DATABASE_KEY_MAX_BYTES, key.len(), "key-value key")?;
     enforce_cap(KV_VALUE_MAX_BYTES, value.len(), "key-value")?;
     tauri::async_runtime::spawn_blocking(move || {
+        let storage_lock = app.state::<StorageLock>();
+        let _guard = storage_lock
+            .0
+            .read()
+            .map_err(|_| "native storage lock poisoned".to_owned())?;
         let path = value_path(&app, &key)?;
         atomic_write(&path, value.as_bytes())
     })
@@ -1054,6 +1168,11 @@ async fn key_value_set(app: AppHandle, key: String, value: String) -> Result<(),
 async fn key_value_remove(app: AppHandle, key: String) -> Result<(), String> {
     enforce_cap(DATABASE_KEY_MAX_BYTES, key.len(), "key-value key")?;
     tauri::async_runtime::spawn_blocking(move || {
+        let storage_lock = app.state::<StorageLock>();
+        let _guard = storage_lock
+            .0
+            .read()
+            .map_err(|_| "native storage lock poisoned".to_owned())?;
         let path = value_path(&app, &key)?;
         match fs::remove_file(path) {
             Ok(()) => Ok(()),
@@ -1069,6 +1188,11 @@ async fn key_value_remove(app: AppHandle, key: String) -> Result<(), String> {
 async fn blob_get(app: AppHandle, key: String) -> Result<Option<String>, String> {
     enforce_cap(DATABASE_KEY_MAX_BYTES, key.len(), "blob key")?;
     tauri::async_runtime::spawn_blocking(move || {
+        let storage_lock = app.state::<StorageLock>();
+        let _guard = storage_lock
+            .0
+            .read()
+            .map_err(|_| "native storage lock poisoned".to_owned())?;
         let path = blob_path(&app, &key)?;
         Ok(read_file_bounded(&path, BLOB_PAYLOAD_MAX_BYTES, "blob")?
             .map(|value| BASE64.encode(value)))
@@ -1086,6 +1210,11 @@ async fn blob_put_atomic(app: AppHandle, key: String, bytes: String) -> Result<(
             .decode(bytes)
             .map_err(|_| "native blob payload is invalid".to_owned())?;
         enforce_cap(BLOB_PAYLOAD_MAX_BYTES, decoded.len(), "blob")?;
+        let storage_lock = app.state::<StorageLock>();
+        let _guard = storage_lock
+            .0
+            .read()
+            .map_err(|_| "native storage lock poisoned".to_owned())?;
         let path = blob_path(&app, &key)?;
         atomic_write(&path, &decoded)
     })
@@ -1097,6 +1226,11 @@ async fn blob_put_atomic(app: AppHandle, key: String, bytes: String) -> Result<(
 async fn blob_remove(app: AppHandle, key: String) -> Result<(), String> {
     enforce_cap(DATABASE_KEY_MAX_BYTES, key.len(), "blob key")?;
     tauri::async_runtime::spawn_blocking(move || {
+        let storage_lock = app.state::<StorageLock>();
+        let _guard = storage_lock
+            .0
+            .read()
+            .map_err(|_| "native storage lock poisoned".to_owned())?;
         let path = blob_path(&app, &key)?;
         match fs::remove_file(path) {
             Ok(()) => Ok(()),
@@ -1114,6 +1248,11 @@ async fn blob_remove(app: AppHandle, key: String) -> Result<(), String> {
 #[tauri::command]
 async fn platform_clear_data(app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let storage_lock = app.state::<StorageLock>();
+        let _storage_guard = storage_lock
+            .0
+            .write()
+            .map_err(|_| "native storage lock poisoned".to_owned())?;
         let state = app.state::<DatabaseState>();
         let mut guard = state
             .0
@@ -1137,6 +1276,15 @@ async fn platform_clear_data(app: AppHandle) -> Result<(), String> {
                 Err(_) => return Err("native app-data reset failed".to_owned()),
             }
         }
+        if let Ok(account) = secret_account(EGYS_LOGIN_TOKEN_KEY) {
+            #[cfg(target_os = "android")]
+            let ready = android_context::ensure_ready().is_ok();
+            #[cfg(not(target_os = "android"))]
+            let ready = true;
+            if ready {
+                let _ = app.keyring().store.delete(&account);
+            }
+        }
         Ok(())
     })
     .await
@@ -1145,10 +1293,7 @@ async fn platform_clear_data(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 async fn open_external(app: AppHandle, url: String) -> Result<(), String> {
-    let parsed = url::Url::parse(&url).map_err(|_| "external URL is invalid".to_owned())?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err("external URL is not allowed".to_owned());
-    }
+    let parsed = validate_external_url(&url)?;
     let target = parsed.as_str().to_owned();
     tauri::async_runtime::spawn_blocking(move || {
         #[allow(deprecated)]
@@ -1354,5 +1499,60 @@ mod tests {
         );
         assert!(super::read_file_bounded(&path, 5, "test").is_err());
         fs::remove_file(&path).expect("cleanup temp file");
+    }
+
+    #[test]
+    fn url_guards_reject_userinfo_and_oversized_external_urls() {
+        let nav_with_user: url::Url = "https://user:pass@e.gys.or.id/login".parse().expect("url");
+        assert!(!super::is_allowed_egys_navigation(&nav_with_user));
+        let wa_with_user: url::Url = "https://user@api.whatsapp.com/send?phone=1"
+            .parse()
+            .expect("url");
+        assert!(!is_allowed_egys_external_link(&wa_with_user));
+        assert!(super::validate_external_url("https://tjc.org/id").is_ok());
+        assert!(super::validate_external_url("https://user:pass@tjc.org/").is_err());
+        assert!(super::validate_external_url("javascript:alert(1)").is_err());
+        let ok_4096 = format!("https://tjc.org/{}", "a".repeat(4096 - 16));
+        assert_eq!(ok_4096.len(), 4096);
+        assert!(super::validate_external_url(&ok_4096).is_ok());
+        let bad_4097 = format!("https://tjc.org/{}", "a".repeat(4097 - 16));
+        assert!(super::validate_external_url(&bad_4097).is_err());
+    }
+
+    #[test]
+    fn egys_close_url_requires_trusted_origin_and_flag() {
+        assert!(super::is_egys_close_url(
+            &url::Url::parse("https://e.gys.or.id/login?gys_close=1").expect("url")
+        ));
+        assert!(super::is_egys_close_url(
+            &url::Url::parse("https://e.gys.or.id:443/?foo=bar&gys_close=1").expect("url")
+        ));
+        assert!(!super::is_egys_close_url(
+            &url::Url::parse("https://e.gys.or.id/login?gys_close=0").expect("url")
+        ));
+        assert!(!super::is_egys_close_url(
+            &url::Url::parse("https://evil.example/login?gys_close=1").expect("url")
+        ));
+        assert!(!super::is_egys_close_url(
+            &url::Url::parse("https://user@e.gys.or.id/login?gys_close=1").expect("url")
+        ));
+    }
+
+    #[test]
+    fn dialog_extensions_map_mime_types_and_deduplicate() {
+        let inputs = vec![
+            "application/json".to_owned(),
+            ".JSON".to_owned(),
+            "text/plain".to_owned(),
+            "application/pdf".to_owned(),
+            "audio/midi".to_owned(),
+            "audio/x-midi".to_owned(),
+            "application/octet-stream".to_owned(),
+            "*/*".to_owned(),
+        ];
+        assert_eq!(
+            super::normalize_dialog_extensions(&inputs),
+            vec!["json", "txt", "pdf", "mid", "midi"]
+        );
     }
 }

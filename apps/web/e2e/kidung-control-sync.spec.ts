@@ -100,7 +100,6 @@ for (const { width, touch } of [
       ).toContainText("Sharp");
       await readerTempo.fill("116");
       await readerTempo.press("Enter");
-      await page.screenshot({ path: `/tmp/gys-reader-unified-${width}.png` });
       await activate(".hymn-more-actions-summary");
       await expect(dock.locator(".media-tempo-toggle")).toContainText("116");
       await activate(".hymn-more-actions-summary");

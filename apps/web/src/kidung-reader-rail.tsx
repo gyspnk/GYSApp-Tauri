@@ -17,20 +17,21 @@ import { Select } from "./select.js";
 // truncates KR (or any other collection) behind incremental scroll pages.
 
 export const KidungReaderRail = memo(function KidungReaderRail({
+  id,
   locale,
   state,
   activeId,
   collapsed = false,
-  onCollapse,
 }: {
+  id?: string | undefined;
   locale: Locale;
   state: CatalogState<HymnMetadata>;
   activeId: string;
   collapsed?: boolean | undefined;
-  onCollapse?: (() => void) | undefined;
 }) {
   return (
     <aside
+      id={id}
       className={`kidung-reader-rail${collapsed ? " is-collapsed" : ""}`}
       aria-label={translate(locale, "kidung.collection")}
       aria-hidden={collapsed || undefined}
@@ -41,7 +42,7 @@ export const KidungReaderRail = memo(function KidungReaderRail({
         state={state}
         activeId={activeId}
         collapsed={collapsed}
-        {...(onCollapse ? { onCollapse, railHeader: true } : {})}
+        railHeader
       />
     </aside>
   );
@@ -50,7 +51,7 @@ export const KidungReaderRail = memo(function KidungReaderRail({
 // Landscape phones and tablets have no room for a permanent rail, so the index
 // rides in a disclosure above the text: one tap to pick another song, closed by
 // default so the reading surface keeps every row.
-export function KidungReaderPicker({
+export const KidungReaderPicker = memo(function KidungReaderPicker({
   locale,
   state,
   activeId,
@@ -61,10 +62,14 @@ export function KidungReaderPicker({
   activeId: string;
   onNavigate?: () => void;
 }) {
+  const [open, setOpen] = useState(false);
   const items = state.status === "ready" ? state.items : [];
   const active = items.find((item) => item.id === activeId);
   return (
-    <details className="kidung-reader-picker">
+    <details
+      className="kidung-reader-picker"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
       <summary>
         <Icon name="book" size={16} />
         <span className="kidung-reader-picker-label">
@@ -77,17 +82,19 @@ export function KidungReaderPicker({
         </span>
         <Icon name="chevronDown" size={16} />
       </summary>
-      <div className="kidung-reader-picker-body">
-        <RailBody
-          locale={locale}
-          state={state}
-          activeId={activeId}
-          {...(onNavigate ? { onNavigate } : {})}
-        />
-      </div>
+      {open && (
+        <div className="kidung-reader-picker-body">
+          <RailBody
+            locale={locale}
+            state={state}
+            activeId={activeId}
+            {...(onNavigate ? { onNavigate } : {})}
+          />
+        </div>
+      )}
     </details>
   );
-}
+});
 
 function RailBody({
   locale,
@@ -95,7 +102,6 @@ function RailBody({
   activeId,
   collapsed = false,
   onNavigate,
-  onCollapse,
   railHeader = false,
 }: {
   locale: Locale;
@@ -103,7 +109,6 @@ function RailBody({
   activeId: string;
   collapsed?: boolean | undefined;
   onNavigate?: (() => void) | undefined;
-  onCollapse?: (() => void) | undefined;
   railHeader?: boolean;
 }) {
   const navigate = useNavigate();
@@ -175,23 +180,13 @@ function RailBody({
 
   return (
     <>
-      {railHeader && onCollapse ? (
+      {railHeader ? (
         <div className="kidung-rail-header">
           {collectionSelect ?? (
             <span className="kidung-rail-heading">
               {translate(locale, "kidung.songs")}
             </span>
           )}
-          <button
-            type="button"
-            className="kidung-rail-toggle"
-            onClick={onCollapse}
-            aria-expanded={!collapsed}
-            aria-label={translate(locale, "kidung.collapseList")}
-            title={translate(locale, "kidung.collapseList")}
-          >
-            <Icon name="panelLeftClose" size={18} />
-          </button>
         </div>
       ) : (
         collectionSelect

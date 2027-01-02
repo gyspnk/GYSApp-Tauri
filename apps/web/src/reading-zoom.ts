@@ -38,9 +38,25 @@ export function installReadingZoom(element: HTMLElement): () => void {
   let targetScale = scale;
   let frame = 0;
   let previousTime = 0;
+  let saveTimer: number | undefined;
   let pinch: { distance: number; scale: number } | undefined;
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const rowMotion = new Map<HTMLElement, Animation>();
+  const flushSave = () => {
+    if (saveTimer !== undefined) {
+      window.clearTimeout(saveTimer);
+      saveTimer = undefined;
+      writeSavedScale(storageKey, targetScale);
+    }
+  };
+  const scheduleSave = () => {
+    if (!storageKey) return;
+    if (saveTimer !== undefined) window.clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(() => {
+      saveTimer = undefined;
+      writeSavedScale(storageKey, targetScale);
+    }, 250);
+  };
   if (scale !== 1) {
     element.style.setProperty("--reading-text-scale", String(scale));
   }
@@ -93,7 +109,7 @@ export function installReadingZoom(element: HTMLElement): () => void {
   };
   const update = (next: number) => {
     targetScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, next));
-    writeSavedScale(storageKey, targetScale);
+    scheduleSave();
     if (reducedMotion.matches) {
       cancelAnimationFrame(frame);
       frame = 0;
@@ -132,6 +148,7 @@ export function installReadingZoom(element: HTMLElement): () => void {
   };
   const end = () => {
     pinch = undefined;
+    flushSave();
   };
   element.addEventListener("wheel", wheel, { passive: false });
   element.addEventListener("touchstart", start, { passive: false });
@@ -139,6 +156,7 @@ export function installReadingZoom(element: HTMLElement): () => void {
   element.addEventListener("touchend", end);
   element.addEventListener("touchcancel", end);
   return () => {
+    flushSave();
     cancelAnimationFrame(frame);
     rowMotion.forEach((animation) => animation.cancel());
     element.removeEventListener("wheel", wheel);

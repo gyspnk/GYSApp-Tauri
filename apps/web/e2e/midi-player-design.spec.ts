@@ -41,11 +41,16 @@ for (const width of [320, 390, 768, 1440]) {
       exact: true,
     });
     await expect(tempoInput).toBeVisible();
-    const tempoBox = (await player
-      .locator(".media-tempo-popover")
-      .boundingBox())!;
-    expect(tempoBox.x).toBeGreaterThanOrEqual(0);
-    expect(tempoBox.x + tempoBox.width).toBeLessThanOrEqual(width);
+    await expect
+      .poll(async () => {
+        const tempoBox = await player
+          .locator(".media-tempo-popover")
+          .boundingBox();
+        return (
+          !!tempoBox && tempoBox.x >= 0 && tempoBox.x + tempoBox.width <= width
+        );
+      })
+      .toBe(true);
 
     await tempoInput.press("Home");
     await expect(tempoInput).toHaveValue("30");
@@ -67,10 +72,17 @@ for (const width of [320, 390, 768, 1440]) {
     const menu = page.locator(".hymn-more-actions-panel");
     await expect(menu).toBeVisible();
     if (width < 700) {
-      const menuBox = (await menu.boundingBox())!;
-      expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(
-        (await player.boundingBox())!.y,
-      );
+      await expect
+        .poll(async () => {
+          const menuBox = await menu.boundingBox();
+          const playerBox = await player.boundingBox();
+          return (
+            !!menuBox &&
+            !!playerBox &&
+            menuBox.y + menuBox.height <= playerBox.y
+          );
+        })
+        .toBe(true);
     }
     // The sheet is a stacked list of rows now: every action keeps its own
     // full-width row instead of a five-track grid.
@@ -82,9 +94,6 @@ for (const width of [320, 390, 768, 1440]) {
           ).length,
       ),
     ).toBeGreaterThanOrEqual(5);
-    if ([390, 768, 1440].includes(width)) {
-      await page.screenshot({ path: `/tmp/gys-kidung-simple-${width}.png` });
-    }
     await page.locator(".hymn-more-actions-summary").click();
     await player.locator(".media-advanced-summary").click();
     await expect(instrument).toBeVisible();
@@ -135,9 +144,12 @@ for (const width of [320, 390, 768, 1440]) {
     const row = (await player.locator(".media-music-controls").boundingBox())!;
     expect(row.height).toBeLessThan(110);
     await player.locator(".media-advanced-summary").click();
-    expect((await player.boundingBox())!.height).toBeLessThan(
-      width < 680 ? 164 : 110,
-    );
+    await expect
+      .poll(async () => {
+        const box = await player.boundingBox();
+        return box?.height ?? Infinity;
+      })
+      .toBeLessThan(width < 680 ? 164 : 110);
     const play = player.locator(".media-primary-control");
     const button = (await play.boundingBox())!;
     await page.mouse.move(

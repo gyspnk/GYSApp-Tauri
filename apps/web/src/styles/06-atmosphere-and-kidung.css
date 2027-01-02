@@ -94,6 +94,7 @@
   inset: 0;
   pointer-events: none;
 }
+body:has(.app-frame.is-reader-route) .gys-ambient-backdrop,
 body:has(.app-frame.is-reader-route) .gys-ambient-water-rings,
 body:has(.app-frame.is-reader-route) .gys-ambient-motes {
   display: none;
@@ -381,7 +382,7 @@ body:has(.app-frame.is-reader-route) .gys-ambient-motes {
   list-style: none;
   border-radius: var(--radius-card);
   border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  background: var(--surface-elevated);
   box-shadow: var(--shadow-sm);
 }
 .kidung-queue-quickadd-results > li {
@@ -783,6 +784,12 @@ body:has(.app-frame.is-reader-route) .gys-ambient-motes {
     background-color 160ms var(--ease-out),
     border-color 160ms var(--ease-out),
     color 160ms var(--ease-out);
+}
+@media (pointer: coarse), (max-width: 599px) {
+  .article-resume-options button {
+    min-height: 44px;
+    padding: 8px 14px;
+  }
 }
 .article-resume-options button:hover:not(:disabled) {
   border-color: var(--blue);
@@ -1511,7 +1518,7 @@ body:has(.app-frame.is-reader-route) .gys-ambient-motes {
   align-items: center;
   gap: 8px;
   justify-self: start;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 16px;
   border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
   border-radius: 999px;
@@ -1614,8 +1621,6 @@ body:has(.app-frame.is-reader-route) .gys-ambient-motes {
 
 .faith-page .faith-search-bar {
   padding: 0 18px;
-  -webkit-backdrop-filter: blur(14px) saturate(1.25);
-  backdrop-filter: blur(14px) saturate(1.25);
   box-shadow: var(--shadow-xs);
   transition:
     border-color 180ms var(--ease-out),
@@ -1713,7 +1718,7 @@ body:has(.app-frame.is-reader-route) .gys-ambient-motes {
 }
 
 .faith-modal-actions :is(.quiet-button, .primary-button) {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 16px;
   border-radius: 999px;
 }

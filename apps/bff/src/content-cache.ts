@@ -29,17 +29,22 @@ export class ContentCache<T> {
   ): Promise<T> {
     const entry = this.entries.get(key);
     if (entry) {
-      this.entries.delete(key);
-      this.entries.set(key, entry);
       const now = this.now();
-      if (now < entry.freshUntil) return entry.value;
+      if (now < entry.freshUntil) {
+        this.entries.delete(key);
+        this.entries.set(key, entry);
+        return entry.value;
+      }
       if (now < entry.staleUntil) {
+        this.entries.delete(key);
+        this.entries.set(key, entry);
         if (now >= entry.retryAt && this.pending.size < this.limit) {
           const task = this.refresh(key, load).catch(() => undefined);
           defer?.(task);
         }
         return entry.value;
       }
+      this.entries.delete(key);
     }
     const coldFailure = this.coldFailures.get(key);
     if (coldFailure) {

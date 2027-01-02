@@ -11,6 +11,7 @@ import {
   describeUnmatchedTrackingFrame,
   parseWhatsAppTrackingEvent,
 } from "./egys-whatsapp-tracking.js";
+import { translate, type Locale } from "./i18n.js";
 
 type Challenge = {
   referenceid?: string;
@@ -57,12 +58,14 @@ export function providerPhone(raw: string): string {
 
 /** Lives inside the provider button; clicking that button starts a fresh attempt. */
 export function EgysWhatsApp({
+  locale,
   onComplete,
   onCancel,
   onExpire,
   onError,
   messagingWindow,
 }: {
+  locale: Locale;
   onComplete: (signal: AbortSignal) => Promise<void>;
   onCancel: () => void;
   /** The deadline passed without a tracking confirmation. */
@@ -72,16 +75,20 @@ export function EgysWhatsApp({
   messagingWindow: Window | null;
 }) {
   const [seconds, setSeconds] = useState(LOGIN_TIMEOUT_MS / 1000);
-  const [status, setStatus] = useState("Menyiapkan WhatsApp");
+  const [status, setStatus] = useState(() =>
+    translate(locale, "egys.wa.preparing"),
+  );
   const [error, setError] = useState("");
-  // Keep the expiry callback off the attempt's dependency list: a fresh closure
-  // from the parent would otherwise restart the socket and reset the deadline.
+  // Keep callbacks and locale off the attempt's dependency list: a fresh
+  // closure or locale update must not restart the socket or reset the deadline.
   const onExpireRef = useRef(onExpire);
   const onErrorRef = useRef(onError);
+  const localeRef = useRef(locale);
   useEffect(() => {
     onExpireRef.current = onExpire;
     onErrorRef.current = onError;
-  }, [onExpire, onError]);
+    localeRef.current = locale;
+  }, [onExpire, onError, locale]);
   useEffect(() => {
     const controller = new AbortController();
     const deadline = Date.now() + LOGIN_TIMEOUT_MS;
@@ -119,6 +126,7 @@ export function EgysWhatsApp({
         void onComplete(controller.signal)
           .then(
             () => {
+              if (controller.signal.aborted) return;
               storeReference("");
               stop(false);
             },
@@ -175,7 +183,7 @@ export function EgysWhatsApp({
       stop();
     };
     if (!messagingWindow || messagingWindow.closed) {
-      fail("Izinkan tab WhatsApp dibuka, lalu tekan WhatsApp lagi.");
+      fail(translate(localeRef.current, "egys.wa.popupBlocked"));
       return () => stop(false);
     }
     const confirm = async (code: string, mobilephone: string) => {
@@ -185,7 +193,7 @@ export function EgysWhatsApp({
       const activeSocket = socket;
       socket = undefined;
       activeSocket?.close(1000, "Confirming");
-      setStatus("Memverifikasi akun");
+      setStatus(translate(localeRef.current, "egys.wa.verifying"));
       const sleep = (delay: number) =>
         new Promise<void>((resolve) => {
           if (controller.signal.aborted) {
@@ -219,7 +227,7 @@ export function EgysWhatsApp({
         let lastError: unknown;
         for (const delay of backoff) {
           if (delay) await sleep(delay);
-          if (controller.signal.aborted) return true;
+          if (controller.signal.aborted) return "aborted" as const;
           try {
             await onComplete(controller.signal);
             return true;
@@ -251,16 +259,15 @@ export function EgysWhatsApp({
         clearTimeout(timeout);
         clearInterval(ticker);
         const result = await pollProfile([0, 350, 800, 1500, 3000, 5000, 8000]);
+        if (result === "aborted" || controller.signal.aborted) return;
         if (result === true) {
           storeReference("");
           stop(false);
           return;
         }
-        if (controller.signal.aborted) return;
-        const late =
-          "Login WhatsApp diterima, tetapi profil akun belum siap. Muat ulang halaman ini sebentar lagi.";
+        const late = translate(localeRef.current, "egys.wa.profileDelayed");
         recordDiagnostic("warn", "egys.whatsapp.profile.late", new Error(late));
-        setStatus("Login diterima, menunggu profil akun");
+        setStatus(translate(localeRef.current, "egys.wa.waitingProfile"));
         onErrorRef.current?.(late);
         return;
       }
@@ -268,6 +275,7 @@ export function EgysWhatsApp({
       // was rejected. Check the profile once before retrying, then give the
       // provider a short grace window for a reply that is still in flight.
       const immediate = await pollProfile([0]);
+      if (immediate === "aborted" || controller.signal.aborted) return;
       if (immediate === true) {
         storeReference("");
         stop(false);
@@ -286,6 +294,7 @@ export function EgysWhatsApp({
         clearTimeout(timeout);
         clearInterval(ticker);
         const result = await pollProfile([0, 350, 800]);
+        if (result === "aborted" || controller.signal.aborted) return;
         if (result === true) {
           storeReference("");
           stop(false);
@@ -293,6 +302,7 @@ export function EgysWhatsApp({
         }
       }
       const result = await pollProfile([0, 700, 1600, 3000]);
+      if (result === "aborted" || controller.signal.aborted) return;
       if (result === true) {
         storeReference("");
         stop(false);
@@ -316,17 +326,17 @@ export function EgysWhatsApp({
         storeReference(reference);
         const phone = data.mobilephone ?? data.mobilePhone;
         if (!reference || !phone || !data.content) {
-          fail("Respons WhatsApp tidak valid. Tekan WhatsApp lagi.");
+          fail(translate(localeRef.current, "egys.wa.invalidResponse"));
           return;
         }
         if (messagingWindow.closed) {
-          fail("Tab ditutup. Tekan WhatsApp lagi.");
+          fail(translate(localeRef.current, "egys.wa.tabClosed"));
           return;
         }
         recordDiagnostic(
           "info",
           "egys.whatsapp.start",
-          new Error(`Prepared reference ${reference}`),
+          new Error(`Prepared reference (${reference.length} chars)`),
         );
         const launchWhatsApp = () => {
           if (launched || controller.signal.aborted) return;
@@ -336,15 +346,21 @@ export function EgysWhatsApp({
             );
             launched = true;
           } catch {
-            fail("WhatsApp tidak dapat dibuka. Tekan WhatsApp lagi.");
+            fail(translate(localeRef.current, "egys.wa.openFailed"));
             return;
           }
         };
         const connect = () => {
           if (controller.signal.aborted || confirming) return;
           clearTimeout(reconnect);
-          setStatus("Menghubungkan WhatsApp");
-          const current = new WebSocket(egysWhatsAppTrackingUrl(reference));
+          setStatus(translate(localeRef.current, "egys.wa.connecting"));
+          let current: WebSocket;
+          try {
+            current = new WebSocket(egysWhatsAppTrackingUrl(reference));
+          } catch {
+            fail(translate(localeRef.current, "egys.wa.verifyFailed"));
+            return;
+          }
           current.binaryType = "arraybuffer";
           socket = current;
           const handleRawText = (rawText: string) => {
@@ -375,7 +391,10 @@ export function EgysWhatsApp({
               return;
             }
             if (parsed.type === "info") {
-              if (!confirming) setStatus("Menunggu pesan WhatsApp");
+              if (!confirming)
+                setStatus(
+                  translate(localeRef.current, "egys.wa.waitingMessage"),
+                );
               return;
             }
             if (parsed.type === "incomplete") {
@@ -397,7 +416,7 @@ export function EgysWhatsApp({
                 "egys.whatsapp.tracking.error",
                 new Error(parsed.message || "Tracking error frame"),
               );
-              fail("Pesan belum dapat diverifikasi. Tekan WhatsApp lagi.");
+              fail(translate(localeRef.current, "egys.wa.verifyFailed"));
               return;
             }
             recordDiagnostic(
@@ -414,7 +433,7 @@ export function EgysWhatsApp({
             retries = 0;
             // Ensure the tab is opened even if an earlier attempt was deferred.
             launchWhatsApp();
-            setStatus("Menunggu pesan WhatsApp");
+            setStatus(translate(localeRef.current, "egys.wa.waitingMessage"));
           };
           current.onerror = () => {
             if (current.readyState < WebSocket.CLOSING) current.close();
@@ -430,12 +449,10 @@ export function EgysWhatsApp({
               ),
             );
             if (NON_RETRYABLE_CLOSE_CODES.has(event.code)) {
-              fail(
-                "Sesi verifikasi WhatsApp tidak valid atau telah berakhir. Tekan WhatsApp lagi.",
-              );
+              fail(translate(localeRef.current, "egys.wa.sessionExpired"));
               return;
             }
-            setStatus("Menghubungkan kembali WhatsApp");
+            setStatus(translate(localeRef.current, "egys.wa.reconnecting"));
             reconnect = window.setTimeout(
               connect,
               Math.min(5000, 1000 * 2 ** retries++),
@@ -468,8 +485,10 @@ export function EgysWhatsApp({
     <span
       className={`egys-whatsapp-countdown${error ? " is-error" : ""}`}
       role={error ? "alert" : "timer"}
-      aria-label={error || `${status}, ${seconds} detik tersisa`}
-      title={error || `${status} · tekan lagi untuk memulai ulang`}
+      aria-label={
+        error || translate(locale, "egys.wa.ariaCountdown", { status, seconds })
+      }
+      title={error || translate(locale, "egys.wa.titleRestart", { status })}
     >
       {error
         ? "!"

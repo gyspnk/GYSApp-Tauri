@@ -21,6 +21,13 @@ pub extern "system" fn Java_id_or_gys_app_MainActivity_initializeCredentialConte
     _activity: JObject,
     context: JObject,
 ) {
+    if context.is_null() {
+        let _ = env.throw_new(
+            "java/lang/IllegalArgumentException",
+            "Android credential context must not be null",
+        );
+        return;
+    }
     let initialized = CONTEXT.get_or_init(|| {
         let reference = env.new_global_ref(context).map_err(|e| e.to_string())?;
         let vm = env.get_java_vm().map_err(|e| e.to_string())?;

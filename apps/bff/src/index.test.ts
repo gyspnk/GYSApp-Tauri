@@ -1032,7 +1032,12 @@ describe("BFF public boundary", () => {
       ((await response.json()) as { voices: { id: string }[] }).voices.map(
         (voice) => voice.id,
       ),
-    ).toEqual(["id-ID-GadisNeural", "id-ID-ArdiNeural", "en-US-AriaNeural"]);
+    ).toEqual([
+      "id-ID-GadisNeural",
+      "id-ID-ArdiNeural",
+      "en-US-AriaNeural",
+      "zh-CN-XiaoxiaoNeural",
+    ]);
   });
 
   it("isolates bounded official PDF ranges from ordinary API quotas", async () => {
@@ -1786,9 +1791,9 @@ describe("BFF public boundary", () => {
           env,
         );
         expect(await confirm.json()).toEqual({ ok: true });
-        expect(confirm.headers.get("set-cookie")).toContain(
-          "egys_session=private-provider-token",
-        );
+        const confirmCookies = confirm.headers.get("set-cookie") ?? "";
+        expect(confirmCookies).toContain("egys_session=private-provider-token");
+        expect(confirmCookies).toMatch(/egys_wa_reference=.*Max-Age=0/i);
         expect(calls[1]).toMatchObject({
           url: "https://e.gys.or.id/login/whatsapp-login-confirm",
         });
@@ -2404,6 +2409,69 @@ describe("BFF public boundary", () => {
       expect(response.status).toBe(502);
       const body = (await response.json()) as { error: { code: string } };
       expect(body.error.code).toBe("INTEGRITY_ERROR");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("clears PHPSESSID on logout and strips session or foreign cookies when proxying e-GYS", async () => {
+    const originalFetch = globalThis.fetch;
+    let forwardedCookie = "";
+    globalThis.fetch = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(async (_input, init) => {
+        forwardedCookie = new Headers(init?.headers).get("cookie") ?? "";
+        return new Response(JSON.stringify({ id: "u1", name: "Member" }), {
+          status: 200,
+          headers: [
+            ["content-type", "application/json"],
+            ["set-cookie", "egys_session=evil; Path=/"],
+            ["set-cookie", "egys_wa_reference=evil; Path=/"],
+            [
+              "set-cookie",
+              "PHPSESSID=rotated123; Domain=e.gys.or.id; Path=/foo",
+            ],
+            ["set-cookie", "tracking=dropme; Path=/"],
+          ],
+        });
+      });
+    try {
+      const app = createApp({
+        allowedOrigins: ["https://good.example"],
+        chordManifest: manifest,
+        content: [],
+      });
+      const logout = await app.request(
+        "https://bff.example/api/v1/auth/logout",
+        { method: "POST" },
+      );
+      expect(logout.status).toBe(204);
+      const logoutCookies = logout.headers.get("set-cookie") ?? "";
+      expect(logoutCookies).toMatch(/egys_session=.*Max-Age=0/i);
+      expect(logoutCookies).toMatch(/egys_wa_reference=.*Max-Age=0/i);
+      expect(logoutCookies).toMatch(/PHPSESSID=.*Max-Age=0/i);
+
+      const profile = await app.request(
+        "https://bff.example/api/v1/account/profile",
+        {
+          headers: {
+            cookie:
+              "egys_session=goodtok; egys_wa_reference=ref1; PHPSESSID=abc; foreign=skipme",
+          },
+        },
+        { EGYS_API_BASE_URL: "https://egys.example" },
+      );
+      expect(profile.status).toBe(200);
+      expect(forwardedCookie).toBe("PHPSESSID=abc");
+      const profileCookies = profile.headers.get("set-cookie") ?? "";
+      expect(profileCookies).toContain("PHPSESSID=rotated123");
+      expect(profileCookies).toContain("HttpOnly");
+      expect(profileCookies).toContain("Secure");
+      expect(profileCookies).toContain("SameSite=None");
+      expect(profileCookies).toContain("Partitioned");
+      expect(profileCookies).not.toContain("egys_session=evil");
+      expect(profileCookies).not.toContain("egys_wa_reference=evil");
+      expect(profileCookies).not.toContain("tracking=dropme");
     } finally {
       globalThis.fetch = originalFetch;
     }

@@ -96,6 +96,7 @@ function openPlatformDatabase(): Promise<IDBDatabase | undefined> {
     return platformDbPromise;
   }
   const promise = new Promise<IDBDatabase | undefined>((resolve) => {
+    let settled = false;
     let request: IDBOpenDBRequest;
     try {
       request = indexedDB.open(PLATFORM_DB, PLATFORM_DB_VERSION);
@@ -112,6 +113,11 @@ function openPlatformDatabase(): Promise<IDBDatabase | undefined> {
     };
     request.onsuccess = () => {
       const db = request.result;
+      if (settled) {
+        db.close();
+        return;
+      }
+      settled = true;
       db.onclose = () => {
         if (platformDbPromise === promise) platformDbPromise = undefined;
       };
@@ -122,10 +128,14 @@ function openPlatformDatabase(): Promise<IDBDatabase | undefined> {
       resolve(db);
     };
     request.onerror = () => {
+      if (settled) return;
+      settled = true;
       if (platformDbPromise === promise) platformDbPromise = undefined;
       resolve(undefined);
     };
     request.onblocked = () => {
+      if (settled) return;
+      settled = true;
       if (platformDbPromise === promise) platformDbPromise = undefined;
       resolve(undefined);
     };
@@ -187,15 +197,17 @@ export async function clearBrowserPlatformStorage(): Promise<void> {
   }
 
   if (typeof indexedDB !== "undefined") {
-    try {
-      await new Promise<void>((resolve) => {
-        const req = indexedDB.deleteDatabase("gys-playlist-backup");
-        req.onsuccess = () => resolve();
-        req.onerror = () => resolve();
-        req.onblocked = () => resolve();
-      });
-    } catch {
-      // Optional playlist backup database cleanup is best effort.
+    for (const dbName of ["gys-playlist-backup", "firebaseLocalStorageDb"]) {
+      try {
+        await new Promise<void>((resolve) => {
+          const req = indexedDB.deleteDatabase(dbName);
+          req.onsuccess = () => resolve();
+          req.onerror = () => resolve();
+          req.onblocked = () => resolve();
+        });
+      } catch {
+        // Optional database cleanup is best effort.
+      }
     }
   }
 
@@ -320,6 +332,11 @@ class BrowserKeyValueStore implements PlatformDatabase {
     const encoded = JSON.stringify(value);
     try {
       await this.run("readwrite", (store) => store.put(encoded, key));
+      try {
+        localStorage.removeItem(key);
+      } catch {
+        // Storage is optional in private/embedded contexts.
+      }
     } catch {
       this.fallbackSet(key, value);
     }
@@ -339,8 +356,11 @@ class BrowserKeyValueStore implements PlatformDatabase {
   }
 }
 
+const MAX_MEMORY_BLOB_BYTES = 16 * 1024 * 1024;
+
 class BrowserBlobStore implements AtomicBlobStore {
   private readonly fallback = new Map<string, Uint8Array>();
+  private fallbackBytes = 0;
 
   public constructor() {
     activeBlobFallbacks.add(() => this.clear());
@@ -348,6 +368,32 @@ class BrowserBlobStore implements AtomicBlobStore {
 
   public clear(): void {
     this.fallback.clear();
+    this.fallbackBytes = 0;
+  }
+
+  private setFallback(key: string, copy: Uint8Array): void {
+    const existing = this.fallback.get(key);
+    if (existing) {
+      this.fallbackBytes -= existing.byteLength;
+      this.fallback.delete(key);
+    }
+    if (copy.byteLength > MAX_MEMORY_BLOB_BYTES) return;
+    this.fallback.set(key, copy);
+    this.fallbackBytes += copy.byteLength;
+    while (this.fallbackBytes > MAX_MEMORY_BLOB_BYTES && this.fallback.size) {
+      const oldestKey = this.fallback.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldest = this.fallback.get(oldestKey);
+      this.fallback.delete(oldestKey);
+      if (oldest) this.fallbackBytes -= oldest.byteLength;
+    }
+  }
+
+  private deleteFallback(key: string): void {
+    const existing = this.fallback.get(key);
+    if (!existing) return;
+    this.fallbackBytes -= existing.byteLength;
+    this.fallback.delete(key);
   }
 
   private async run<T>(
@@ -438,7 +484,12 @@ class BrowserBlobStore implements AtomicBlobStore {
         // Cache Storage is unavailable in some Tauri/webview contexts.
       }
     }
-    return this.fallback.get(key)?.slice();
+    const cached = this.fallback.get(key);
+    if (!cached) return undefined;
+    // Refresh insertion order for LRU eviction.
+    this.fallback.delete(key);
+    this.fallback.set(key, cached);
+    return cached.slice();
   }
 
   public async putAtomic(key: string, bytes: Uint8Array): Promise<void> {
@@ -464,12 +515,12 @@ class BrowserBlobStore implements AtomicBlobStore {
         // The in-memory copy below remains available for this session.
       }
     }
-    if (persisted) this.fallback.delete(key);
-    else this.fallback.set(key, copy);
+    if (persisted) this.deleteFallback(key);
+    else this.setFallback(key, copy);
   }
 
   public async remove(key: string): Promise<void> {
-    this.fallback.delete(key);
+    this.deleteFallback(key);
     try {
       await this.run("readwrite", (store) => store.delete(key));
     } catch {
@@ -547,13 +598,22 @@ export function createBrowserPlatformServices(): PlatformServices {
   return cachedBrowserPlatformServices;
 }
 
+let cachedTauriInvoke: ReturnType<typeof getTauriInvoke>;
+let cachedTauriPlatformServices: PlatformServices | undefined;
+
 /**
  * Select the native app-data adapter when the page is running inside a Tauri
  * webview. Browser/PWA builds keep the Indexed browser capability adapter.
  */
 export function createPlatformServices(): PlatformServices {
   const invoke = getTauriInvoke();
-  return invoke
-    ? createTauriPlatformServices(invoke, createSpeechProviders())
-    : createBrowserPlatformServices();
+  if (!invoke) return createBrowserPlatformServices();
+  if (cachedTauriInvoke !== invoke || !cachedTauriPlatformServices) {
+    cachedTauriInvoke = invoke;
+    cachedTauriPlatformServices = createTauriPlatformServices(
+      invoke,
+      createSpeechProviders(),
+    );
+  }
+  return cachedTauriPlatformServices;
 }

@@ -14,6 +14,7 @@ function loadServiceWorker({
   cacheMatchByName,
   cacheKeys,
   cacheDelete,
+  cacheDeleteByName,
   cachePut,
 }) {
   const handlers = new Map();
@@ -48,6 +49,10 @@ function loadServiceWorker({
             cacheMatchByName
               ? cacheMatchByName(name, ...args)
               : cache.match(...args),
+          delete: async (...args) =>
+            cacheDeleteByName
+              ? cacheDeleteByName(name, ...args)
+              : cache.delete(...args),
         };
       },
       keys: async () => cacheNames,
@@ -188,7 +193,8 @@ test("install caches the app shell and editorial snapshots", async () => {
 
   assert.ok(writes.some(([request]) => request === "/GYSApp-Tauri/"));
   assert.ok(writes.some(([request]) => request === "/GYSApp-Tauri/startup.js"));
-  assert.ok(openedCaches.includes("gysapp-content-v1"));
+  assert.ok(openedCaches.includes("gysapp-shell-v25"));
+  assert.equal(openedCaches.includes("gysapp-content-v1"), false);
   assert.ok(
     writes.some(([request]) => request === "/GYSApp-Tauri/offline/sauh.json"),
   );
@@ -874,4 +880,98 @@ test("install reuses verified content-hashed build assets from prior shell cache
   await installation;
   assert.equal(fetched.includes(assetUrl), false);
   assert.equal(stored.has(assetUrl), true);
+});
+
+test("gys-purge-urls ignores empty needles and leaves cached entries intact", async () => {
+  const deleted = [];
+  const ctx = loadServiceWorker({
+    cacheNames: ["gysapp-shell-v25"],
+    cacheKeys: async () => [
+      { url: "https://gyspnk.github.io/GYSApp-Tauri/a.js" },
+    ],
+    cacheDelete: async (req) => {
+      deleted.push(req.url);
+      return true;
+    },
+  });
+  const replies = [];
+  let wait;
+  ctx.handlers.get("message")({
+    data: { type: "gys-purge-urls", urls: ["", null, 42] },
+    ports: [{ postMessage: (msg) => replies.push(msg) }],
+    waitUntil(promise) {
+      wait = promise;
+    },
+  });
+  await wait;
+  assert.deepEqual(deleted, []);
+  assert.deepEqual(
+    replies.map((reply) => reply.type),
+    ["gys-purge-urls-done"],
+  );
+});
+
+test("activate promotes staged editorial snapshots from active shell into content cache", async () => {
+  const stagedSauh = new Response(JSON.stringify({ items: [{ id: "new" }] }));
+  const promoted = [];
+  const deleted = [];
+  const ctx = loadServiceWorker({
+    cacheNames: ["gysapp-shell-v25", "gysapp-shell-v24"],
+    cacheMatchByName: (name, url) => {
+      if (
+        name === "gysapp-shell-v25" &&
+        url === "/GYSApp-Tauri/offline/sauh.json"
+      ) {
+        return stagedSauh;
+      }
+      return undefined;
+    },
+    cacheDeleteByName: async (name, url) => {
+      deleted.push({ name, url });
+      return true;
+    },
+    cachePut: async (url, response) => {
+      promoted.push({ url, response });
+    },
+    fetch: async () => new Response("{}"),
+  });
+  let wait;
+  ctx.handlers.get("activate")({
+    waitUntil(promise) {
+      wait = promise;
+    },
+  });
+  await wait;
+  assert.ok(
+    promoted.some((entry) => entry.url === "/GYSApp-Tauri/offline/sauh.json"),
+  );
+  assert.ok(
+    deleted.some(
+      (entry) =>
+        entry.name === "gysapp-shell-v25" &&
+        entry.url === "/GYSApp-Tauri/offline/sauh.json",
+    ),
+  );
+  assert.ok(ctx.openedCaches.includes("gysapp-content-v1"));
+});
+
+test("remote media cache ignores http and non-default port TJC media URLs", async () => {
+  const ctx = loadServiceWorker({
+    fetch: async () => new Response("img"),
+  });
+  for (const url of [
+    "http://tjc.org/media/insecure.jpg",
+    "https://tjc.org:8443/media/port.jpg",
+    "https://tjcorguploads.s3.amazonaws.com:444/a.png",
+  ]) {
+    let handled = false;
+    ctx.handlers.get("fetch")({
+      request: { method: "GET", mode: "cors", url },
+      respondWith() {
+        handled = true;
+      },
+      waitUntil() {},
+    });
+    assert.equal(handled, false, `expected ${url} to be ignored`);
+  }
 });

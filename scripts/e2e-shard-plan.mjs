@@ -54,6 +54,15 @@ export const KNOWN_WEIGHTS = Object.freeze({
   "runtime-performance-baseline.spec.ts": 70,
   "performance.spec.ts": 30,
   "kidung-style-behavior.spec.ts": 30,
+  "kidung-rail-collapse.spec.ts": 25,
+  "kidung-reader-picker.spec.ts": 45,
+  "kidung-section-navigation.spec.ts": 35,
+  "media-dock.spec.ts": 65,
+  "bible-annotations.spec.ts": 40,
+  "midi-player-design.spec.ts": 60,
+  "kidung-compact-motion.spec.ts": 55,
+  "kidung-density.spec.ts": 40,
+  "editorial-ui.spec.ts": 45,
 });
 
 /** List every top-level `*.spec.ts` file under `e2eDir`, sorted stably. */

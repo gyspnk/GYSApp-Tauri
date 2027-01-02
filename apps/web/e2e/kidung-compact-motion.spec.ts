@@ -78,8 +78,6 @@ for (const width of [320, 390, 768, 1440]) {
         );
       });
     expect(menuOffset).toBeLessThanOrEqual(1);
-    if ([390, 768, 1440].includes(width))
-      await page.screenshot({ path: `/tmp/gys-kidung-compact-${width}.png` });
     await page.locator(".hymn-more-actions-summary").click();
     expect(
       await rows(
@@ -173,8 +171,6 @@ for (const width of [320, 390, 768, 1440]) {
     expect(
       await player.evaluate((el) => el.scrollWidth - el.clientWidth),
     ).toBeLessThanOrEqual(2);
-    if ([390, 768, 1440].includes(width))
-      await page.screenshot({ path: `/tmp/gys-kidung-music-${width}.png` });
     await player.locator(".media-advanced-summary").click();
     await page.locator(".hymn-more-actions-summary").click();
     await page

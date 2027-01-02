@@ -282,7 +282,7 @@ export const enFeatureMessages: Record<string, string> = {
     "The PDF is taking longer than usual. You can wait or try again.",
   "pdf.orientation": "Two-page view is more comfortable in landscape",
   "pdf.error404":
-    "The official PDF is unavailable (HTTP 404). Open the official source page to check the latest document.",
+    "The official PDF is unavailable. Open the official source page to check the latest document.",
   "pdf.error":
     "PDF failed to load. The PDF is not available offline; save it while connected first.",
   "pdf.retry": "Try again",
@@ -830,7 +830,30 @@ export const enFeatureMessages: Record<string, string> = {
   "more.characterCount": "{count}/2,000 characters",
   "more.diagnostics": "Device diagnostics",
   "more.diagnosticsLog": "Device diagnostics log",
-  "more.build": "App build",
+  "more.build": "App version",
+  "kidung.verseAria": "{title}, verse {number}",
+  "kidung.chordCaption": "Chord",
+  "kidung.importedSuffix": "{name} (Imported)",
+  "more.memberDefaultName": "e-GYS Member",
+  "more.memberActiveStatus": "Active Member",
+  "egys.wa.preparing": "Preparing WhatsApp",
+  "egys.wa.popupBlocked":
+    "Allow the WhatsApp tab to open, then tap WhatsApp again.",
+  "egys.wa.verifying": "Verifying account",
+  "egys.wa.profileDelayed":
+    "WhatsApp sign-in was accepted, but your profile is not ready yet. Reload this page shortly.",
+  "egys.wa.waitingProfile": "Sign-in accepted, waiting for profile",
+  "egys.wa.invalidResponse": "Invalid WhatsApp response. Tap WhatsApp again.",
+  "egys.wa.tabClosed": "Tab was closed. Tap WhatsApp again.",
+  "egys.wa.openFailed": "Could not open WhatsApp. Tap WhatsApp again.",
+  "egys.wa.connecting": "Connecting to WhatsApp",
+  "egys.wa.waitingMessage": "Waiting for WhatsApp message",
+  "egys.wa.verifyFailed": "Could not verify message yet. Tap WhatsApp again.",
+  "egys.wa.sessionExpired":
+    "WhatsApp verification session is invalid or expired. Tap WhatsApp again.",
+  "egys.wa.reconnecting": "Reconnecting to WhatsApp",
+  "egys.wa.ariaCountdown": "{status}, {seconds} seconds left",
+  "egys.wa.titleRestart": "{status} · tap again to restart",
   "more.diagnosticsHint":
     "Recent activity on this device to help check sign-in or download issues. Passwords are never stored.",
   "more.diagnosticsEmpty": "No events recorded yet.",

@@ -4,11 +4,11 @@ import {
   isTjcUrl,
   type FeaturedMedia,
 } from "@gys/contracts/publisher-media";
+import type { SuaraSejatiPost } from "@gys/contracts";
 import {
-  SuaraSejatiFeedSchema,
-  SuaraSejatiPostSchema,
-  type SuaraSejatiPost,
-} from "@gys/contracts";
+  parseSuaraSejatiFeed,
+  parseSuaraSejatiPost,
+} from "./publisher-guards.js";
 import { recordDiagnostic } from "./diagnostics.js";
 import { stripHtml } from "./sauh.js";
 
@@ -164,9 +164,9 @@ function suaraNetworkCandidates(): string[] {
 
 export function parseSuaraSejati(value: unknown): SuaraSejatiPost[] {
   if (value && typeof value === "object" && "items" in value) {
-    const feed = SuaraSejatiFeedSchema.safeParse(value);
-    if (!feed.success) return [];
-    return feed.data.items.flatMap((item) => {
+    const feed = parseSuaraSejatiFeed(value);
+    if (!feed) return [];
+    return feed.items.flatMap((item) => {
       if (!isTjcUrl(item.url)) return [];
       return [safeSuaraPost(item)];
     });
@@ -174,9 +174,9 @@ export function parseSuaraSejati(value: unknown): SuaraSejatiPost[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item: unknown): SuaraSejatiPost[] => {
     if (!item || typeof item !== "object") return [];
-    const direct = SuaraSejatiPostSchema.safeParse(item);
-    if (direct.success && isTjcUrl(direct.data.url)) {
-      return [safeSuaraPost(direct.data)];
+    const direct = parseSuaraSejatiPost(item);
+    if (direct && isTjcUrl(direct.url)) {
+      return [safeSuaraPost(direct)];
     }
     const post = item as {
       id?: unknown;
@@ -208,7 +208,7 @@ export function parseSuaraSejati(value: unknown): SuaraSejatiPost[] {
     const imageUrl = featuredThumbnailUrl(
       post._embedded?.["wp:featuredmedia"]?.[0],
     );
-    const result = SuaraSejatiPostSchema.safeParse({
+    const result = parseSuaraSejatiPost({
       id:
         typeof post.slug === "string"
           ? post.slug
@@ -220,7 +220,7 @@ export function parseSuaraSejati(value: unknown): SuaraSejatiPost[] {
       publishedAt,
       source: "tjc.org",
     });
-    return result.success ? [result.data] : [];
+    return result ? [result] : [];
   });
 }
 

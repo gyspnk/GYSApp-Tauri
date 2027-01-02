@@ -38,7 +38,7 @@
       ]
     },
     "shell": {
-      "open": "https?://.*"
+      "open": "^https?://.*"
     }
   },
   "bundle": {
