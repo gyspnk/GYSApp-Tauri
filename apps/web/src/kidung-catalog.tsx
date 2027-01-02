@@ -257,6 +257,10 @@ export function HymnCatalog({
             className="kidung-toolbar-collapse"
             aria-expanded={!filtersCollapsed}
             aria-controls="kidung-toolbar-filters"
+            title={translate(
+              locale,
+              filtersCollapsed ? "kidung.showFilters" : "kidung.hideFilters",
+            )}
             onClick={() => setFiltersCollapsed((value) => !value)}
           >
             <Icon name="chevronLeft" size={18} />

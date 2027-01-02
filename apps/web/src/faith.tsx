@@ -441,7 +441,7 @@ export function FaithPage({ locale }: { locale: Locale }) {
   // them and focus has to return to the row, exactly as the PDF reader does.
   // Only the topmost sheet stays armed so one Escape closes one layer.
   useDialogFocus({
-    open: Boolean(active) && !notePopupOpen,
+    open: Boolean(active),
     present: Boolean(active),
     dialogRef: faithModalRef,
     openerRef: faithOpenerRef,

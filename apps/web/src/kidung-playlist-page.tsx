@@ -174,7 +174,10 @@ export function HymnPlaylistPage({
                 return parseCatalog(await response.json());
               });
         const imported = importUpstreamPlaylist(value, entries);
-        createSavedPlaylist(`${imported.name} (Imported)`, imported.songIds);
+        createSavedPlaylist(
+          translate(locale, "kidung.importedSuffix", { name: imported.name }),
+          imported.songIds,
+        );
       }
       setImportError(undefined);
     } catch {
@@ -254,14 +257,22 @@ export function HymnPlaylistPage({
                 <button
                   className="text-button"
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={(event) => {
+                    const details = event.currentTarget.closest("details");
+                    if (details) details.open = false;
+                    fileInputRef.current?.click();
+                  }}
                 >
                   {translate(locale, "kidung.import")}
                 </button>
                 <button
                   className="text-button"
                   type="button"
-                  onClick={() => downloadMidiPlaylist()}
+                  onClick={(event) => {
+                    const details = event.currentTarget.closest("details");
+                    if (details) details.open = false;
+                    downloadMidiPlaylist();
+                  }}
                   disabled={playlist.items.length === 0}
                 >
                   {translate(locale, "kidung.exportQueue")}

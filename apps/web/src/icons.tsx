@@ -60,7 +60,8 @@ export type IconName =
   | "swapVert"
   | "palette"
   | "panelLeftClose"
-  | "panelLeftOpen";
+  | "panelLeftOpen"
+  | "cloud";
 
 const ICON_PATHS: Record<IconName, ReactNode> = {
   panelLeftClose: (
@@ -510,6 +511,15 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
   swapVert: (
     <>
       <path d="M8 3v18M4 7l4-4 4 4M16 21V3M12 17l4 4 4-4" />
+    </>
+  ),
+  cloud: (
+    <>
+      <path
+        d="M17.5 19H7a4.5 4.5 0 0 1-.4-8.98A6 6 0 0 1 18.2 9.4 4 4 0 0 1 17.5 19Z"
+        fill="currentColor"
+        fillOpacity={0.14}
+      />
     </>
   ),
 };

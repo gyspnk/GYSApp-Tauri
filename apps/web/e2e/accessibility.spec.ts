@@ -455,9 +455,12 @@ test.describe("Quiet Sanctuary accessibility release gate", () => {
     ).toBeVisible();
     await page.getByRole("button", { name: "Close notes" }).click();
     await page.getByRole("button", { name: "Read more ↗" }).click();
-    await expect(page.getByRole("alert")).toContainText("HTTP 404", {
-      timeout: 15_000,
-    });
+    await expect(page.getByRole("alert")).toContainText(
+      "official PDF is unavailable",
+      {
+        timeout: 15_000,
+      },
+    );
     await page.locator(".faith-pdf-sources > summary").click();
     await expect(
       page.getByRole("link", { name: "Open official source page ↗" }),

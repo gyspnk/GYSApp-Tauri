@@ -24,6 +24,7 @@ import {
 import { readStoredCollection } from "./kidung-collection-store.js";
 import { canonicalHymnId, splitHymnFallback } from "./kidung-ids.js";
 import { KidungReaderRail } from "./kidung-reader-rail.js";
+import { Icon } from "./icons.js";
 
 const HymnCatalog = preloadable(() =>
   import("./kidung-catalog.js").then((module) => ({
@@ -202,17 +203,6 @@ function KidungReaderDataPage({
   );
   const toggleRailCollapsed = useCallback(() => {
     const next = !railCollapsed;
-    const activeEl = document.activeElement;
-    const fromToggle =
-      next &&
-      Boolean(
-        activeEl &&
-        splitRef.current
-          ?.querySelector(".kidung-reader-rail")
-          ?.contains(activeEl),
-      );
-    const fromExpand =
-      !next && Boolean(activeEl?.classList.contains("kidung-rail-expand-btn"));
     if (railTransitionTimerRef.current !== undefined) {
       window.clearTimeout(railTransitionTimerRef.current);
       railTransitionTimerRef.current = undefined;
@@ -232,19 +222,6 @@ function KidungReaderDataPage({
       );
     } catch {
       // Private mode: keep in-memory state only.
-    }
-    if (fromToggle) {
-      window.requestAnimationFrame(() =>
-        splitRef.current
-          ?.querySelector<HTMLButtonElement>(".kidung-rail-expand-btn")
-          ?.focus(),
-      );
-    } else if (fromExpand) {
-      window.requestAnimationFrame(() =>
-        splitRef.current
-          ?.querySelector<HTMLButtonElement>(".kidung-rail-toggle")
-          ?.focus(),
-      );
     }
   }, [railCollapsed]);
   const split =
@@ -272,9 +249,6 @@ function KidungReaderDataPage({
       songId={songId}
       state={catalog}
       {...(musicLock ? { musicLock } : {})}
-      {...(wide && catalog.status === "ready"
-        ? { railCollapsed, onToggleRail: toggleRailCollapsed }
-        : {})}
     />
   );
   // Keep one stable tree around HymnDetail so rotating between narrow and
@@ -297,13 +271,35 @@ function KidungReaderDataPage({
       }}
     >
       {wide && catalog.status === "ready" && (
-        <KidungReaderRail
-          locale={locale}
-          state={catalog}
-          activeId={songId}
-          collapsed={railCollapsed}
-          onCollapse={toggleRailCollapsed}
-        />
+        <>
+          <button
+            type="button"
+            className="kidung-rail-toggle"
+            onClick={toggleRailCollapsed}
+            aria-expanded={!railCollapsed}
+            aria-controls="kidung-reader-rail"
+            aria-label={translate(
+              locale,
+              railCollapsed ? "kidung.expandList" : "kidung.collapseList",
+            )}
+            title={translate(
+              locale,
+              railCollapsed ? "kidung.expandList" : "kidung.collapseList",
+            )}
+          >
+            <Icon
+              name={railCollapsed ? "panelLeftOpen" : "panelLeftClose"}
+              size={18}
+            />
+          </button>
+          <KidungReaderRail
+            id="kidung-reader-rail"
+            locale={locale}
+            state={catalog}
+            activeId={songId}
+            collapsed={railCollapsed}
+          />
+        </>
       )}
       <div className="kidung-reader-pane">{detail}</div>
     </div>

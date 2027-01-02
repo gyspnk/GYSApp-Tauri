@@ -157,15 +157,11 @@ export function HymnDetail({
   songId,
   state,
   musicLock,
-  railCollapsed = false,
-  onToggleRail,
 }: {
   locale: Locale;
   songId: string;
   state: CatalogState;
   musicLock?: UpstreamMusicLock;
-  railCollapsed?: boolean | undefined;
-  onToggleRail?: (() => void) | undefined;
 }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -298,9 +294,6 @@ export function HymnDetail({
   const [pdfKeyMenuOpen, setPdfKeyMenuOpen] = useState(false);
   const pdfKeyMenuRef = useRef<HTMLDivElement>(null);
   const pdfKeyMenuPresent = useMenuPresence(pdfKeyMenuOpen, pdfKeyMenuRef);
-  const railExpandRef = useRef<HTMLButtonElement>(null);
-  const railExpandOpen = Boolean(railCollapsed && onToggleRail);
-  const railExpandPresent = useMenuPresence(railExpandOpen, railExpandRef);
   const autoScrollSelectRef = useRef<HTMLSelectElement>(null);
   const autoScrollSelectPresent = useMenuPresence(
     autoScrollActive,
@@ -1742,26 +1735,11 @@ export function HymnDetail({
             className="viewer-chrome-button"
             to="/kidung"
             aria-label={translate(locale, "kidung.back")}
+            title={translate(locale, "kidung.back")}
           >
             <Icon name="chevronLeft" size={18} />
             <span className="sr-only">{translate(locale, "kidung.back")}</span>
           </Link>
-          {railExpandPresent && onToggleRail && (
-            <button
-              ref={railExpandRef}
-              type="button"
-              className="viewer-chrome-button kidung-rail-expand-btn"
-              data-kidung-presence={railExpandOpen}
-              inert={!railExpandOpen || undefined}
-              aria-hidden={!railExpandOpen || undefined}
-              onClick={onToggleRail}
-              aria-expanded={false}
-              aria-label={translate(locale, "kidung.expandList")}
-              title={translate(locale, "kidung.expandList")}
-            >
-              <Icon name="panelLeftOpen" size={18} />
-            </button>
-          )}
           <span className="hymn-header-number" aria-hidden="true">
             {numberLabel(item.number, item.id)}
           </span>
@@ -1797,7 +1775,7 @@ export function HymnDetail({
                   <Icon name="chord" size={18} />
                 </span>
                 <span className="hymn-action-caption" aria-hidden="true">
-                  Chord
+                  {translate(locale, "kidung.chordCaption")}
                 </span>
                 <span className="hymn-action-label">
                   {chordStatus === "loading"
@@ -2482,7 +2460,7 @@ export function HymnDetail({
                               aria-label={translate(locale, "kidung.resetCapo")}
                               title={translate(locale, "kidung.resetCapo")}
                             >
-                              <Icon name="repeat" size={18} />
+                              <Icon name="reset" size={18} />
                             </button>
                           )}
                         </div>
@@ -2523,12 +2501,13 @@ export function HymnDetail({
                 className="viewer-chrome-button"
                 onClick={() => transitionReader(() => navigate("/kidung"))}
                 aria-label={translate(locale, "kidung.back")}
+                title={translate(locale, "kidung.back")}
               >
                 <span aria-hidden="true">
                   <Icon name="chevronLeft" size={18} />
                 </span>
                 <span className="sr-only">
-                  {translate(locale, "kidung.songs")}
+                  {translate(locale, "kidung.back")}
                 </span>
               </button>
               <div
@@ -2782,7 +2761,7 @@ export function HymnDetail({
                               )}
                               title={translate(locale, "kidung.resetTranspose")}
                             >
-                              <Icon name="repeat" size={18} />
+                              <Icon name="reset" size={18} />
                             </button>
                           )}
                         </div>
@@ -2925,7 +2904,9 @@ export function HymnDetail({
                   >
                     <div className="hymn-verse-header">
                       <span className="hymn-verse-number-badge">
-                        Bait {vIdx + 1}
+                        {translate(locale, "kidung.verseLabel", {
+                          count: vIdx + 1,
+                        })}
                       </span>
                     </div>
                     {vLines.map((line, index) => {
@@ -2956,7 +2937,10 @@ export function HymnDetail({
               className={`lyrics-sheet verse-enter is-${transitionDirection}${gestureActive ? " is-pinching" : ""}`}
               key={`${item.id}-${safeVerseIndex}`}
               ref={lyricsRef}
-              aria-label={`${item.title}, bait ${safeVerseIndex + 1}`}
+              aria-label={translate(locale, "kidung.verseAria", {
+                title: item.title,
+                number: safeVerseIndex + 1,
+              })}
               style={{
                 fontSize: `${fitFontSize / 16}rem`,
                 lineHeight: typography.lineHeight,

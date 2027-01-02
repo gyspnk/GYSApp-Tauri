@@ -17,20 +17,21 @@ import { Select } from "./select.js";
 // truncates KR (or any other collection) behind incremental scroll pages.
 
 export const KidungReaderRail = memo(function KidungReaderRail({
+  id,
   locale,
   state,
   activeId,
   collapsed = false,
-  onCollapse,
 }: {
+  id?: string | undefined;
   locale: Locale;
   state: CatalogState<HymnMetadata>;
   activeId: string;
   collapsed?: boolean | undefined;
-  onCollapse?: (() => void) | undefined;
 }) {
   return (
     <aside
+      id={id}
       className={`kidung-reader-rail${collapsed ? " is-collapsed" : ""}`}
       aria-label={translate(locale, "kidung.collection")}
       aria-hidden={collapsed || undefined}
@@ -41,7 +42,7 @@ export const KidungReaderRail = memo(function KidungReaderRail({
         state={state}
         activeId={activeId}
         collapsed={collapsed}
-        {...(onCollapse ? { onCollapse, railHeader: true } : {})}
+        railHeader
       />
     </aside>
   );
@@ -95,7 +96,6 @@ function RailBody({
   activeId,
   collapsed = false,
   onNavigate,
-  onCollapse,
   railHeader = false,
 }: {
   locale: Locale;
@@ -103,7 +103,6 @@ function RailBody({
   activeId: string;
   collapsed?: boolean | undefined;
   onNavigate?: (() => void) | undefined;
-  onCollapse?: (() => void) | undefined;
   railHeader?: boolean;
 }) {
   const navigate = useNavigate();
@@ -175,23 +174,13 @@ function RailBody({
 
   return (
     <>
-      {railHeader && onCollapse ? (
+      {railHeader ? (
         <div className="kidung-rail-header">
           {collectionSelect ?? (
             <span className="kidung-rail-heading">
               {translate(locale, "kidung.songs")}
             </span>
           )}
-          <button
-            type="button"
-            className="kidung-rail-toggle"
-            onClick={onCollapse}
-            aria-expanded={!collapsed}
-            aria-label={translate(locale, "kidung.collapseList")}
-            title={translate(locale, "kidung.collapseList")}
-          >
-            <Icon name="panelLeftClose" size={18} />
-          </button>
         </div>
       ) : (
         collectionSelect

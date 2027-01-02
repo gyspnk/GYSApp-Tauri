@@ -153,6 +153,8 @@ const DYNAMIC_KEYS = [
   "kidung.score",
   "kidung.showFilters",
   "kidung.hideFilters",
+  "kidung.collapseList",
+  "kidung.expandList",
   // Returned by getRouteTitleKey() in route-frames.tsx, never written as a
   // literal translate() call, so the source scan cannot see it.
   "page.moreTitle",
@@ -170,7 +172,7 @@ const literalKeys = new Set<string>();
 for (const [path, text] of Object.entries(sources)) {
   if (path === "./i18n.ts" || path.endsWith(".test.ts")) continue;
   for (const match of text.matchAll(
-    /translate\(\s*locale,\s*["']([^"']+)["']/g,
+    /translate\(\s*locale(?:Ref\.current)?,\s*["']([^"']+)["']/g,
   )) {
     literalKeys.add(match[1] ?? "");
   }

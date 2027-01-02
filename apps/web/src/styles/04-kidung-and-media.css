@@ -669,6 +669,12 @@
   min-height: 36px;
   padding: 0 8px;
 }
+@media (pointer: coarse), (max-width: 599px) {
+  .kidung-saved-playlist-item > .text-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
 .kidung-row-menu {
   position: relative;
 }
@@ -1004,13 +1010,15 @@
   }
 }
 .kidung-reader-split {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
-.kidung-reader-rail {
+.kidung-reader-rail,
+.kidung-rail-toggle {
   display: none;
 }
 @media (min-width: 1200px), (min-width: 1024px) and (orientation: landscape) {
@@ -1026,13 +1034,13 @@
   }
   .kidung-reader-rail {
     position: sticky;
-    top: 12px;
+    top: 0;
     display: flex;
     flex-direction: column;
     gap: 8px;
     min-width: 0;
-    max-height: calc(100dvh - 24px);
-    padding: 18px 0 12px;
+    max-height: 100dvh;
+    padding: 22px 0 12px;
     border-right: 0;
     overflow: hidden;
     transform: translateX(0);
@@ -1045,14 +1053,47 @@
     transform: translateX(-14px);
     pointer-events: none;
   }
+  .kidung-rail-toggle {
+    position: absolute;
+    top: 22px;
+    left: 0;
+    z-index: calc(var(--z-popover) + 1);
+    overflow: hidden;
+    display: inline-grid;
+    place-items: center;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    flex: none;
+    border: 0;
+    border-radius: var(--radius-control);
+    background: color-mix(in srgb, var(--blue-soft) 52%, var(--surface));
+    box-shadow: var(--shadow-xs);
+    color: var(--navy);
+    cursor: pointer;
+  }
+  .kidung-reader-split.is-rail-collapsed .kidung-rail-toggle {
+    background: color-mix(in srgb, var(--blue-soft) 68%, var(--surface));
+    color: var(--blue);
+  }
+  .kidung-reader-split.is-rail-collapsed
+    .hymn-detail-page.is-text-viewer
+    .detail-hero {
+    padding-left: clamp(
+      0px,
+      56px - max(0px, (100vw - 2 * clamp(12px, 1.6vw, 24px) - 1120px) / 2),
+      56px
+    );
+  }
 }
 .kidung-rail-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 8px;
   min-height: 44px;
-  padding: 0 2px;
+  padding: 0 2px 0 52px;
 }
 .kidung-rail-heading {
   font-size: var(--type-meta);
@@ -1061,23 +1102,6 @@
   text-transform: uppercase;
   color: var(--blue);
   padding-left: 8px;
-}
-.kidung-rail-toggle {
-  position: relative;
-  overflow: hidden;
-  display: inline-grid;
-  place-items: center;
-  width: 44px;
-  min-width: 44px;
-  height: 44px;
-  min-height: 44px;
-  flex: none;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--blue-soft) 52%, var(--surface));
-  box-shadow: var(--shadow-xs);
-  color: var(--navy);
-  cursor: pointer;
 }
 .kidung-rail-toggle svg {
   transition: transform 240ms var(--ease-bubble);
@@ -1088,27 +1112,7 @@
   box-shadow: var(--shadow-sm);
 }
 .kidung-rail-toggle:hover svg {
-  transform: translateX(-2px) scale(1.06);
-}
-.hymn-detail-page.is-text-viewer .hymn-text-title .kidung-rail-expand-btn {
-  background: color-mix(in srgb, var(--blue-soft) 68%, var(--surface));
-  color: var(--blue);
-}
-.hymn-detail-page.is-text-viewer .hymn-text-title .kidung-rail-expand-btn svg {
-  transition: transform 240ms var(--ease-bubble);
-}
-.hymn-detail-page.is-text-viewer
-  .hymn-text-title
-  .kidung-rail-expand-btn:hover:not(:disabled) {
-  background: var(--blue-soft);
-  color: var(--navy);
-  box-shadow: var(--shadow-sm);
-}
-.hymn-detail-page.is-text-viewer
-  .hymn-text-title
-  .kidung-rail-expand-btn:hover:not(:disabled)
-  svg {
-  transform: translateX(2px) scale(1.06);
+  transform: scale(1.06);
 }
 .kidung-rail-list {
   display: grid;
@@ -2322,6 +2326,12 @@
   color: var(--ink);
   font-weight: 700;
 }
+@media (pointer: coarse), (max-width: 599px) {
+  .pdf-page-jump input {
+    min-height: 44px;
+    height: 44px;
+  }
+}
 .pdf-zoom-controls {
   display: inline-flex;
   gap: 4px;
@@ -2348,9 +2358,9 @@
   padding: 12px;
   border: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
   border-radius: var(--radius-card);
-  background: color-mix(in srgb, var(--surface) 95%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  backdrop-filter: blur(18px) saturate(160%);
+  background: var(--surface-elevated);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow: var(--shadow-float);
 }
 .pdf-reader .pdf-advanced-controls > label,
@@ -2440,9 +2450,9 @@
   padding: 6px;
   border: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
   border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--surface) 95%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  backdrop-filter: blur(18px) saturate(160%);
+  background: var(--surface-elevated);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow: var(--shadow-float);
   z-index: 1;
 }
@@ -2508,9 +2518,9 @@
   min-width: 168px;
   border: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
   border-radius: var(--radius-card);
-  background: color-mix(in srgb, var(--surface) 95%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  backdrop-filter: blur(18px) saturate(160%);
+  background: var(--surface-elevated);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow: var(--shadow-float);
 }
 .pdf-music-menu {
@@ -2540,9 +2550,9 @@
   padding: 12px;
   border: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
   border-radius: var(--radius-card);
-  background: color-mix(in srgb, var(--surface) 95%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  backdrop-filter: blur(18px) saturate(160%);
+  background: var(--surface-elevated);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow: var(--shadow-float);
   display: grid;
   gap: 10px;
@@ -3609,6 +3619,11 @@ body:has(.hymn-detail-page.is-text-viewer)
   color: var(--blue);
   cursor: pointer;
 }
+@media (pointer: coarse), (max-width: 599px) {
+  .kidung-manage-saved-items > summary {
+    min-height: 44px;
+  }
+}
 .kidung-manage-saved-items > div {
   display: grid;
   gap: 6px;
@@ -3669,6 +3684,12 @@ body:has(.hymn-detail-page.is-text-viewer)
   font-size: var(--type-body-sm);
   font-weight: 600;
   cursor: pointer;
+}
+@media (pointer: coarse), (max-width: 599px) {
+  .hymn-autoscroll-speed-select {
+    height: 44px;
+    min-height: 44px;
+  }
 }
 .hymn-midi-seekbar {
   width: 100%;
@@ -3820,9 +3841,9 @@ body:has(.hymn-detail-page.is-text-viewer)
   padding: 10px 12px;
   border: 1px solid color-mix(in srgb, var(--blue) 20%, var(--line));
   border-radius: var(--radius-card);
-  background: color-mix(in srgb, var(--surface-glass) 94%, var(--surface));
-  -webkit-backdrop-filter: blur(20px) saturate(1.45);
-  backdrop-filter: blur(20px) saturate(1.45);
+  background: var(--surface-elevated);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow: var(--shadow-float);
 }
 .lyrics-extra .media-panel-heading {

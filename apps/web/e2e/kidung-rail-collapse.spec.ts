@@ -14,23 +14,26 @@ test.describe("kidung left rail collapse on desktop and landscape tablet", () =>
 
       const rail = page.locator(".kidung-reader-rail");
       await expect(rail).toBeVisible({ timeout: 30_000 });
-      const collapseBtn = rail.locator(".kidung-rail-toggle");
-      await expect(collapseBtn).toBeVisible();
-      const collapseBox = (await collapseBtn.boundingBox())!;
-      expect(collapseBox.width).toBeGreaterThanOrEqual(44);
-      expect(collapseBox.height).toBeGreaterThanOrEqual(44);
+      const toggleBtn = page.locator(".kidung-rail-toggle");
+      await expect(toggleBtn).toBeVisible();
+      await expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
+      const beforeBox = (await toggleBtn.boundingBox())!;
+      expect(beforeBox.width).toBeGreaterThanOrEqual(44);
+      expect(beforeBox.height).toBeGreaterThanOrEqual(44);
 
       const paneBefore = (await page
         .locator(".kidung-reader-pane")
         .boundingBox())!;
-      await collapseBtn.click();
+      await toggleBtn.click();
 
-      const expandBtn = page.locator(".kidung-rail-expand-btn");
-      await expect(expandBtn).toBeVisible();
       await expect(rail).toHaveClass(/is-collapsed/);
-      const expandBox = (await expandBtn.boundingBox())!;
-      expect(expandBox.width).toBeGreaterThanOrEqual(44);
-      expect(expandBox.height).toBeGreaterThanOrEqual(44);
+      await expect(toggleBtn).toBeVisible();
+      await expect(toggleBtn).toHaveAttribute("aria-expanded", "false");
+      const afterBox = (await toggleBtn.boundingBox())!;
+      expect(afterBox.width).toBeGreaterThanOrEqual(44);
+      expect(afterBox.height).toBeGreaterThanOrEqual(44);
+      expect(Math.abs(afterBox.x - beforeBox.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(afterBox.y - beforeBox.y)).toBeLessThanOrEqual(1);
 
       await expect
         .poll(
@@ -50,18 +53,25 @@ test.describe("kidung left rail collapse on desktop and landscape tablet", () =>
         .toBe(true);
 
       await page.reload();
-      await expect(page.locator(".kidung-rail-expand-btn")).toBeVisible({
+      await expect(page.locator(".kidung-rail-toggle")).toBeVisible({
         timeout: 30_000,
       });
+      await expect(page.locator(".kidung-rail-toggle")).toHaveAttribute(
+        "aria-expanded",
+        "false",
+      );
       await expect(rail).toHaveClass(/is-collapsed/);
 
-      await page.locator(".kidung-rail-expand-btn").click();
+      await page.locator(".kidung-rail-toggle").click();
       await expect(rail).not.toHaveClass(/is-collapsed/);
-      await expect(page.locator(".kidung-rail-expand-btn")).toHaveCount(0);
+      await expect(page.locator(".kidung-rail-toggle")).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
     });
   }
 
-  test("keeps active high-numbered hymn visible in the rail and transfers focus cleanly on toggle", async ({
+  test("keeps active high-numbered hymn visible in the rail and keeps focus anchored on toggle", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -74,17 +84,18 @@ test.describe("kidung left rail collapse on desktop and landscape tablet", () =>
     await expect(activeRow).toHaveCount(1);
     await expect(activeRow).toBeVisible();
 
-    const collapseBtn = rail.locator(".kidung-rail-toggle");
-    await collapseBtn.focus();
-    await collapseBtn.press("Enter");
+    const toggleBtn = page.locator(".kidung-rail-toggle");
+    await toggleBtn.focus();
+    await toggleBtn.press("Enter");
 
-    const expandBtn = page.locator(".kidung-rail-expand-btn");
-    await expect(expandBtn).toBeVisible();
-    await expect(expandBtn).toBeFocused();
+    await expect(rail).toHaveClass(/is-collapsed/);
+    await expect(toggleBtn).toBeVisible();
+    await expect(toggleBtn).toHaveAttribute("aria-expanded", "false");
+    await expect(toggleBtn).toBeFocused();
 
-    await expandBtn.press("Enter");
+    await toggleBtn.press("Enter");
     await expect(rail).not.toHaveClass(/is-collapsed/);
-    await expect(collapseBtn).toBeFocused();
-    await expect(expandBtn).toHaveCount(0);
+    await expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
+    await expect(toggleBtn).toBeFocused();
   });
 });
