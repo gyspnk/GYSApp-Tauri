@@ -71,6 +71,10 @@ function codePointToChar(value: number): string | undefined {
 const STRICT_ENTITY_RE =
   /^&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z][a-z0-9]{1,31}));$/i;
 
+function asciiLower(value: string): string {
+  return value.replace(/[A-Z]+/g, (segment) => segment.toLowerCase());
+}
+
 function decodeEntity(value: string): string {
   return value.replace(
     /&(?:#(\d+)|#x([0-9a-f]+)|([a-z][a-z0-9]+));/gi,
@@ -81,7 +85,7 @@ function decodeEntity(value: string): string {
       if (hexadecimal) {
         return codePointToChar(Number.parseInt(hexadecimal, 16)) ?? whole;
       }
-      return NAMED_ENTITIES[named.toLowerCase()] ?? whole;
+      return NAMED_ENTITIES[asciiLower(named)] ?? whole;
     },
   );
 }
@@ -149,7 +153,7 @@ function findDivByClass(
   lower: string,
   className: string,
 ): string | undefined {
-  const target = className.toLowerCase();
+  const target = asciiLower(className);
   let searchFrom = 0;
   while (searchFrom < lower.length) {
     const opening = findOpeningTag(lower, "div", searchFrom);
@@ -194,12 +198,12 @@ function tagInfo(value: string): {
     .trim();
   const closing = inner.startsWith("/");
   const withoutSlash = inner.replace(/^\//, "");
-  const name = withoutSlash.split(/\s|\//, 1)[0]?.toLowerCase() ?? "";
+  const name = asciiLower(withoutSlash.split(/\s|\//, 1)[0] ?? "");
   return { name, closing, selfClosing: /\/\s*$/.test(inner) };
 }
 
 function extractContainer(html: string): string {
-  const lower = html.toLowerCase();
+  const lower = asciiLower(html);
   for (const candidate of ["article", "main"]) {
     const opening = findOpeningTag(lower, candidate);
     if (opening < 0) continue;
@@ -213,8 +217,8 @@ function extractContainer(html: string): string {
 }
 
 function isSuaraContent(html: string, url?: string): boolean {
-  const lowerHtml = html.toLowerCase();
-  const lowerUrl = url?.toLowerCase() ?? "";
+  const lowerHtml = asciiLower(html);
+  const lowerUrl = url ? asciiLower(url) : "";
   return lowerHtml.includes("tb_qnx359") || lowerUrl.includes("suarasejati");
 }
 
@@ -243,14 +247,14 @@ function extractSuaraBodyHtml(html: string): string {
     if (fancyIdx >= 0) working = working.slice(0, fancyIdx);
   }
 
-  const lowerWorking = working.toLowerCase();
+  const lowerWorking = asciiLower(working);
   const bylineBlock = findDivByClass(working, lowerWorking, "tb_1uj5387");
   const bylineWrap = bylineBlock
-    ? findDivByClass(bylineBlock, bylineBlock.toLowerCase(), "tb_text_wrap")
+    ? findDivByClass(bylineBlock, asciiLower(bylineBlock), "tb_text_wrap")
     : undefined;
   const qnxBlock = findDivByClass(working, lowerWorking, "tb_qnx359");
   const qnxWrap = qnxBlock
-    ? findDivByClass(qnxBlock, qnxBlock.toLowerCase(), "tb_text_wrap")
+    ? findDivByClass(qnxBlock, asciiLower(qnxBlock), "tb_text_wrap")
     : undefined;
   if (qnxWrap) {
     if (bylineWrap) {
@@ -277,7 +281,7 @@ function extractSuaraTitle(
   html: string,
   _fallback: string,
 ): string | undefined {
-  const titleBlock = findDivByClass(html, html.toLowerCase(), "tb_qd4q477");
+  const titleBlock = findDivByClass(html, asciiLower(html), "tb_qd4q477");
   if (titleBlock) {
     const h3 = /<h3[^>]*>((?:(?!<\/h3>)[\s\S])*)<\/h3>/i.exec(titleBlock);
     if (h3?.[1]) {
@@ -309,7 +313,7 @@ function findClosingTag(lower: string, name: string, from: number): number {
 
 /** Convert upstream HTML to plain text without exposing markup or scripts. */
 export function htmlToText(value: string): string {
-  const lower = value.toLowerCase();
+  const lower = asciiLower(value);
   let output = "";
   let skip: string | undefined;
   let index = 0;
@@ -377,7 +381,7 @@ export function htmlToText(value: string): string {
 }
 
 function titleFrom(html: string): string | undefined {
-  const lower = html.toLowerCase();
+  const lower = asciiLower(html);
   for (const tag of ["h1", "title"]) {
     const needle = `<${tag}`;
     let searchFrom = 0;

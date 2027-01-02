@@ -190,11 +190,7 @@ async function cacheBuildAssets(cache) {
       async ([path, expected]) => {
         const url = withBase(path);
         if (!CORE.includes(url)) throw new Error("Core integrity path invalid");
-        const stored = CONTENT_JSON.includes(
-          new URL(url, self.location.origin).pathname,
-        )
-          ? await (await caches.open(CONTENT_CACHE)).match(url)
-          : await cache.match(url);
+        const stored = await cache.match(url);
         if (!stored || !(await hasBuildIntegrity(stored, expected)))
           throw new Error(`Core integrity mismatch: ${path}`);
       },
@@ -274,11 +270,7 @@ async function installCore() {
         ]);
         return;
       }
-      if (CONTENT_JSON.includes(new URL(url, self.location.origin).pathname)) {
-        await putNamedCached(CONTENT_CACHE, url, response.clone());
-      } else {
-        await putCached(cache, url, response.clone());
-      }
+      await putCached(cache, url, response.clone());
     }),
   );
   if (indexHtml) {
@@ -351,6 +343,12 @@ self.addEventListener("activate", (event) => {
             : oldShells
                 .filter((key) => !key.startsWith("gysapp-shell-v25-"))
                 .at(-1);
+        const contentCache = await caches.open(CONTENT_CACHE);
+        const activeShell = await caches.open(CACHE);
+        for (const url of CONTENT_JSON) {
+          const staged = await activeShell.match(url);
+          if (staged) await putCached(contentCache, url, staged.clone());
+        }
         await preserveEditorialContent(oldShells);
         await putCached(
           state,
@@ -389,10 +387,18 @@ self.addEventListener("message", (event) => {
   // any of the given needles. Used for self-healing when a cached PDF.js
   // worker/source chunk is corrupted and PDF loading fails repeatedly.
   if (event.data?.type === "gys-purge-urls") {
-    const needles = Array.isArray(event.data.urls) ? event.data.urls : [];
+    const needles = Array.isArray(event.data.urls)
+      ? event.data.urls.filter(
+          (needle) => typeof needle === "string" && needle.length > 0,
+        )
+      : [];
     const reply = event.ports?.[0];
     event.waitUntil(
       (async () => {
+        if (!needles.length) {
+          reply?.postMessage({ type: "gys-purge-urls-done" });
+          return;
+        }
         const names = await caches.keys();
         await Promise.allSettled(
           names.filter(isAppCache).map(async (name) => {
@@ -478,6 +484,8 @@ self.addEventListener("fetch", (event) => {
     // after the first online visit without turning the service worker into an
     // arbitrary cross-origin proxy.
     const isTjcMedia =
+      requestUrl.protocol === "https:" &&
+      requestUrl.port === "" &&
       (requestUrl.hostname === "tjc.org" ||
         requestUrl.hostname === "www.tjc.org" ||
         requestUrl.hostname === "tjcorguploads.s3.amazonaws.com") &&

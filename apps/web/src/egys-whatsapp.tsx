@@ -126,6 +126,7 @@ export function EgysWhatsApp({
         void onComplete(controller.signal)
           .then(
             () => {
+              if (controller.signal.aborted) return;
               storeReference("");
               stop(false);
             },
@@ -226,7 +227,7 @@ export function EgysWhatsApp({
         let lastError: unknown;
         for (const delay of backoff) {
           if (delay) await sleep(delay);
-          if (controller.signal.aborted) return true;
+          if (controller.signal.aborted) return "aborted" as const;
           try {
             await onComplete(controller.signal);
             return true;
@@ -258,12 +259,12 @@ export function EgysWhatsApp({
         clearTimeout(timeout);
         clearInterval(ticker);
         const result = await pollProfile([0, 350, 800, 1500, 3000, 5000, 8000]);
+        if (result === "aborted" || controller.signal.aborted) return;
         if (result === true) {
           storeReference("");
           stop(false);
           return;
         }
-        if (controller.signal.aborted) return;
         const late = translate(localeRef.current, "egys.wa.profileDelayed");
         recordDiagnostic("warn", "egys.whatsapp.profile.late", new Error(late));
         setStatus(translate(localeRef.current, "egys.wa.waitingProfile"));
@@ -274,6 +275,7 @@ export function EgysWhatsApp({
       // was rejected. Check the profile once before retrying, then give the
       // provider a short grace window for a reply that is still in flight.
       const immediate = await pollProfile([0]);
+      if (immediate === "aborted" || controller.signal.aborted) return;
       if (immediate === true) {
         storeReference("");
         stop(false);
@@ -292,6 +294,7 @@ export function EgysWhatsApp({
         clearTimeout(timeout);
         clearInterval(ticker);
         const result = await pollProfile([0, 350, 800]);
+        if (result === "aborted" || controller.signal.aborted) return;
         if (result === true) {
           storeReference("");
           stop(false);
@@ -299,6 +302,7 @@ export function EgysWhatsApp({
         }
       }
       const result = await pollProfile([0, 700, 1600, 3000]);
+      if (result === "aborted" || controller.signal.aborted) return;
       if (result === true) {
         storeReference("");
         stop(false);
@@ -332,7 +336,7 @@ export function EgysWhatsApp({
         recordDiagnostic(
           "info",
           "egys.whatsapp.start",
-          new Error(`Prepared reference ${reference}`),
+          new Error(`Prepared reference (${reference.length} chars)`),
         );
         const launchWhatsApp = () => {
           if (launched || controller.signal.aborted) return;
@@ -350,7 +354,13 @@ export function EgysWhatsApp({
           if (controller.signal.aborted || confirming) return;
           clearTimeout(reconnect);
           setStatus(translate(localeRef.current, "egys.wa.connecting"));
-          const current = new WebSocket(egysWhatsAppTrackingUrl(reference));
+          let current: WebSocket;
+          try {
+            current = new WebSocket(egysWhatsAppTrackingUrl(reference));
+          } catch {
+            fail(translate(localeRef.current, "egys.wa.verifyFailed"));
+            return;
+          }
           current.binaryType = "arraybuffer";
           socket = current;
           const handleRawText = (rawText: string) => {

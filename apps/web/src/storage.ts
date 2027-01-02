@@ -123,7 +123,12 @@ function migrateLegacyActivity(): boolean {
 }
 
 function migrateLegacyFavorites(): boolean {
-  if (!hasStorage() || safeGetItem("gys-favorites-v1")) return false;
+  if (
+    !hasStorage() ||
+    safeGetItem("gys-favorites-v1") ||
+    !safeGetItem("gys-favorites")
+  )
+    return false;
   const legacy = readJson("gys-favorites");
   const next = { version: 1, items: Array.isArray(legacy) ? legacy : [] };
   if (!validFavorites(next)) return false;

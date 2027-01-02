@@ -168,6 +168,11 @@ export function normalizeEgysV1Profile(
     ...(isMember === undefined ? {} : { isMember }),
     ...(normalizedPermissions ? { permissions: normalizedPermissions } : {}),
     provider: "egys",
-    locale: language === "en" ? "en" : "id",
+    locale:
+      language === "en" || language?.toLowerCase().startsWith("en-")
+        ? "en"
+        : language?.toLowerCase().startsWith("zh")
+          ? "zh"
+          : "id",
   }).data;
 }

@@ -101,6 +101,9 @@ function trustedDistributedPackageUrl(value: string): boolean {
     const url = new URL(value);
     return (
       url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      !url.port &&
       url.hostname === "github.com" &&
       /^\/ThenGB\/GYSApp-Data\/releases\/download\/[^/]+\/[^/]+$/.test(
         url.pathname,
@@ -183,6 +186,12 @@ const BUILT_IN_EDGE_VOICES = [
     id: "en-US-AriaNeural",
     name: "Aria (English)",
     language: "en-US",
+    local: false,
+  },
+  {
+    id: "zh-CN-XiaoxiaoNeural",
+    name: "Xiaoxiao (Chinese · Female)",
+    language: "zh-CN",
     local: false,
   },
 ] as const;
@@ -344,6 +353,31 @@ function isSafeSessionToken(token: string): boolean {
   );
 }
 
+const ALLOWED_UPSTREAM_COOKIES =
+  /^(?!(?:egys_session|egys_wa_reference)=)(?:egys_[a-z0-9_-]+|phpsessid)=/i;
+const UPSTREAM_JSON_MAX_BYTES = 512 * 1024;
+
+function readBoundedText(
+  response: Response,
+  maxBytes: number,
+): Promise<string> {
+  const declaredLength = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    void response.body?.cancel();
+    throw new Error("Upstream payload too large");
+  }
+  if (!response.body) return Promise.resolve("");
+  return new Response(limitStream(response.body, maxBytes)).text();
+}
+
+async function readBoundedJson(
+  response: Response,
+  maxBytes = UPSTREAM_JSON_MAX_BYTES,
+): Promise<unknown> {
+  const text = await readBoundedText(response, maxBytes);
+  return text ? JSON.parse(text) : {};
+}
+
 function egysHeaders(c: AppContext, headers?: HeadersInit): Headers {
   const next = new Headers(headers);
   next.set("accept", "application/json");
@@ -352,11 +386,7 @@ function egysHeaders(c: AppContext, headers?: HeadersInit): Headers {
     .header("cookie")
     ?.split(";")
     .map((part) => part.trim())
-    .filter(
-      (part) =>
-        !part.startsWith("egys_session=") &&
-        !part.startsWith("egys_wa_reference="),
-    )
+    .filter((part) => ALLOWED_UPSTREAM_COOKIES.test(part))
     .join("; ");
   const authorization = c.req.header("authorization")?.trim();
   if (cookie) next.set("cookie", cookie);
@@ -428,8 +458,6 @@ function egysGoogleRejectionMessage(payload: unknown): string {
   return "Google login was rejected by e-GYS";
 }
 
-const ALLOWED_UPSTREAM_COOKIES = /^(?:egys_[a-z0-9_-]+|phpsessid)=/i;
-
 function forwardSetCookie(c: AppContext, upstream: Response): void {
   if (!upstream.ok) return;
   const headersWithGetSetCookie = upstream.headers as Headers & {
@@ -442,15 +470,19 @@ function forwardSetCookie(c: AppContext, upstream: Response): void {
           const single = upstream.headers.get("set-cookie");
           return single ? [single] : [];
         })();
+  const suffix = secureCookie(c)
+    ? "; Path=/; HttpOnly; SameSite=None; Secure; Partitioned"
+    : "; Path=/; HttpOnly; SameSite=Lax";
   for (const value of values) {
     if (!ALLOWED_UPSTREAM_COOKIES.test(value.trim())) continue;
-    c.header(
-      "set-cookie",
-      value
-        .replace(/;\s*Domain=[^;]+/gi, "")
-        .replace(/;\s*Path=[^;]*/gi, "; Path=/"),
-      { append: true },
-    );
+    const sanitized = value
+      .replace(/;\s*Domain=[^;]*/gi, "")
+      .replace(/;\s*Path=[^;]*/gi, "")
+      .replace(/;\s*HttpOnly\b/gi, "")
+      .replace(/;\s*Secure\b/gi, "")
+      .replace(/;\s*SameSite=[^;]*/gi, "")
+      .replace(/;\s*Partitioned\b/gi, "");
+    c.header("set-cookie", `${sanitized}${suffix}`, { append: true });
   }
 }
 
@@ -497,9 +529,32 @@ async function proxyEgysJson(
       }),
       { status: 503, headers: { "content-type": "application/json" } },
     );
+  const text = await readBoundedText(upstream, UPSTREAM_JSON_MAX_BYTES);
+  if (!upstream.ok) {
+    return new Response(text || "{}", {
+      status: upstream.status,
+      headers: { "content-type": "application/json" },
+    });
+  }
+  let normalized = "{}";
+  if (text) {
+    try {
+      normalized = JSON.stringify(JSON.parse(text));
+    } catch {
+      return new Response(
+        JSON.stringify({
+          error: {
+            code: "INTEGRITY_ERROR",
+            message: "e-GYS returned invalid JSON",
+            requestId: requestId(c),
+          },
+        }),
+        { status: 502, headers: { "content-type": "application/json" } },
+      );
+    }
+  }
   forwardSetCookie(c, upstream);
-  const text = await upstream.text();
-  return new Response(text || "{}", {
+  return new Response(normalized, {
     status: upstream.status,
     headers: { "content-type": "application/json" },
   });
@@ -709,10 +764,11 @@ export function createApp(
     if (!manifestUrl)
       return errorResponse(c, "NOT_FOUND", "Distributed asset is unknown");
     try {
-      const manifestResponse = await fetch(manifestUrl, {
-        headers: { accept: "application/json" },
-        signal: c.req.raw.signal,
-      });
+      const manifestResponse = await fetchWithHeaderTimeout(
+        manifestUrl,
+        { headers: { accept: "application/json" } },
+        c.req.raw.signal,
+      );
       if (!manifestResponse.ok) {
         await manifestResponse.body?.cancel();
         return errorResponse(
@@ -722,7 +778,7 @@ export function createApp(
         );
       }
       const manifest = DistributedAssetTrackManifestSchema.parse(
-        await manifestResponse.json(),
+        await readBoundedJson(manifestResponse, 2 * 1024 * 1024),
       );
       const item = manifest.packages.find(
         (candidate) => candidate.code === code,
@@ -733,10 +789,11 @@ export function createApp(
           "INTEGRITY_ERROR",
           "Distributed asset manifest is invalid",
         );
-      const upstream = await fetch(item.downloadUrl, {
-        headers: { accept: "application/octet-stream" },
-        signal: c.req.raw.signal,
-      });
+      const upstream = await fetchWithHeaderTimeout(
+        item.downloadUrl,
+        { headers: { accept: "application/octet-stream" } },
+        c.req.raw.signal,
+      );
       if (!upstream.ok || !upstream.body) {
         await upstream.body?.cancel();
         return errorResponse(
@@ -877,7 +934,9 @@ export function createApp(
               throw new Error("Sauh source unavailable");
             }
             const nextItems = onlyTodaySauh(
-              normalizeSauhPosts(await upstream.json()),
+              normalizeSauhPosts(
+                await readBoundedJson(upstream, 2 * 1024 * 1024),
+              ),
             );
             return { items: nextItems, etag: await contentEtag(nextItems) };
           },
@@ -935,7 +994,7 @@ export function createApp(
             throw new Error("Issue metadata unavailable");
           }
           const resolved = extractOfficialPdfUrl(
-            await response.json(),
+            await readBoundedJson(response, 2 * 1024 * 1024),
             canonicalKey,
           );
           if (!resolved) throw new Error("Issue PDF unavailable");
@@ -1043,7 +1102,14 @@ export function createApp(
     const cacheKey = new Request(canonicalCacheUrl.toString(), {
       method: "GET",
     });
-    const cached = edge ? await edge.match(cacheKey) : undefined;
+    let cached: Response | undefined;
+    if (edge) {
+      try {
+        cached = await edge.match(cacheKey);
+      } catch {
+        cached = undefined;
+      }
+    }
     if (cached) {
       const headers = new Headers(cached.headers);
       headers.set("x-gys-cache", "hit");
@@ -1247,7 +1313,18 @@ export function createApp(
           "Fork hymnal manifest unavailable",
         );
       }
-      return c.body(await upstream.text(), 200, {
+      const text = await readBoundedText(upstream, 2 * 1024 * 1024);
+      let normalized: string;
+      try {
+        normalized = JSON.stringify(JSON.parse(text));
+      } catch {
+        return errorResponse(
+          c,
+          "INTEGRITY_ERROR",
+          "Fork hymnal manifest is invalid",
+        );
+      }
+      return c.body(normalized, 200, {
         "content-type": "application/json",
       });
     } catch {
@@ -1278,8 +1355,14 @@ export function createApp(
           "Chord manifest unavailable",
         );
       }
-      const body = await upstream.text();
-      return c.body(body, 200, { "content-type": "application/json" });
+      const text = await readBoundedText(upstream, 2 * 1024 * 1024);
+      let normalized: string;
+      try {
+        normalized = JSON.stringify(JSON.parse(text));
+      } catch {
+        return errorResponse(c, "INTEGRITY_ERROR", "Chord manifest is invalid");
+      }
+      return c.body(normalized, 200, { "content-type": "application/json" });
     } catch {
       return errorResponse(
         c,
@@ -1423,80 +1506,107 @@ export function createApp(
       if (!range) {
         if (!inFlightForkPdf) {
           const flight = (async () => {
-            const upstream = await fetchWithHeaderTimeout(
-              url,
-              {
-                headers: { accept: "application/pdf,application/octet-stream" },
-                ...IMMUTABLE_FETCH_CACHE,
-              },
-              new AbortController().signal,
+            const flightController = new AbortController();
+            const flightTimer = setTimeout(
+              () => flightController.abort(),
+              30_000,
             );
-            if (!upstream.ok && upstream.status !== 206) {
-              await upstream.body?.cancel();
-              throw new Error("UPSTREAM_UNAVAILABLE");
-            }
-            const contentType = upstream.headers.get("content-type") ?? "";
-            if (
-              !contentType.toLowerCase().includes("pdf") &&
-              !contentType.toLowerCase().includes("octet-stream")
-            ) {
-              await upstream.body?.cancel();
-              throw new Error("INTEGRITY_CONTENT_TYPE");
-            }
-            const declaredLength = Number(
-              upstream.headers.get("content-length"),
-            );
-            if (
-              (Number.isFinite(declaredLength) &&
-                declaredLength > forkPdfSource.sizeBytes) ||
-              !upstream.body
-            ) {
-              await upstream.body?.cancel();
-              throw new Error("INTEGRITY_CHECK_FAILED");
-            }
-            const bounded = limitStream(upstream.body, forkPdfSource.sizeBytes);
-            const reader = bounded.getReader();
-            const merged = new Uint8Array(forkPdfSource.sizeBytes);
-            let offset = 0;
             try {
-              for (;;) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                if (offset + value.byteLength > forkPdfSource.sizeBytes) {
-                  await reader.cancel();
-                  throw new Error("INTEGRITY_CHECK_FAILED");
-                }
-                merged.set(value, offset);
-                offset += value.byteLength;
+              const upstream = await fetchWithHeaderTimeout(
+                url,
+                {
+                  headers: {
+                    accept: "application/pdf,application/octet-stream",
+                  },
+                  ...IMMUTABLE_FETCH_CACHE,
+                },
+                flightController.signal,
+              );
+              if (!upstream.ok && upstream.status !== 206) {
+                await upstream.body?.cancel();
+                throw new Error("UPSTREAM_UNAVAILABLE");
               }
+              const contentType = upstream.headers.get("content-type") ?? "";
+              if (
+                !contentType.toLowerCase().includes("pdf") &&
+                !contentType.toLowerCase().includes("octet-stream")
+              ) {
+                await upstream.body?.cancel();
+                throw new Error("INTEGRITY_CONTENT_TYPE");
+              }
+              const declaredLength = Number(
+                upstream.headers.get("content-length"),
+              );
+              if (
+                (Number.isFinite(declaredLength) &&
+                  declaredLength > forkPdfSource.sizeBytes) ||
+                !upstream.body
+              ) {
+                await upstream.body?.cancel();
+                throw new Error("INTEGRITY_CHECK_FAILED");
+              }
+              const bounded = limitStream(
+                upstream.body,
+                forkPdfSource.sizeBytes,
+              );
+              const reader = bounded.getReader();
+              const onFlightAbort = () => {
+                void reader.cancel().catch(() => undefined);
+              };
+              flightController.signal.addEventListener("abort", onFlightAbort, {
+                once: true,
+              });
+              const merged = new Uint8Array(forkPdfSource.sizeBytes);
+              let offset = 0;
+              try {
+                for (;;) {
+                  if (flightController.signal.aborted) {
+                    throw new Error("UPSTREAM_UNAVAILABLE");
+                  }
+                  const { done, value } = await reader.read();
+                  if (done) break;
+                  if (offset + value.byteLength > forkPdfSource.sizeBytes) {
+                    await reader.cancel();
+                    throw new Error("INTEGRITY_CHECK_FAILED");
+                  }
+                  merged.set(value, offset);
+                  offset += value.byteLength;
+                }
+              } finally {
+                flightController.signal.removeEventListener(
+                  "abort",
+                  onFlightAbort,
+                );
+                reader.releaseLock();
+              }
+              if (offset !== forkPdfSource.sizeBytes) {
+                throw new Error("INTEGRITY_CHECK_FAILED");
+              }
+              const digest = await crypto.subtle.digest("SHA-256", merged);
+              const actualHash = Array.from(new Uint8Array(digest), (value) =>
+                value.toString(16).padStart(2, "0"),
+              ).join("");
+              if (actualHash !== forkPdfSource.sha256) {
+                throw new Error("INTEGRITY_CHECK_FAILED");
+              }
+              const headers: [string, string][] = [];
+              for (const header of [
+                "content-length",
+                "content-range",
+                "accept-ranges",
+                "etag",
+              ]) {
+                const value = upstream.headers.get(header);
+                if (value) headers.push([header, value]);
+              }
+              return {
+                status: upstream.status,
+                body: merged.buffer as ArrayBuffer,
+                headers,
+              };
             } finally {
-              reader.releaseLock();
+              clearTimeout(flightTimer);
             }
-            if (offset !== forkPdfSource.sizeBytes) {
-              throw new Error("INTEGRITY_CHECK_FAILED");
-            }
-            const digest = await crypto.subtle.digest("SHA-256", merged);
-            const actualHash = Array.from(new Uint8Array(digest), (value) =>
-              value.toString(16).padStart(2, "0"),
-            ).join("");
-            if (actualHash !== forkPdfSource.sha256) {
-              throw new Error("INTEGRITY_CHECK_FAILED");
-            }
-            const headers: [string, string][] = [];
-            for (const header of [
-              "content-length",
-              "content-range",
-              "accept-ranges",
-              "etag",
-            ]) {
-              const value = upstream.headers.get(header);
-              if (value) headers.push([header, value]);
-            }
-            return {
-              status: upstream.status,
-              body: merged.buffer as ArrayBuffer,
-              headers,
-            };
           })().finally(() => {
             if (inFlightForkPdf === flight) inFlightForkPdf = undefined;
           });
@@ -1516,6 +1626,9 @@ export function createApp(
           status: shared.status,
           headers: c.res.headers,
         });
+      }
+      if (!/^bytes=\d+-\d*(?:,\s*\d+-\d*)*$/i.test(range.trim())) {
+        return errorResponse(c, "VALIDATION_ERROR", "Range header is invalid");
       }
       const upstream = await fetchWithHeaderTimeout(
         url,
@@ -1545,26 +1658,29 @@ export function createApp(
         );
       }
       const partial = upstream.status === 206;
-      let body: ArrayBuffer | ReadableStream<Uint8Array> | null = upstream.body;
+      const declaredLength = Number(upstream.headers.get("content-length"));
+      if (
+        Number.isFinite(declaredLength) &&
+        declaredLength > forkPdfSource.sizeBytes
+      ) {
+        await upstream.body?.cancel();
+        return errorResponse(
+          c,
+          "INTEGRITY_ERROR",
+          "Fork PDF integrity check failed",
+        );
+      }
+      if (!upstream.body) {
+        return errorResponse(
+          c,
+          "INTEGRITY_ERROR",
+          "Fork PDF integrity check failed",
+        );
+      }
+      let body: ArrayBuffer | ReadableStream<Uint8Array> | null = partial
+        ? limitStream(upstream.body, forkPdfSource.sizeBytes)
+        : upstream.body;
       if (!partial) {
-        const declaredLength = Number(upstream.headers.get("content-length"));
-        if (
-          Number.isFinite(declaredLength) &&
-          declaredLength > forkPdfSource.sizeBytes
-        ) {
-          await upstream.body?.cancel();
-          return errorResponse(
-            c,
-            "INTEGRITY_ERROR",
-            "Fork PDF integrity check failed",
-          );
-        }
-        if (!upstream.body)
-          return errorResponse(
-            c,
-            "INTEGRITY_ERROR",
-            "Fork PDF integrity check failed",
-          );
         const bounded = limitStream(upstream.body, forkPdfSource.sizeBytes);
         const reader = bounded.getReader();
         const merged = new Uint8Array(forkPdfSource.sizeBytes);
@@ -1753,7 +1869,9 @@ export function createApp(
           "Edge speech voice catalog is unavailable",
         );
       }
-      const body: unknown = await upstream.json().catch(() => undefined);
+      const body: unknown = await readBoundedJson(upstream, 512 * 1024).catch(
+        () => undefined,
+      );
       const parsed = EdgeTtsVoicesResponseSchema.safeParse(
         Array.isArray(body) ? { voices: body } : body,
       );
@@ -2077,6 +2195,7 @@ export function createApp(
   const saveProviderSession = (
     c: AppContext,
     payload: Record<string, unknown>,
+    options?: { clearWaReference?: boolean },
   ) => {
     const token = typeof payload.token === "string" ? payload.token.trim() : "";
     if (!isSafeSessionToken(token))
@@ -2086,6 +2205,9 @@ export function createApp(
         "e-GYS returned no valid session",
       );
     setCookie(c, "egys_session", token, egysSessionCookieOptions(c));
+    if (options?.clearWaReference) {
+      deleteCookie(c, "egys_wa_reference", egysSessionCookieOptions(c));
+    }
     return c.json({ ok: true });
   };
   app.post("/api/v1/auth/egys/whatsapp/start", async (c) => {
@@ -2167,12 +2289,19 @@ export function createApp(
       const upstream = (
         response as Response & { webSocket?: WebSocket & { accept(): void } }
       ).webSocket;
-      if (!upstream || response.status !== 101)
+      if (!upstream || response.status !== 101) {
+        await response.body?.cancel();
+        if (upstream) {
+          try {
+            upstream.close(1011, "Tracking unavailable");
+          } catch {}
+        }
         return errorResponse(
           c,
           "UPSTREAM_UNAVAILABLE",
           "WhatsApp tracking unavailable",
         );
+      }
       const pair = new WebSocketPair();
       const client = pair[0];
       const server = pair[1];
@@ -2232,6 +2361,8 @@ export function createApp(
         clearLifetime();
         try {
           server.close(1011, "Tracking unavailable");
+        } catch {}
+        try {
           upstream.close();
         } catch {}
       });
@@ -2249,7 +2380,18 @@ export function createApp(
       });
       // Install listeners before accepting so an immediately delivered message
       // cannot be missed on connection or reconnect.
-      upstream.accept();
+      try {
+        upstream.accept();
+      } catch (acceptError) {
+        clearLifetime();
+        try {
+          server.close(1011, "Tracking unavailable");
+        } catch {}
+        try {
+          upstream.close();
+        } catch {}
+        throw acceptError;
+      }
       // This is receive-only: callers cannot send arbitrary messages upstream.
       return new Response(null, { status: 101, webSocket: client });
     } catch {
@@ -2305,10 +2447,7 @@ export function createApp(
           mobilephone: parsed.data.mobilephone,
         },
       );
-      const result = saveProviderSession(c, payload);
-      if (result.status === 200)
-        deleteCookie(c, "egys_wa_reference", egysSessionCookieOptions(c));
-      return result;
+      return saveProviderSession(c, payload, { clearWaReference: true });
     } catch (error) {
       const rejection = error instanceof ProviderRejection ? error : undefined;
       const suffix = rejection
@@ -2356,6 +2495,7 @@ export function createApp(
     c.header("cache-control", "no-store");
     deleteCookie(c, "egys_session", egysSessionCookieOptions(c));
     deleteCookie(c, "egys_wa_reference", egysSessionCookieOptions(c));
+    deleteCookie(c, "PHPSESSID", egysSessionCookieOptions(c));
     return c.body(null, 204);
   });
 
@@ -2375,14 +2515,14 @@ export function createApp(
       );
     }
     if (!legacy.ok) {
-      if (legacy.status >= 500) {
-        return errorResponse(
-          c,
-          "UPSTREAM_UNAVAILABLE",
-          "e-GYS profile service is temporarily unavailable",
-        );
+      if (legacy.status === 401 || legacy.status === 403) {
+        return errorResponse(c, "UNAUTHORIZED", "No active session");
       }
-      return errorResponse(c, "UNAUTHORIZED", "No active session");
+      return errorResponse(
+        c,
+        "UPSTREAM_UNAVAILABLE",
+        "e-GYS profile service is temporarily unavailable",
+      );
     }
     const profile = normalizeEgysV1Profile(
       await legacy.json().catch(() => undefined),

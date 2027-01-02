@@ -64,9 +64,13 @@ function decodeBibleEntity(value: string): string {
         codePoint <= 0x10ffff
       )
         return String.fromCodePoint(codePoint);
-      return name ? (NAMED_BIBLE_ENTITIES[name.toLowerCase()] ?? whole) : whole;
+      return name ? (NAMED_BIBLE_ENTITIES[asciiLower(name)] ?? whole) : whole;
     },
   );
+}
+
+function asciiLower(value: string): string {
+  return value.replace(/[A-Z]+/g, (segment) => segment.toLowerCase());
 }
 
 function findBibleClosingTag(
@@ -98,7 +102,7 @@ function findBibleClosingTag(
 
 function removeBibleMarkup(value: string): string {
   if (!value.includes("<") && !value.includes("&")) return value;
-  const lower = value.toLowerCase();
+  const lower = asciiLower(value);
   let output = "";
   let skip: string | undefined;
   let index = 0;
@@ -116,7 +120,9 @@ function removeBibleMarkup(value: string): string {
       const tag = value.slice(index + 1, end).trim();
       const closing = tag.startsWith("/");
       const selfClosing = /\/\s*$/.test(tag);
-      const name = tag.replace(/^\//, "").split(/\s|\//, 1)[0]?.toLowerCase();
+      const name = asciiLower(
+        tag.replace(/^\//, "").split(/\s|\//, 1)[0] ?? "",
+      );
       if (skip) {
         if (closing && name === skip) skip = undefined;
       } else if (

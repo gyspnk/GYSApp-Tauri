@@ -16,7 +16,7 @@ function redact(value: string): string {
   return value
     .replace(/Bearer\s+[A-Za-z0-9._~-]+/gi, "Bearer [redacted]")
     .replace(
-      /(authorization|idToken|id_token|access_token|refresh_token|token|api[_-]?key|code|cookie|password|secret|otp|referenceid|mobilephone)[=:]\s*[^&\s,"}]+/gi,
+      /(authorization|idToken|id_token|access_token|refresh_token|token|api[_-]?key|x-api-key|code|cookie|set-cookie|password|secret|otp|reference(?:id)?|session(?:id)?|phpsessid|egys_session|egys_wa_reference|credential|mobilephone)[=:]\s*[^&\s,"}]+/gi,
       "$1=[redacted]",
     )
     .replace(/\s+/g, " ")

@@ -115,12 +115,11 @@ export class MediaCoordinator {
     if (this.current?.id === session.id) return;
     const generation = ++this.startGeneration;
     const previous = this.current;
+    this.current = session;
     if (previous) await previous.pause();
     if (this.startGeneration !== generation) {
       await session.pause();
-      return;
     }
-    this.current = session;
   }
 
   public async stop(id?: string): Promise<void> {

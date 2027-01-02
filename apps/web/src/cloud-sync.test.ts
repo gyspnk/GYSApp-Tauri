@@ -462,3 +462,265 @@ describe("Firestore live cloud sync helpers", () => {
     }
   });
 });
+
+describe("Firestore live cloud sync lifecycle recovery", () => {
+  const mockSetup = async (opts: {
+    getDocImpl?: () => Promise<{
+      exists: () => boolean;
+      data: () => Record<string, unknown>;
+    }>;
+    setDocImpl?: () => Promise<void>;
+    updateDocImpl?: () => Promise<void>;
+  }) => {
+    const { vi } = await import("vitest");
+    vi.resetModules();
+    let authCallback:
+      | ((
+          user: {
+            uid: string;
+            email: string | null;
+            displayName: string | null;
+          } | null,
+        ) => void)
+      | undefined;
+    let onSnapshotCalls = 0;
+    let lastSnapshotError: ((err: unknown) => void) | undefined;
+    const unsubFns: ReturnType<typeof vi.fn>[] = [];
+    const setDoc = vi.fn(opts.setDocImpl ?? (async () => undefined));
+    const updateDoc = vi.fn(opts.updateDocImpl ?? (async () => undefined));
+    const getDoc = vi.fn(
+      opts.getDocImpl ??
+        (async () => ({
+          exists: () => false,
+          data: () => ({}),
+        })),
+    );
+    const onSnapshot = vi.fn(
+      (_ref: unknown, _onNext: unknown, onError?: (error: unknown) => void) => {
+        onSnapshotCalls += 1;
+        lastSnapshotError = onError;
+        const unsub = vi.fn();
+        unsubFns.push(unsub);
+        return unsub;
+      },
+    );
+    const auth = {
+      currentUser: {
+        uid: "u1",
+        email: "u1@example.com",
+        displayName: "U1",
+      },
+    };
+    vi.doMock("./firebase.js", () => ({
+      app: {},
+      auth,
+      googleProvider: {},
+      onAuthStateChanged: (_auth: unknown, cb: typeof authCallback) => {
+        authCallback = cb;
+        return () => undefined;
+      },
+      signInWithPopup: vi.fn(),
+      signOut: vi.fn(async () => undefined),
+      OperationType: {
+        CREATE: "create",
+        UPDATE: "update",
+        GET: "get",
+      },
+      handleFirestoreError: (err: unknown) => {
+        throw err;
+      },
+      loadFirestore: async () => ({
+        db: {},
+        doc: (...parts: string[]) => parts.join("/"),
+        getDoc,
+        setDoc,
+        updateDoc,
+        onSnapshot,
+        serverTimestamp: () => ({ toMillis: () => 5000 }),
+      }),
+    }));
+
+    const store = memoryStorage({
+      "gys-cloud-sync-meta-v2": JSON.stringify({
+        enabled: true,
+        uid: "u1",
+      }),
+    });
+    const origLocalStorage = globalThis.localStorage;
+    const origWindow = globalThis.window;
+    const origDoc = globalThis.document;
+    const listeners = new Map<string, Set<EventListener>>();
+    const mockWindow = {
+      location: { href: "http://localhost:5173/", pathname: "/" },
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+      setInterval: globalThis.setInterval.bind(globalThis),
+      clearInterval: globalThis.clearInterval.bind(globalThis),
+      addEventListener: (type: string, fn: EventListener) => {
+        let set = listeners.get(type);
+        if (!set) listeners.set(type, (set = new Set()));
+        set.add(fn);
+      },
+      removeEventListener: (type: string, fn: EventListener) => {
+        listeners.get(type)?.delete(fn);
+      },
+      dispatchEvent: (event: Event) => {
+        listeners.get(event.type)?.forEach((fn) => fn(event));
+        return true;
+      },
+    };
+    Object.defineProperty(globalThis, "localStorage", {
+      value: store,
+      configurable: true,
+    });
+    Object.defineProperty(globalThis, "window", {
+      value: mockWindow,
+      configurable: true,
+    });
+    Object.defineProperty(globalThis, "document", {
+      value: {
+        visibilityState: "visible",
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      },
+      configurable: true,
+    });
+    const mod = await import("./cloud-sync.js");
+    const stop = mod.startAutoCloudSync();
+    await vi.waitFor(() => expect(authCallback).toBeDefined());
+    const emitAuth = () => authCallback?.(auth.currentUser);
+    const cleanup = () => {
+      stop();
+      vi.doUnmock("./firebase.js");
+      Object.defineProperty(globalThis, "localStorage", {
+        value: origLocalStorage,
+        configurable: true,
+      });
+      Object.defineProperty(globalThis, "window", {
+        value: origWindow,
+        configurable: true,
+      });
+      Object.defineProperty(globalThis, "document", {
+        value: origDoc,
+        configurable: true,
+      });
+    };
+    return {
+      mod,
+      store,
+      setDoc,
+      updateDoc,
+      getDoc,
+      onSnapshot,
+      getOnSnapshotCalls: () => onSnapshotCalls,
+      triggerSnapshotError: (err: unknown) => lastSnapshotError?.(err),
+      unsubFns,
+      emitAuth,
+      dispatchOnline: () => mockWindow.dispatchEvent(new Event("online")),
+      cleanup,
+      vi,
+    };
+  };
+
+  it("keeps merged local state dirty and retries push when pull-and-push write fails", async () => {
+    const base = { "gys-locale": "id" };
+    const baseHash = computeSettingsHash(base);
+    const remoteSettings = { "gys-locale": "en", "gys-theme": "dark" };
+    let failWrite = true;
+    const ctx = await mockSetup({
+      getDocImpl: async () => ({
+        exists: () => true,
+        data: () => ({
+          settingsJson: JSON.stringify(remoteSettings),
+          settingsHash: computeSettingsHash(remoteSettings),
+          updatedAt: { toMillis: () => 5000 },
+        }),
+      }),
+      updateDocImpl: async () => {
+        if (failWrite)
+          throw Object.assign(new Error("offline"), { code: "unavailable" });
+      },
+    });
+    try {
+      ctx.store.setItem("gys-locale", "id");
+      ctx.store.setItem("gys-bible-book", "Mazmur");
+      ctx.store.setItem(
+        "gys-cloud-sync-meta-v2",
+        JSON.stringify({
+          enabled: true,
+          uid: "u1",
+          lastSyncedHash: baseHash,
+          lastSyncedAt: new Date(1000).toISOString(),
+        }),
+      );
+      ctx.emitAuth();
+      const first = await ctx.mod.syncCloudNow({ source: "manual" });
+      expect(first.status).toBe("error");
+      expect(ctx.store.getItem("gys-bible-book")).toBe("Mazmur");
+      expect(ctx.store.getItem("gys-theme")).toBe("dark");
+      const metaAfterFail = ctx.mod.readCloudSyncMeta(ctx.store);
+      expect(metaAfterFail.lastSyncedHash).toBe(baseHash);
+      expect(metaAfterFail.localModifiedAtMs).toBeGreaterThan(0);
+
+      failWrite = false;
+      const second = await ctx.mod.syncCloudNow({ source: "manual" });
+      expect(second.status).toBe("live");
+      expect(ctx.updateDoc).toHaveBeenCalledTimes(2);
+    } finally {
+      ctx.cleanup();
+    }
+  });
+
+  it("falls back to updateDoc when concurrent create fails with permission-denied", async () => {
+    const ctx = await mockSetup({
+      getDocImpl: async () => ({
+        exists: () => false,
+        data: () => ({}),
+      }),
+      setDocImpl: async () => {
+        throw Object.assign(new Error("exists"), { code: "permission-denied" });
+      },
+      updateDocImpl: async () => undefined,
+    });
+    try {
+      ctx.store.setItem("gys-theme", "sepia");
+      ctx.emitAuth();
+      const snap = await ctx.mod.syncCloudNow({ source: "manual" });
+      expect(snap.status).toBe("live");
+      expect(ctx.setDoc).toHaveBeenCalledTimes(1);
+      expect(ctx.updateDoc).toHaveBeenCalledTimes(1);
+    } finally {
+      ctx.cleanup();
+    }
+  });
+
+  it("clears failed snapshot listener and re-attaches on subsequent sync and online", async () => {
+    const ctx = await mockSetup({
+      getDocImpl: async () => ({
+        exists: () => false,
+        data: () => ({}),
+      }),
+    });
+    try {
+      ctx.emitAuth();
+      await ctx.vi.waitFor(() => expect(ctx.getOnSnapshotCalls()).toBe(1));
+      ctx.triggerSnapshotError(
+        Object.assign(new Error("transient"), { code: "unavailable" }),
+      );
+      expect(ctx.unsubFns[0]).toHaveBeenCalledTimes(1);
+
+      await ctx.mod.syncCloudNow({ source: "manual" });
+      await ctx.vi.waitFor(() => expect(ctx.getOnSnapshotCalls()).toBe(2));
+
+      ctx.triggerSnapshotError(
+        Object.assign(new Error("transient-2"), { code: "unavailable" }),
+      );
+      expect(ctx.unsubFns[1]).toHaveBeenCalledTimes(1);
+
+      ctx.dispatchOnline();
+      await ctx.vi.waitFor(() => expect(ctx.getOnSnapshotCalls()).toBe(3));
+    } finally {
+      ctx.cleanup();
+    }
+  });
+});
