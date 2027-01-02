@@ -113,14 +113,18 @@ test("desktop chapter and split readers fill the available content width", async
   await page.getByRole("button", { name: "Menu Alkitab" }).click();
   await page.getByText("Tampilan Belah", { exact: true }).click();
   await expect(page.locator(".bible-pane")).toHaveCount(2);
-  const split = await page.locator(".bible-reader").boundingBox();
-  expect(Math.abs(split!.width - single!.width)).toBeLessThanOrEqual(1);
-  const panes = await page
-    .locator(".bible-pane")
-    .evaluateAll((elements) =>
-      elements.map((el) => el.getBoundingClientRect().width),
-    );
-  expect(Math.abs(panes[0]! - panes[1]!)).toBeLessThanOrEqual(1);
+  await expect
+    .poll(async () => {
+      const split = await page.locator(".bible-reader").boundingBox();
+      if (!split || Math.abs(split.width - single!.width) > 1) return false;
+      const panes = await page
+        .locator(".bible-pane")
+        .evaluateAll((elements) =>
+          elements.map((el) => el.getBoundingClientRect().width),
+        );
+      return panes.length === 2 && Math.abs(panes[0]! - panes[1]!) <= 1;
+    })
+    .toBe(true);
 });
 
 test("offline cover placeholders stay legible and rows do not move on hover", async ({

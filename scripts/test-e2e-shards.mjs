@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -65,13 +65,22 @@ async function isPreviewReachable() {
 async function ensurePreview() {
   if (await isPreviewReachable()) return undefined;
   const distIndex = path.join(webDir, "dist", "index.html");
-  let fresh = false;
-  try {
-    fresh =
-      process.env.GYS_E2E_FORCE_BUILD !== "1" &&
-      isFresh(statSync(distIndex).mtimeMs, newestSource(webDir));
-  } catch {
-    fresh = false;
+  let fresh = process.env.GYS_E2E_PREBUILT === "1" && existsSync(distIndex);
+  if (!fresh) {
+    try {
+      const newestShared = Math.max(
+        newestSource(path.join(rootDir, "packages", "contracts", "src")),
+        newestSource(path.join(rootDir, "packages", "domain", "src")),
+      );
+      fresh =
+        process.env.GYS_E2E_FORCE_BUILD !== "1" &&
+        isFresh(
+          statSync(distIndex).mtimeMs,
+          Math.max(newestSource(webDir), newestShared),
+        );
+    } catch {
+      fresh = false;
+    }
   }
   if (!fresh) {
     console.log("Building @gys/web before starting shared preview server...");

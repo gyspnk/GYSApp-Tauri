@@ -95,20 +95,28 @@ jobs:
           files=$(git diff --name-only "$base" "$head" || git diff --name-only HEAD^ HEAD)
           # A cancelled or failed run must not be masked by a later docs push:
           # widen the range to everything since the last *successful* CI run on
-          # this branch. When that lookup fails, verify (safe default).
-          failed_lookup=false
-          successful_head=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs?branch=$branch&per_page=30" \
-            | jq -r '[.workflow_runs[] | select(.name == "CI" and .status == "completed" and .conclusion == "success")][0].head_sha // ""' 2>/dev/null) || failed_lookup=true
-          if [ "$failed_lookup" = "true" ]; then
-            echo "Cannot read the last successful run: verifying the application."
-            web_hint=true
-          else
+          # this branch. Skip for fork PRs so an upstream branch of the same
+          # name cannot skew classification. When lookup fails, verify safely.
+          is_fork="${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}"
+          if [ "$is_fork" = "true" ]; then
+            echo "Fork PR: classifying strictly against the PR range."
             web_hint=false
-          fi
-          if [ -z "${successful_head:-}" ]; then
-            echo "No successful CI run on this branch yet: verifying the application."
-            web_hint=true
+            successful_head=""
+          else
+            failed_lookup=false
+            successful_head=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs?branch=$branch&per_page=30" \
+              | jq -r '[.workflow_runs[] | select(.name == "CI" and .status == "completed" and .conclusion == "success")][0].head_sha // ""' 2>/dev/null) || failed_lookup=true
+            if [ "$failed_lookup" = "true" ]; then
+              echo "Cannot read the last successful run: verifying the application."
+              web_hint=true
+            else
+              web_hint=false
+            fi
+            if [ -z "${successful_head:-}" ]; then
+              echo "No successful CI run on this branch yet: verifying the application."
+              web_hint=true
+            fi
           fi
           if [ -n "${successful_head:-}" ] && [ "$successful_head" != "$head" ]; then
             if ! git cat-file -e "$successful_head^{commit}" 2>/dev/null; then
@@ -245,9 +253,11 @@ jobs:
             packages/contracts/tsconfig.tsbuildinfo
             packages/domain/tsconfig.tsbuildinfo
             packages/testkit/tsconfig.tsbuildinfo
-          key: build-${{ runner.os }}-${{ needs.changes.outputs.source_hash }}
+          key: build-fast-${{ runner.os }}-${{ needs.changes.outputs.source_hash }}
       - name: Build and typecheck once
         if: steps.build-cache.outputs.cache-hit != 'true'
+        env:
+          GYS_FAST_BUILD: "1"
         run: pnpm build
       # `vite build` transpiles without checking, so a type error would only
       # surface when someone ran `pnpm typecheck` locally.
@@ -302,7 +312,7 @@ jobs:
             packages/contracts/tsconfig.tsbuildinfo
             packages/domain/tsconfig.tsbuildinfo
             packages/testkit/tsconfig.tsbuildinfo
-          key: build-${{ runner.os }}-${{ needs.changes.outputs.source_hash }}
+          key: build-fast-${{ runner.os }}-${{ needs.changes.outputs.source_hash }}
       - name: Build test dependencies when the cache is cold
         if: steps.build-cache.outputs.cache-hit != 'true'
         run: pnpm build:test-deps
@@ -347,11 +357,13 @@ jobs:
             packages/contracts/tsconfig.tsbuildinfo
             packages/domain/tsconfig.tsbuildinfo
             packages/testkit/tsconfig.tsbuildinfo
-          key: build-${{ runner.os }}-${{ needs.changes.outputs.source_hash }}
+          key: build-fast-${{ runner.os }}-${{ needs.changes.outputs.source_hash }}
       # Building here removes the hand-off: the job that runs the browser
       # contracts no longer waits for another job to upload an artifact.
       - name: Build and typecheck once
         if: steps.build-cache.outputs.cache-hit != 'true'
+        env:
+          GYS_FAST_BUILD: "1"
         run: pnpm build
       # `vite build` transpiles without checking, so a type error would only
       # surface when someone ran `pnpm typecheck` locally.
@@ -615,7 +627,9 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
+      - env:
+          GYS_FAST_BUILD: "1"
+        run: pnpm build
       - id: playwright-cache
         uses: actions/cache@v6
         with:
@@ -710,9 +724,11 @@ jobs:
             packages/contracts/tsconfig.tsbuildinfo
             packages/domain/tsconfig.tsbuildinfo
             packages/testkit/tsconfig.tsbuildinfo
-          key: build-${{ runner.os }}-${{ needs.changes.outputs.source_hash }}
+          key: build-fast-${{ runner.os }}-${{ needs.changes.outputs.source_hash }}
       - name: Build the workspace
         if: steps.build-cache.outputs.cache-hit != 'true'
+        env:
+          GYS_FAST_BUILD: "1"
         run: pnpm build
       - run: pnpm verify:bundle
       # The hosted image already provides Chromium runtime libraries; fetch

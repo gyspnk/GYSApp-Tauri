@@ -85,9 +85,11 @@ class MainActivity : TauriActivity() {
     ) { result ->
       if (result != "\"ok\"") {
         runOnUiThread {
-          overlayWebView = null
-          (overlay.parent as? ViewGroup)?.removeView(overlay)
-          overlay.destroy()
+          if (!overlay.isAttachedToWindow) {
+            overlayWebView = null
+            return@runOnUiThread
+          }
+          overlay.loadUrl("https://e.gys.or.id/login?gys_close=1")
         }
       }
     }

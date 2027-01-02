@@ -131,7 +131,7 @@ export function resolveSelectiveTestArgs(changedFiles, userArgs) {
     if (/^apps\/web\/src\/(?:styles\/[^/]+|[^/]+)\.css$/.test(file))
       return false;
     if (!file.startsWith("apps/web/src/")) return false;
-    return !/(?:bible|sql|pericope|cross-ref|sauh|suara|online-content|kidung|hymn|midi|chord|literatur|distributed|asset|pdf|direct-manipulation|ui-preferences|faith|reading-zoom|App\.tsx|welcome\.tsx|styles\.css|icons\.tsx|i18n)/.test(
+    return !/(?:bible|sql|pericope|cross-ref|sauh|suara|online-content|kidung|hymn|midi|chord|literatur|distributed|asset|pdf|direct-manipulation|ui-preferences|faith|reading-zoom|App\.tsx|welcome\.tsx|styles\.css|icons\.tsx|i18n|egys-cache\.ts|egys-whatsapp[^/]*|egys\.ts|account-avatar\.tsx|account-menu\.tsx|more\.tsx|cloud-sync\.ts|global-search\.tsx|home\.tsx|media-surface\.tsx|media-session\.ts|speech-player\.ts|control-motion\.ts|ambient-backdrop\.ts|accent-color\.ts|tauri-detect\.ts|publisher-guards\.ts)/.test(
       file,
     );
   });
@@ -327,6 +327,53 @@ export function resolveSelectiveTestArgs(changedFiles, userArgs) {
       // touching it, so a shared sheet now pays for them.
       specFiles.add("e2e/ui-polish.spec.ts");
       specFiles.add("e2e/home-resilience.spec.ts");
+      runSmokeAll = true;
+    }
+
+    if (
+      /(?:egys-cache\.ts|egys-whatsapp[^/]*|egys\.ts|account-avatar\.tsx|account-menu\.tsx)$/.test(
+        file,
+      )
+    ) {
+      specFiles.add("e2e/egys-v1.spec.ts");
+      specFiles.add("e2e/account-menu.spec.ts");
+      runSmokeAll = true;
+    }
+
+    if (/(?:more\.tsx|cloud-sync\.ts)$/.test(file)) {
+      specFiles.add("e2e/settings-data-integrity.spec.ts");
+      specFiles.add("e2e/more-section-deeplink.spec.ts");
+      specFiles.add("e2e/more-device-data.spec.ts");
+      runSmokeAll = true;
+    }
+
+    if (/(?:global-search\.tsx|home\.tsx)$/.test(file)) {
+      specFiles.add("e2e/smoke.spec.ts");
+      specFiles.add("e2e/home-resilience.spec.ts");
+      specFiles.add("e2e/ui-polish.spec.ts");
+      runSmokeAll = true;
+    }
+
+    if (
+      /(?:media-surface\.tsx|media-session\.ts|speech-player\.ts)$/.test(file)
+    ) {
+      specFiles.add("e2e/media-dock.spec.ts");
+      specFiles.add("e2e/midi-control-unification.spec.ts");
+      specFiles.add("e2e/kidung-control-sync.spec.ts");
+      runSmokeAll = true;
+    }
+
+    if (
+      /(?:control-motion\.ts|ambient-backdrop\.ts|accent-color\.ts)$/.test(file)
+    ) {
+      specFiles.add("e2e/appearance-preferences.spec.ts");
+      specFiles.add("e2e/kidung-compact-motion.spec.ts");
+      runSmokeAll = true;
+    }
+
+    if (/(?:tauri-detect\.ts|publisher-guards\.ts)$/.test(file)) {
+      specFiles.add("e2e/smoke.spec.ts");
+      specFiles.add("e2e/native-shell-startup.spec.ts");
       runSmokeAll = true;
     }
   }

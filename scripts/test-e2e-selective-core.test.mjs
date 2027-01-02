@@ -322,3 +322,23 @@ test("App and Welcome source edits keep onboarding contracts in both selector pa
     ]);
   }
 });
+
+test("decoupled auth, settings, home, media, motion, and platform modules route explicitly", () => {
+  const cases = [
+    ["apps/web/src/egys-cache.ts", "e2e/egys-v1.spec.ts"],
+    ["apps/web/src/egys-whatsapp.tsx", "e2e/account-menu.spec.ts"],
+    ["apps/web/src/cloud-sync.ts", "e2e/settings-data-integrity.spec.ts"],
+    ["apps/web/src/home.tsx", "e2e/home-resilience.spec.ts"],
+    ["apps/web/src/media-surface.tsx", "e2e/media-dock.spec.ts"],
+    ["apps/web/src/control-motion.ts", "e2e/kidung-compact-motion.spec.ts"],
+    ["apps/web/src/tauri-detect.ts", "e2e/native-shell-startup.spec.ts"],
+  ];
+  for (const [file, expected] of cases) {
+    const plan = resolveSelectiveTestArgs([file], []);
+    assert.doesNotMatch(plan.description, /Core browser tier/, file);
+    assert.ok(
+      plan.args.includes(expected),
+      `${file} -> ${plan.args.join(" ")}`,
+    );
+  }
+});
